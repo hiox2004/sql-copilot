@@ -1,0 +1,51 @@
+{
+  "frozen_at": "2026-11-06T23:56:44+00:00",
+  "prompt_version": "v2",
+  "files": {
+    "data/eval/golden/commerce.yaml": "c9212cd2f381549820558731315ca8782230ef4a85f23088de9795f8146b1b9e",
+    "data/eval/golden/extra_patterns.yaml": "1a8aa0ce88831476d42a93c7790d37f64c9b34dfef120d36eb8074216de91ebc",
+    "data/eval/golden/extra_patterns2.yaml": "8dc2212e8b005b34263fc824e6a8231caca44e813323fd6d0fe19ee23ddd1210",
+    "data/eval/golden/sales_hr.yaml": "9228bd1e8bec26d0c9cff8160bd4b4d0ed0fe0a304201fee26c1d32c52ea2e7a",
+    "data/eval/golden/subscriptions.yaml": "e43becdf0231e17b424eb65e289151dad2298dfb82b563093390002192b85aaf",
+    "data/eval/golden/support.yaml": "c20c57de7e719a5dd200b061f179bf373c9ced467f5f88667d0f63882aa77cd7",
+    "data/eval/golden/usage.yaml": "cd7ddbf4f0853901fc5259f9a33cf488ecc021833f11d16e17a6247af5c6bd4d",
+    "data/eval/unanswerable.yaml": "00fc8c2a2f889e0fa13e5015efa2262bd5842aef09777ef2405f879b429c6dc1",
+    "src/t2sql/validation/splits.py": "83495cf74d4efad61f3c356c07e68456ec1b7e61c55b7b4a0ab86ea952138452",
+    "data/dictionaries/saas.yaml": "6c77c1f3a31378a2d318141f5569d1f2b722db688361e9cada9bd34ae10b9961",
+    "data/profiles/saas.yaml": "ed6d4b60db4f2b424d91231e0f42ceba4c71a8d2395771792140806ec2c529e5"
+  },
+  "domains": {
+    "commerce": {
+      "dev": 18,
+      "test": 12
+    },
+    "extra_patterns": {
+      "dev": 20,
+      "test": 4
+    },
+    "extra_patterns2": {
+      "dev": 20,
+      "test": 20
+    },
+    "sales_hr": {
+      "dev": 15,
+      "test": 15
+    },
+    "subscriptions": {
+      "dev": 21,
+      "test": 9
+    },
+    "support": {
+      "dev": 26,
+      "test": 4
+    },
+    "usage": {
+      "dev": 16,
+      "test": 14
+    }
+  },
+  "totals": {
+    "dev": 136,
+    "test": 78
+  }
+}

@@ -1,0 +1,313 @@
+domain: extra_patterns2
+items:
+  # ---------- support ----------
+  - id: xp2_support_status_counts_a
+    template: xp2_support_status_counts
+    question: "How many support tickets are in each status? Return columns status and ticket_count, one row per status value, sorted by status alphabetically."
+    sql: "SELECT status, COUNT(*) AS ticket_count FROM support_tickets GROUP BY status ORDER BY status ASC"
+    difficulty: easy
+    tags: [support, enum_literal, status]
+    order_matters: true
+
+  - id: xp2_support_status_counts_b
+    template: xp2_support_status_counts
+    question: "Count tickets grouped by their status (open, pending, resolved or closed). Columns: status, ticket_count, ordered by status ascending."
+    sql: "SELECT status, COUNT(*) AS ticket_count FROM support_tickets GROUP BY status ORDER BY status ASC"
+    difficulty: easy
+    tags: [support, enum_literal, status]
+    order_matters: true
+
+  - id: xp2_support_unassigned_by_priority_a
+    template: xp2_support_unassigned_by_priority
+    question: "Among tickets that are open or pending, how many have no agent assigned and how many have an agent, for each priority? Columns: priority, unassigned_tickets, assigned_tickets, sorted alphabetically by priority."
+    sql: "SELECT priority, SUM(CASE WHEN assigned_agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned_tickets, SUM(CASE WHEN assigned_agent_id IS NOT NULL THEN 1 ELSE 0 END) AS assigned_tickets FROM support_tickets WHERE status IN ('open', 'pending') GROUP BY priority ORDER BY priority ASC"
+    difficulty: medium
+    tags: [support, null_handling, case_when, priority]
+    order_matters: true
+
+  - id: xp2_support_unassigned_by_priority_b
+    template: xp2_support_unassigned_by_priority
+    question: "For open and pending support tickets, split each priority level into unassigned and assigned counts (NULL agent means unassigned). Columns: priority, unassigned_tickets, assigned_tickets, ordered alphabetically by priority."
+    sql: "SELECT priority, SUM(CASE WHEN assigned_agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned_tickets, SUM(CASE WHEN assigned_agent_id IS NOT NULL THEN 1 ELSE 0 END) AS assigned_tickets FROM support_tickets WHERE status IN ('open', 'pending') GROUP BY priority ORDER BY priority ASC"
+    difficulty: medium
+    tags: [support, null_handling, case_when, priority]
+    order_matters: true
+
+  - id: xp2_support_orgs_with_open_distinct_a
+    template: xp2_support_orgs_with_open_distinct
+    question: "How many distinct organizations have at least one open or pending support ticket? Return one column named org_customers_with_open_tickets."
+    sql: "SELECT COUNT(DISTINCT org_id) AS org_customers_with_open_tickets FROM support_tickets WHERE status IN ('open', 'pending')"
+    difficulty: medium
+    tags: [support, distinct_count, open_tickets]
+
+  - id: xp2_support_orgs_with_open_distinct_b
+    template: xp2_support_orgs_with_open_distinct
+    question: "Count the unique customer organizations that currently have an open or pending ticket. One column, org_customers_with_open_tickets."
+    sql: "SELECT COUNT(DISTINCT org_id) AS org_customers_with_open_tickets FROM support_tickets WHERE status IN ('open', 'pending')"
+    difficulty: medium
+    tags: [support, distinct_count, open_tickets]
+
+  - id: xp2_support_busy_agents_having_a
+    template: xp2_support_busy_agents_having
+    question: "Which support agents have been assigned at least 40 tickets in total, across all statuses? Return columns agent_id and assigned_tickets, sorted by assigned_tickets descending, then agent_id ascending."
+    sql: "SELECT assigned_agent_id AS agent_id, COUNT(*) AS assigned_tickets FROM support_tickets WHERE assigned_agent_id IS NOT NULL GROUP BY assigned_agent_id HAVING COUNT(*) >= 40 ORDER BY assigned_tickets DESC, agent_id ASC"
+    difficulty: hard
+    tags: [support, having, grouping]
+    order_matters: true
+
+  - id: xp2_support_busy_agents_having_b
+    template: xp2_support_busy_agents_having
+    question: "List the agents who handled 40 or more tickets overall (any status), with their ticket count. Columns: agent_id, assigned_tickets. Sort by count from highest to lowest, then by agent id."
+    sql: "SELECT assigned_agent_id AS agent_id, COUNT(*) AS assigned_tickets FROM support_tickets WHERE assigned_agent_id IS NOT NULL GROUP BY assigned_agent_id HAVING COUNT(*) >= 40 ORDER BY assigned_tickets DESC, agent_id ASC"
+    difficulty: hard
+    tags: [support, having, grouping]
+    order_matters: true
+
+  - id: xp2_support_urgent_last_14_days_a
+    template: xp2_support_urgent_last_14_days
+    question: "How many urgent-priority tickets were created in the last 14 days up to the pinned time (2026-11-05 12:00 UTC), by category? Columns: category, urgent_tickets, sorted by category."
+    sql: "SELECT category, COUNT(*) AS urgent_tickets FROM support_tickets WHERE priority = 'urgent' AND created_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '14 days' AND created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY category ORDER BY category ASC"
+    difficulty: medium
+    tags: [support, time_window, last_n_days, priority]
+    order_matters: true
+
+  - id: xp2_support_urgent_last_14_days_b
+    template: xp2_support_urgent_last_14_days
+    question: "Urgent tickets opened during the 14 days ending at 2026-11-05 12:00 UTC, counted per category. Columns: category, urgent_tickets, ordered by category."
+    sql: "SELECT category, COUNT(*) AS urgent_tickets FROM support_tickets WHERE priority = 'urgent' AND created_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '14 days' AND created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY category ORDER BY category ASC"
+    difficulty: medium
+    tags: [support, time_window, last_n_days, priority]
+    order_matters: true
+
+  - id: xp2_support_csat_by_category_a
+    template: xp2_support_csat_by_category
+    question: "What is the average CSAT score for each ticket category, counting only tickets that have a survey? Round to 2 decimals. Columns: category, avg_csat, sorted by category."
+    sql: "SELECT t.category AS category, ROUND(CAST(AVG(c.score) AS DECIMAL), 2) AS avg_csat FROM csat_surveys AS c JOIN support_tickets AS t ON t.id = c.ticket_id GROUP BY t.category ORDER BY t.category ASC"
+    difficulty: medium
+    tags: [support, csat, avg, grouping]
+    order_matters: true
+
+  - id: xp2_support_csat_by_category_b
+    template: xp2_support_csat_by_category
+    question: "Mean customer satisfaction score (1 to 5 scale) per support ticket category, using only surveyed tickets, rounded to two decimals. Columns: category, avg_csat, ordered by category."
+    sql: "SELECT t.category AS category, ROUND(CAST(AVG(c.score) AS DECIMAL), 2) AS avg_csat FROM csat_surveys AS c JOIN support_tickets AS t ON t.id = c.ticket_id GROUP BY t.category ORDER BY t.category ASC"
+    difficulty: medium
+    tags: [support, csat, avg, grouping]
+    order_matters: true
+
+  - id: xp2_support_resolve_hours_by_team_a
+    template: xp2_support_resolve_hours_by_team
+    question: "For resolved or closed tickets that have a resolution time, what is the average number of hours from creation to resolution, per team of the assigned agent? Round to 1 decimal. Columns: team, avg_resolve_hours, sorted by team."
+    sql: "SELECT a.team AS team, ROUND(AVG(EXTRACT(EPOCH FROM (t.resolved_at - t.created_at)) / 3600.0), 1) AS avg_resolve_hours FROM support_tickets AS t JOIN support_agents AS a ON a.id = t.assigned_agent_id WHERE t.status IN ('resolved', 'closed') AND t.resolved_at IS NOT NULL GROUP BY a.team ORDER BY a.team ASC"
+    difficulty: hard
+    tags: [support, interval_math, join, avg]
+    order_matters: true
+
+  - id: xp2_support_resolve_hours_by_team_b
+    template: xp2_support_resolve_hours_by_team
+    question: "Average hours taken to resolve tickets (resolved or closed, with a resolved_at time), grouped by the team of the assigned agent, one decimal place. Columns: team, avg_resolve_hours, ordered by team."
+    sql: "SELECT a.team AS team, ROUND(AVG(EXTRACT(EPOCH FROM (t.resolved_at - t.created_at)) / 3600.0), 1) AS avg_resolve_hours FROM support_tickets AS t JOIN support_agents AS a ON a.id = t.assigned_agent_id WHERE t.status IN ('resolved', 'closed') AND t.resolved_at IS NOT NULL GROUP BY a.team ORDER BY a.team ASC"
+    difficulty: hard
+    tags: [support, interval_math, join, avg]
+    order_matters: true
+
+  - id: xp2_support_top_agents_tiebreak_a
+    template: xp2_support_top_agents_tiebreak
+    question: "Which 5 support agents have resolved or closed the most tickets? When two agents tie, the lower agent_id comes first. Columns: agent_id, resolved_tickets, sorted by resolved_tickets descending, then agent_id ascending."
+    sql: "SELECT assigned_agent_id AS agent_id, COUNT(*) AS resolved_tickets FROM support_tickets WHERE status IN ('resolved', 'closed') AND assigned_agent_id IS NOT NULL GROUP BY assigned_agent_id ORDER BY resolved_tickets DESC, agent_id ASC LIMIT 5"
+    difficulty: medium
+    tags: [support, tie_break, ranking, top_n]
+    order_matters: true
+
+  - id: xp2_support_top_agents_tiebreak_b
+    template: xp2_support_top_agents_tiebreak
+    question: "Top five agents by number of resolved or closed tickets, ties broken by ascending agent id. Columns: agent_id, resolved_tickets."
+    sql: "SELECT assigned_agent_id AS agent_id, COUNT(*) AS resolved_tickets FROM support_tickets WHERE status IN ('resolved', 'closed') AND assigned_agent_id IS NOT NULL GROUP BY assigned_agent_id ORDER BY resolved_tickets DESC, agent_id ASC LIMIT 5"
+    difficulty: medium
+    tags: [support, tie_break, ranking, top_n]
+    order_matters: true
+
+  - id: xp2_support_priority_share_pct_a
+    template: xp2_support_priority_share_pct
+    question: "What percent of all support tickets falls into each priority level? Return columns priority and ticket_pct (one decimal place), sorted alphabetically by priority."
+    sql: "SELECT priority, ROUND(100.0 * COUNT(*) / (SELECT COUNT(*) FROM support_tickets), 1) AS ticket_pct FROM support_tickets GROUP BY priority ORDER BY priority ASC"
+    difficulty: hard
+    tags: [support, percent_of_total, subquery, priority]
+    order_matters: true
+
+  - id: xp2_support_priority_share_pct_b
+    template: xp2_support_priority_share_pct
+    question: "Each priority's share of the total ticket count, as a percentage rounded to one decimal. Columns: priority, ticket_pct, ordered alphabetically by priority."
+    sql: "SELECT priority, ROUND(100.0 * COUNT(*) / (SELECT COUNT(*) FROM support_tickets), 1) AS ticket_pct FROM support_tickets GROUP BY priority ORDER BY priority ASC"
+    difficulty: hard
+    tags: [support, percent_of_total, subquery, priority]
+    order_matters: true
+
+  - id: xp2_support_unsurveyed_resolved_a
+    template: xp2_support_unsurveyed_resolved
+    question: "How many resolved or closed tickets have no CSAT survey at all, by category? Columns: category, unsurveyed_tickets, sorted by category."
+    sql: "SELECT t.category AS category, COUNT(*) AS unsurveyed_tickets FROM support_tickets AS t LEFT JOIN csat_surveys AS c ON c.ticket_id = t.id WHERE t.status IN ('resolved', 'closed') AND c.id IS NULL GROUP BY t.category ORDER BY t.category ASC"
+    difficulty: hard
+    tags: [support, left_join, anti_join, null_handling]
+    order_matters: true
+
+  - id: xp2_support_unsurveyed_resolved_b
+    template: xp2_support_unsurveyed_resolved
+    question: "Count of resolved or closed support tickets without any satisfaction survey, grouped by ticket category. Columns: category, unsurveyed_tickets, ordered by category."
+    sql: "SELECT t.category AS category, COUNT(*) AS unsurveyed_tickets FROM support_tickets AS t LEFT JOIN csat_surveys AS c ON c.ticket_id = t.id WHERE t.status IN ('resolved', 'closed') AND c.id IS NULL GROUP BY t.category ORDER BY t.category ASC"
+    difficulty: hard
+    tags: [support, left_join, anti_join, null_handling]
+    order_matters: true
+
+  - id: xp2_support_team_agent_reply_tickets_a
+    template: xp2_support_team_agent_reply_tickets
+    question: "For each agent team (the team of the agent assigned to the ticket; unassigned tickets are left out), how many distinct tickets have at least one comment written by an agent? Columns: team, tickets_with_agent_reply, sorted by team."
+    sql: "SELECT a.team AS team, COUNT(DISTINCT t.id) AS tickets_with_agent_reply FROM support_tickets AS t JOIN support_agents AS a ON a.id = t.assigned_agent_id JOIN ticket_comments AS c ON c.ticket_id = t.id WHERE c.author_type = 'agent' GROUP BY a.team ORDER BY a.team ASC"
+    difficulty: hard
+    tags: [support, three_table_join, distinct_count, ticket_comments]
+    order_matters: true
+
+  - id: xp2_support_team_agent_reply_tickets_b
+    template: xp2_support_team_agent_reply_tickets
+    question: "Per support team (team of the assigned agent; unassigned tickets are left out), the number of different tickets that received an agent-authored comment. Columns: team, tickets_with_agent_reply, ordered by team."
+    sql: "SELECT a.team AS team, COUNT(DISTINCT t.id) AS tickets_with_agent_reply FROM support_tickets AS t JOIN support_agents AS a ON a.id = t.assigned_agent_id JOIN ticket_comments AS c ON c.ticket_id = t.id WHERE c.author_type = 'agent' GROUP BY a.team ORDER BY a.team ASC"
+    difficulty: hard
+    tags: [support, three_table_join, distinct_count, ticket_comments]
+    order_matters: true
+
+  # ---------- subscriptions and billing ----------
+  - id: xp2_sub_mrr_dollars_by_tier_a
+    template: xp2_sub_mrr_dollars_by_tier
+    question: "What is current MRR in dollars for each plan tier, counting only active and past_due subscriptions? Columns: plan_tier, mrr_dollars (2 decimals), sorted by plan_tier."
+    sql: "SELECT plan_tier, ROUND(SUM(mrr_cents) / 100.0, 2) AS mrr_dollars FROM subscriptions WHERE status IN ('active', 'past_due') GROUP BY plan_tier ORDER BY plan_tier ASC"
+    difficulty: medium
+    tags: [subscriptions, mrr, business_definition, grouping]
+    order_matters: true
+
+  - id: xp2_sub_mrr_dollars_by_tier_b
+    template: xp2_sub_mrr_dollars_by_tier
+    question: "Monthly recurring revenue in dollars by plan tier. Only active and past_due subscriptions count; trialing and canceled are excluded. Columns: plan_tier and mrr_dollars, ordered by plan_tier."
+    sql: "SELECT plan_tier, ROUND(SUM(mrr_cents) / 100.0, 2) AS mrr_dollars FROM subscriptions WHERE status IN ('active', 'past_due') GROUP BY plan_tier ORDER BY plan_tier ASC"
+    difficulty: medium
+    tags: [subscriptions, mrr, business_definition, grouping]
+    order_matters: true
+
+  - id: xp2_sub_churn_last_30_days_a
+    template: xp2_sub_churn_last_30_days
+    question: "How many subscriptions churned in the last 30 days up to the pinned time (2026-11-05 12:00 UTC), meaning status canceled with canceled_at inside that window? Columns: plan_tier, churned_subscriptions, sorted by plan_tier."
+    sql: "SELECT plan_tier, COUNT(*) AS churned_subscriptions FROM subscriptions WHERE status = 'canceled' AND canceled_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '30 days' AND canceled_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY plan_tier ORDER BY plan_tier ASC"
+    difficulty: medium
+    tags: [subscriptions, churn, time_window, last_n_days]
+    order_matters: true
+
+  - id: xp2_sub_churn_last_30_days_b
+    template: xp2_sub_churn_last_30_days
+    question: "Canceled subscriptions whose cancellation fell in the 30 days ending 2026-11-05 12:00 UTC, counted per plan tier. Columns: plan_tier, churned_subscriptions, ordered by plan_tier."
+    sql: "SELECT plan_tier, COUNT(*) AS churned_subscriptions FROM subscriptions WHERE status = 'canceled' AND canceled_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '30 days' AND canceled_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY plan_tier ORDER BY plan_tier ASC"
+    difficulty: medium
+    tags: [subscriptions, churn, time_window, last_n_days]
+    order_matters: true
+
+  - id: xp2_sub_trial_only_orgs_a
+    template: xp2_sub_trial_only_orgs
+    question: "How many organizations have a trialing subscription but no active or past_due subscription? Return one column named trial_only_orgs."
+    sql: "SELECT COUNT(DISTINCT s.org_id) AS trial_only_orgs FROM subscriptions AS s WHERE s.status = 'trialing' AND NOT EXISTS (SELECT 1 FROM subscriptions AS s2 WHERE s2.org_id = s.org_id AND s2.status IN ('active', 'past_due'))"
+    difficulty: hard
+    tags: [subscriptions, anti_join, not_exists, business_definition]
+
+  - id: xp2_sub_trial_only_orgs_b
+    template: xp2_sub_trial_only_orgs
+    question: "Count the organizations that have a trialing subscription and no subscription in the active or past_due state. One column, trial_only_orgs."
+    sql: "SELECT COUNT(DISTINCT s.org_id) AS trial_only_orgs FROM subscriptions AS s WHERE s.status = 'trialing' AND NOT EXISTS (SELECT 1 FROM subscriptions AS s2 WHERE s2.org_id = s.org_id AND s2.status IN ('active', 'past_due'))"
+    difficulty: hard
+    tags: [subscriptions, anti_join, not_exists, business_definition]
+
+  - id: xp2_sub_past_due_only_orgs_a
+    template: xp2_sub_past_due_only_orgs
+    question: "How many organizations have at least one past_due subscription and no active subscription at all? Return one column named past_due_only_orgs."
+    sql: "SELECT COUNT(DISTINCT s.org_id) AS past_due_only_orgs FROM subscriptions AS s WHERE s.status = 'past_due' AND NOT EXISTS (SELECT 1 FROM subscriptions AS a WHERE a.org_id = s.org_id AND a.status = 'active')"
+    difficulty: hard
+    tags: [subscriptions, anti_join, not_exists, business_definition]
+
+  - id: xp2_sub_past_due_only_orgs_b
+    template: xp2_sub_past_due_only_orgs
+    question: "Organizations with a past_due subscription and no subscription in the active state: how many? One column, past_due_only_orgs."
+    sql: "SELECT COUNT(DISTINCT s.org_id) AS past_due_only_orgs FROM subscriptions AS s WHERE s.status = 'past_due' AND NOT EXISTS (SELECT 1 FROM subscriptions AS a WHERE a.org_id = s.org_id AND a.status = 'active')"
+    difficulty: hard
+    tags: [subscriptions, anti_join, not_exists, business_definition]
+
+  - id: xp2_sub_month_plan_changes_a
+    template: xp2_sub_month_plan_changes
+    question: "Since 2026-10-01 00:00 UTC up to the pinned time (2026-11-05 12:00 UTC), how many plan upgrades and downgrades happened? Columns: event_type, event_count, sorted by event_type."
+    sql: "SELECT event_type, COUNT(*) AS event_count FROM subscription_events WHERE event_type IN ('upgraded', 'downgraded') AND occurred_at >= TIMESTAMPTZ '2026-10-01 00:00:00+00' AND occurred_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY event_type ORDER BY event_type ASC"
+    difficulty: medium
+    tags: [subscriptions, date_window, enum_literal, event_history]
+    order_matters: true
+
+  - id: xp2_sub_month_plan_changes_b
+    template: xp2_sub_month_plan_changes
+    question: "Upgrade and downgrade events recorded from 2026-10-01 00:00 UTC through the pinned time 2026-11-05 12:00 UTC. Columns: event_type, event_count, ordered by event_type."
+    sql: "SELECT event_type, COUNT(*) AS event_count FROM subscription_events WHERE event_type IN ('upgraded', 'downgraded') AND occurred_at >= TIMESTAMPTZ '2026-10-01 00:00:00+00' AND occurred_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY event_type ORDER BY event_type ASC"
+    difficulty: medium
+    tags: [subscriptions, date_window, enum_literal, event_history]
+    order_matters: true
+
+  - id: xp2_sub_net_mrr_change_events_a
+    template: xp2_sub_net_mrr_change_events
+    question: "For upgrade and downgrade events, what is the net MRR change in dollars (MRR after the event minus MRR before it), per event type? Skip any event where either MRR value is missing. Columns: event_type, net_mrr_change_dollars (2 decimals), sorted by event_type."
+    sql: "SELECT event_type, ROUND(SUM(mrr_cents_after - mrr_cents_before) / 100.0, 2) AS net_mrr_change_dollars FROM subscription_events WHERE event_type IN ('upgraded', 'downgraded') AND mrr_cents_before IS NOT NULL AND mrr_cents_after IS NOT NULL GROUP BY event_type ORDER BY event_type ASC"
+    difficulty: hard
+    tags: [subscriptions, null_handling, event_history, arithmetic]
+    order_matters: true
+
+  - id: xp2_sub_net_mrr_change_events_b
+    template: xp2_sub_net_mrr_change_events
+    question: "Net change in monthly recurring revenue, in dollars, caused by upgrades and downgrades, ignoring events with a missing before or after value. Columns: event_type, net_mrr_change_dollars, ordered by event_type."
+    sql: "SELECT event_type, ROUND(SUM(mrr_cents_after - mrr_cents_before) / 100.0, 2) AS net_mrr_change_dollars FROM subscription_events WHERE event_type IN ('upgraded', 'downgraded') AND mrr_cents_before IS NOT NULL AND mrr_cents_after IS NOT NULL GROUP BY event_type ORDER BY event_type ASC"
+    difficulty: hard
+    tags: [subscriptions, null_handling, event_history, arithmetic]
+    order_matters: true
+
+  - id: xp2_sub_overdue_open_invoices_a
+    template: xp2_sub_overdue_open_invoices
+    question: "What is the total dollar amount of open invoices whose due date is before the pinned time (2026-11-05 12:00 UTC)? Return one column named overdue_open_dollars, rounded to 2 decimals."
+    sql: "SELECT ROUND(COALESCE(SUM(amount_cents), 0) / 100.0, 2) AS overdue_open_dollars FROM invoices WHERE status = 'open' AND due_at < TIMESTAMPTZ '2026-11-05 12:00:00+00'"
+    difficulty: medium
+    tags: [subscriptions, invoices, null_handling, enum_literal]
+
+  - id: xp2_sub_overdue_open_invoices_b
+    template: xp2_sub_overdue_open_invoices
+    question: "Sum, in dollars to two decimals, of invoices still in the open state with a due date earlier than 2026-11-05 12:00 UTC. One column, overdue_open_dollars."
+    sql: "SELECT ROUND(COALESCE(SUM(amount_cents), 0) / 100.0, 2) AS overdue_open_dollars FROM invoices WHERE status = 'open' AND due_at < TIMESTAMPTZ '2026-11-05 12:00:00+00'"
+    difficulty: medium
+    tags: [subscriptions, invoices, null_handling, enum_literal]
+
+  - id: xp2_sub_revenue_this_month_a
+    template: xp2_sub_revenue_this_month
+    question: "What is revenue in dollars so far this calendar month (UTC, from 2026-11-01 through the pinned time 2026-11-05 12:00), counting succeeded payments only? Return one column named revenue_month_dollars, rounded to 2 decimals."
+    sql: "SELECT ROUND(COALESCE(SUM(amount_cents), 0) / 100.0, 2) AS revenue_month_dollars FROM payments WHERE status = 'succeeded' AND paid_at >= TIMESTAMPTZ '2026-11-01 00:00:00+00' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'"
+    difficulty: medium
+    tags: [subscriptions, revenue, calendar_month, business_definition]
+
+  - id: xp2_sub_revenue_this_month_b
+    template: xp2_sub_revenue_this_month
+    question: "Collected revenue for November 2026 to date (UTC, up to 2026-11-05 12:00), in dollars, from succeeded payments only. One column: revenue_month_dollars, two decimals."
+    sql: "SELECT ROUND(COALESCE(SUM(amount_cents), 0) / 100.0, 2) AS revenue_month_dollars FROM payments WHERE status = 'succeeded' AND paid_at >= TIMESTAMPTZ '2026-11-01 00:00:00+00' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'"
+    difficulty: medium
+    tags: [subscriptions, revenue, calendar_month, business_definition]
+
+  - id: xp2_sub_payment_status_pct_a
+    template: xp2_sub_payment_status_pct
+    question: "What percent of all payments are in each status (succeeded, failed, refunded)? Return columns status and payment_pct (one decimal place), sorted alphabetically by status."
+    sql: "SELECT status, ROUND(100.0 * COUNT(*) / (SELECT COUNT(*) FROM payments), 1) AS payment_pct FROM payments GROUP BY status ORDER BY status ASC"
+    difficulty: hard
+    tags: [subscriptions, percent_of_total, subquery, enum_literal]
+    order_matters: true
+
+  - id: xp2_sub_payment_status_pct_b
+    template: xp2_sub_payment_status_pct
+    question: "Share of payment rows per status value, as a percentage with one decimal. Columns: status, payment_pct, ordered alphabetically by status."
+    sql: "SELECT status, ROUND(100.0 * COUNT(*) / (SELECT COUNT(*) FROM payments), 1) AS payment_pct FROM payments GROUP BY status ORDER BY status ASC"
+    difficulty: hard
+    tags: [subscriptions, percent_of_total, subquery, enum_literal]
+    order_matters: true

@@ -18,9 +18,12 @@ from typing import Annotated
 
 import httpx
 import psycopg
+import sqlglot
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
+from sqlglot import exp
+from sqlglot.errors import SqlglotError
 
 from api.serialize import answer_to_json
 from t2sql.core.config import REPO_ROOT, Settings
@@ -29,8 +32,13 @@ from t2sql.core.profile import load_profile
 from t2sql.core.schema_models import SchemaInfo
 from t2sql.dialects import get_dialect
 from t2sql.dialects.base import Dialect
-from t2sql.generation.client import Completion, ModelServerError, chat
-from t2sql.graph.pipeline import answer_question
+from t2sql.generation.client import (
+    Completion,
+    ModelServerError,
+    ModelTruncatedError,
+    chat,
+)
+from t2sql.graph.pipeline import PromptTooLarge, answer_question
 from t2sql.retrieval.dictionary import load_dictionary
 
 Ask = Callable[[list[dict[str, str]]], Completion]
@@ -41,6 +49,8 @@ MSG_NO_MODEL = "The language model server is not reachable. Start it and try aga
 MSG_INTERNAL = "Something went wrong on the server. Try again."
 MSG_PII = "The result contained a personal-data column and was withheld."
 MSG_NO_DB = "The database is not reachable. Start it and try again."
+MSG_TRUNCATED = "The model's answer was cut off before it finished. Try a shorter question."
+MSG_TOO_LARGE = "The question is too long for the model's context window. Ask a shorter question."
 MSG_BUSY = "The copilot is busy answering another question. Try again in a few seconds."
 LOCK_WAIT_S = 5.0  # a second question waits this long for the lock, then gets 503 "busy"
 
@@ -136,6 +146,7 @@ class Copilot:
                         dialect=self.dialect,
                         today=self.settings.ref_now,
                         ask=self.ask,
+                        context_tokens=self.settings.llm_context_tokens,
                     )
                     return answer_to_json(result)
                 except psycopg.OperationalError:
@@ -147,14 +158,36 @@ class Copilot:
         raise AssertionError("unreachable")  # the loop either returns or raises
 
 
-def _withhold_pii(payload: dict, dictionary: Dictionary) -> dict:
-    """Last line of defence at result level: refuse any result whose column is a pii column name.
+def _sql_selects_pii(sql: str | None, pii_names: set[str], dialect: Dialect) -> bool:
+    """True when any select list of the SQL references a pii column, even under an alias.
 
-    The Guard already blocks PII statically; this catches whatever slips past it (for example an
-    expression that returns the column under its own name).
+    `SELECT email AS contact` returns a column called `contact`, so the result's column names
+    alone would miss it. Only select lists are scanned: a pii column used just in WHERE is fine.
+    An SQL that cannot be parsed is treated as a hit (fail closed).
+    """
+    if not sql:
+        return False
+    try:
+        tree = sqlglot.parse_one(sql, read=dialect.sqlglot_name)
+    except SqlglotError:
+        return True
+    for select in tree.find_all(exp.Select):
+        for projection in select.expressions:
+            for column in projection.find_all(exp.Column):
+                if column.name.lower() in pii_names:
+                    return True
+    return False
+
+
+def _withhold_pii(payload: dict, dictionary: Dictionary, dialect: Dialect) -> dict:
+    """Last line of defence at result level: refuse any result whose column is a pii column name,
+    or whose select list references a pii column under any name (aliases included).
+
+    The Guard already blocks PII statically; this catches whatever slips past it.
     """
     pii_names = {c.lower() for _, c in dictionary.blocked_columns()}
-    if any(str(c).lower() in pii_names for c in payload.get("columns") or []):
+    leaked = any(str(c).lower() in pii_names for c in payload.get("columns") or [])
+    if leaked or _sql_selects_pii(payload.get("sql"), pii_names, dialect):
         payload.update(ok=False, columns=[], rows=[], error=MSG_PII)
     return payload
 
@@ -221,11 +254,15 @@ def create_app(ask: Ask | None = None, settings: Settings | None = None) -> Fast
             raise HTTPException(
                 status_code=503, detail=MSG_BUSY, headers={"Retry-After": "5"}
             ) from exc
+        except PromptTooLarge as exc:
+            raise HTTPException(status_code=413, detail=MSG_TOO_LARGE) from exc
+        except ModelTruncatedError as exc:  # before ModelServerError: it is a subclass
+            raise HTTPException(status_code=502, detail=MSG_TRUNCATED) from exc
         except ModelServerError as exc:
             raise HTTPException(status_code=503, detail=MSG_NO_MODEL) from exc
         except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
             raise HTTPException(status_code=503, detail=MSG_NO_DB) from exc
-        return JSONResponse(_withhold_pii(payload, copilot.dictionary))
+        return JSONResponse(_withhold_pii(payload, copilot.dictionary, copilot.dialect))
 
     return app
 

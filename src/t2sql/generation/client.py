@@ -21,6 +21,7 @@ from t2sql.generation.output_schema import answer_response_format
 from t2sql.generation.prompt import OUTPUT_SCHEMA
 
 CONNECT_TIMEOUT_S = 3.0  # fixed: a server that does not accept the TCP connection in 3 s is down
+DEFAULT_MAX_TOKENS = 512  # reply budget; the prompt budget guard counts it too
 REJECTED_RESPONSE_FORMAT = (400, 422)  # server does not support the requested response_format
 
 
@@ -85,7 +86,7 @@ def chat(
     messages: list[dict[str, str]],
     *,
     model: str = "local",
-    max_tokens: int = 512,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
     temperature: float = 0.0,
     json_schema: dict[str, Any] | None = OUTPUT_SCHEMA,
     constrained: bool = False,

@@ -38,8 +38,8 @@ _BREAKDOWN = re.compile(
 
 # Words that add a filter, a share or an aggregate the plain metric SQL does not compute.
 _EXTRA_CONSTRAINT = re.compile(
-    r"(which|who|whose|where|that|with|without|not|never|but|percent|percentage|share|"
-    r"average|avg|median|mean|distinct|unique|at least|more than|less than|per cent)|%",
+    r"\b(which|who|whose|where|that|with|without|not|never|but|percent|percentage|share|"
+    r"average|avg|median|mean|distinct|unique|at least|more than|less than|per cent)\b|%",
     re.IGNORECASE,
 )
 

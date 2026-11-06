@@ -3,7 +3,7 @@
 Everything needed to get this project running on a fresh Windows machine, and how each piece works.
 **This file is a living document:** every new setup step (tools, services, environments) is appended here when it is introduced.
 
-Last updated: 2026-11-07 (examples, prerepair, value hints, abstention eval rows and run_baseline flags added).
+Last updated: 2026-11-07 (pre-fine-tune tooling: frozen eval, model matrix, Colab bundle, checkpoint storage, data pipeline, `CTX` and `LLAMA_EXTRA` for the server).
 
 ## Status at a glance
 
@@ -31,6 +31,12 @@ Last updated: 2026-11-07 (examples, prerepair, value hints, abstention eval rows
 | Deterministic column pre-repair (`--prerepair`, default on with `--repair`) | Built, unmeasured (see `docs/results/008`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
 | Value hints in the context (`--value-hints`) | Built, unmeasured (see `docs/results/009`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
 | Abstention eval (`data/eval/unanswerable.yaml`, scorer) | Built, unmeasured (see `docs/results/011`) | [Measuring the model](#local-model-serving-llamacpp) |
+| Frozen eval (`scripts/freeze_eval.py`, `eval/FROZEN.json`) | Written and run; `--check` must print OK before any comparison (see `docs/results/017`) | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
+| Model matrix harness (`scripts/run_model_matrix.py`) | Built, unit tested; dry run only (`--limit 3`). Full baseline **not run yet** (see `docs/results/017`, `020`) | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
+| Colab bundle (`scripts/make_colab_bundle.py`) | Written, **UNTESTED** on Colab | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
+| Checkpoint storage (`training/storage.py`) | Written, unit tested with temp dirs; not run on Colab | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
+| Training data pipeline (verbalize, qfilter, repair pairs, abstain rows, assumptions, audit, coverage) | Each step written; end-to-end run not verified as one sequence (see `docs/results/020`) | [Training data pipeline](#training-data-pipeline-added-2026-11-07) |
+| Server settings `CTX` and `LLAMA_EXTRA` (`scripts/start_llama.sh`) | Built; `CTX` default 4096 | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
 
 ## Prerequisites
 
@@ -110,6 +116,7 @@ Optional overrides (all have defaults; read by `t2sql.core.config.Settings`):
 | `DB_HOST` | `127.0.0.1` | Database host. Do not use `localhost` on Windows: it tries IPv6 first and hangs |
 | `LLM_BASE_URL` | `http://127.0.0.1:8080/v1` | OpenAI-compatible model server (llama.cpp, later) |
 | `LLM_READ_TIMEOUT_S` | `60` | Max seconds the API waits for the model server to send data (must be in (0, 600]). The connect timeout is fixed at 3 s. A question that exceeds it returns 503 |
+| `LLM_CONTEXT_TOKENS` | `4096` | Model context window in tokens (prompt + reply), must match `CTX` in `scripts/start_llama.sh`. Before each model call the API estimates tokens (chars / 3.5 + the 512-token reply) and shrinks the prompt (value hints, then examples, then the lowest-ranked tables). If it still does not fit, `/ask` returns 413. Must be in [256, 131072] |
 
 ## Docker Compose
 
@@ -282,7 +289,7 @@ streamlit run app/streamlit_app.py # the UI, talks to API_URL (default http://12
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | `{"status","db","model"}`. Never fails: `db` and `model` are booleans (model = `GET {LLM_BASE_URL}/models` within 2 s) |
-| `POST /ask` `{"question": "..."}` | 3 to 500 characters. Returns the answer JSON (`ok`, `sql`, `rows`, `assumptions`, ...). HTTP 200 even when `ok` is false; 422 for bad input; 503 when the DB or model server is down |
+| `POST /ask` `{"question": "..."}` | 3 to 500 characters. Returns the answer JSON (`ok`, `sql`, `rows`, `assumptions`, ...). HTTP 200 even when `ok` is false; 422 for bad input; 503 when the DB or model server is down; 502 when the model's reply was cut off (`answer truncated`); 413 when the prompt cannot fit `LLM_CONTEXT_TOKENS` even after shrinking |
 
 The API holds one read-only database connection and answers one question at a time (a lock). `API_URL` is read only by the UI. Tests: `pytest tests/api -q` (uses a fake model, so no model server is needed; DB tests skip when the DB is down).
 
@@ -338,3 +345,87 @@ These are decided but not installed. Each gets a full section above when it is d
 
 ## Challenger / primary model download (added 2026-11-07)
 `bash scripts/setup_challenger.sh` downloads Qwen3-4B-Instruct-2507 Q4_K_M (2.5 GB, Apache-2.0) from `huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF` (a community re-pack of Qwen's weights), pinned to commit `a06e946b...`, SHA-256 `3605803b...c67e597` checked, into the gitignored `models/qwen3-4b-instruct-2507/`. It fits the 4 GB GPU with about 300 MB spare (3.77 GB used at `-c 8192`). Serve it with `MODEL=models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf bash scripts/start_llama.sh`.
+
+## Pre-fine-tune tooling (added 2026-11-07)
+
+Everything below runs from the repo root, venv active, database up for the scripts that need it.
+The status of each piece is in [`docs/results/020`](results/020-prefinetune-status.md).
+
+### Frozen eval and the model matrix
+
+```bash
+python scripts/freeze_eval.py                 # write eval/FROZEN.json (SHA-256 of golden files, split rule, dictionary, profile, prompt version, item counts)
+python scripts/freeze_eval.py --check         # must print OK; exit 1 if anything changed since freezing
+python -m pytest -q tests/unit/test_model_matrix.py
+python scripts/run_model_matrix.py --only qwen3-4b --limit 3   # dry run only, not a result
+python scripts/run_model_matrix.py            # full dev baseline for the default models (two dev runs each)
+python scripts/run_model_matrix.py --model my-tuned=models/tuned/x-Q4_K_M.gguf   # add a tuned model (LABEL=PATH, repeatable)
+python scripts/run_model_matrix.py --include-test   # test split, once per model set, for final numbers only
+```
+
+The matrix starts `llama-server` on 127.0.0.1:8080 for each model with the same flags as `start_llama.sh`, waits for `/health`, runs `run_baseline.py --mode retrieved` (prompt v2, no repair), samples peak VRAM with `nvidia-smi`, and stops the server. Exit code 2 means the frozen eval no longer matches; exit code 3 means something already listens on 8080 (stop it first). Output: `eval/results/matrix_<model>_<run>.json` and `eval/results/matrix_summary_<time>.md`. Compare models only with the `compare_runs.py` verdicts in the summary.
+
+Stop a server on Windows with `taskkill //IM llama-server.exe //F`. `pkill` does not exist in Git Bash on this machine.
+
+### Server settings: `CTX` and `LLAMA_EXTRA`
+
+`scripts/start_llama.sh` reads two environment variables besides `MODEL`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MODEL` | `models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | GGUF file to serve |
+| `CTX` | `4096` | Context window passed as `-c`. Must equal `LLM_CONTEXT_TOKENS` in `.env` (default 4096). Entry 016 measured peak VRAM 3165 MiB at 4096 and 3741 MiB at 8192 on the 4 GB card |
+| `LLAMA_EXTRA` | empty | Extra raw llama-server flags, word-split and appended, e.g. `LLAMA_EXTRA="--flash-attn"`. Passed through unchanged; check the server log to confirm each flag is accepted |
+
+Example: `CTX=4096 MODEL=models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf bash scripts/start_llama.sh`.
+
+### Colab bundle
+
+```bash
+python scripts/make_colab_bundle.py           # -> dist/colab_bundle.zip and dist/colab_bundle.zip.sha256
+python scripts/make_colab_bundle.py --strict  # fail if any data file is missing
+```
+
+The zip holds `data/training/{train,val,train_25,train_50}.jsonl` (whichever exist), a `manifest.json` (sizes, SHA-256, git commit), the prompt builder source for reference, `training/masking.py`, `training/sweep.yaml` and `requirements-train.txt`. It never includes `.env`. **UNTESTED on Colab.**
+
+### Colab training environment variables
+
+Read by `training/qlora_colab.py` (set them in the notebook before the training cell; the defaults are in the file):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MODEL` | `qwen3-4b` | Model label used by the notebook (the file comments name the 1.5B model as the alternative) |
+| `SMOKE` | `0` | `1` = 50 rows, 20 steps, prints peak memory. Run this first |
+| `LR` | `2e-4` | Learning rate |
+| `R` | `16` | LoRA rank |
+| `EPOCHS` | `2` | Epochs |
+| `SAVE_EVERY` | `50` | Optimizer steps between checkpoints |
+| `HF_TOKEN` | unset | Optional. If set, checkpoints also go to a private Hugging Face repo. Never printed |
+| `HF_REPO` | `your-user/sql-copilot-ckpts` | The private HF repo name used with `HF_TOKEN` |
+
+Checkpoints are written to local disk, then copied to Drive (`/content/drive/MyDrive/sql_copilot/ckpts`), Kaggle output (`/kaggle/working/ckpts`) and the HF repo when configured. A failing backend is logged and skipped. Resume picks the newest complete checkpoint on any backend. The library is `training/storage.py` (no CLI); see the study guide section "Checkpointing for an unreliable Colab".
+
+## Training data pipeline (added 2026-11-07)
+
+Order of the steps, as the code is written. Outputs are gitignored in `data/training/`. Nothing here has been run end to end as one sequence; **NOT VERIFIED as a whole**.
+
+| # | Command | Needs | Reads -> writes |
+|---|---|---|---|
+| 1 | `python -m training.data_gen.build_dataset` | DB (read-only role) | template SQL -> `train.jsonl`, `val.jsonl`, learning-curve subsets, manifest. `--limit N`, `--out-dir DIR`, `--extra PATH` (repeatable: merge an extra chat JSONL into train) |
+| 2 | `python -m training.data_gen.verbalize --input PATH [--output PATH] [--limit N] [--model-label NAME] [--seed N]` | DB and model server (writes questions with the local model) | verified SQL records -> `verbalized.jsonl`. Resumable: finished SQL hashes are skipped; failures go to `<output>.failed.jsonl` |
+| 3 | `python -m training.data_gen.qfilter --in verbalized.jsonl --out FILE [--per-sql 2] [--skeleton-cap N] [--report]` | none | candidate questions -> chosen questions (clean, reject, golden guard, consistency pick). `--report` prints reject reasons |
+| 4 | `python -m training.data_gen.repair_pairs [--train PATH] [--n 500] [--seed 0] [--per-row 2] [--out PATH]` | DB | breaks verified SQL in realistic ways, keeps only failures the real verify step explains -> `repair.jsonl` (separate file) |
+| 5 | `python -m training.data_gen.abstain_rows [--out PATH] [--seed 0]` | DB | refusal and ambiguity rows -> `abstain.jsonl` (ablation, not in `train.jsonl`; see `docs/results/018`) |
+| 6 | `python -m training.data_gen.assumptions [--path FILE]` | none | read-only report of the assumption text the SQL implies |
+| 7 | `python -m training.data_gen.audit [--dir DIR]` | none | leakage and safety checks on `data/training/*.jsonl`; **exits 1 on any violation** |
+| 8 | `python -m training.data_gen.coverage [--train PATH] [--out PATH]` | DB | coverage report; by default **overwrites** `docs/results/015-training-coverage.md`, so pass `--out` to a scratch path for a dry look |
+
+Points to check, not yet verified in the code: the brief's wording `build_dataset --export-pool` and `--assemble` **does not exist**; the only merge option is `--extra`. How step 3 output is re-assembled into train (before or after step 1) is therefore not written down anywhere yet. Decide and record the order in `docs/results/` before the first full run.
+
+## Windows tip: stop a server
+
+```
+taskkill //IM llama-server.exe //F
+```
+
+Use the double slash inside Git Bash (a single `/` is read as a path). In PowerShell use `taskkill /IM llama-server.exe /F`.

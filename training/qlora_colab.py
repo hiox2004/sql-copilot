@@ -1,113 +1,143 @@
 # %% [markdown]
-# # SQL Copilot: QLoRA fine-tune of Qwen3-4B-Instruct-2507 (Colab / Kaggle)
+# # SQL Copilot: QLoRA fine-tune (Colab T4 / Kaggle), config from training/sweep.yaml
 #
-# UNTESTED: written on a machine without a GPU. Run it once on a GPU runtime and fix what breaks.
+# UNTESTED ON GPU: written on a machine with no GPU. Run the SMOKE cell first, then the full run.
 #
-# What it does:
-#   1. Clones the repo (it holds data/training/train.jsonl). Each row is a ready chat example
-#      (system, user, assistant) built by the repo's prompt builder, so nothing is rebuilt here.
-#   2. Loads the base model in 4-bit (bitsandbytes NF4) and adds a LoRA adapter (r=16).
-#   3. Trains 2 epochs with transformers Trainer + peft. Loss on the answer only
-#      (labels masked in training/masking.py).
-#   4. Saves the LoRA adapter, merges it into 16-bit weights, and prints the GGUF export steps.
+# Models: `qwen3-4b` (primary, Qwen/Qwen3-4B-Instruct-2507) or `qwen2.5-coder-1.5b` (fallback).
+# Set MODEL below. Hyperparameters come from training/sweep.yaml (LR, R, EPOCHS env overrides).
 #
-# Heavy deps (torch, transformers, trl, peft, bitsandbytes) are NOT in pyproject.toml on purpose.
-# Install them only in the Colab/Kaggle runtime (see the install cell).
+# Flow: smoke test -> train with per-epoch val loss -> best adapter + trainer state to Drive
+#       (resumable) -> merge fp16 -> GGUF Q8_0 and Q4_K_M -> print the local eval command.
+#
+# Data: data/training/train.jsonl and val.jsonl (chat messages; the last assistant turn is the
+# target, loss only on it, see training/masking.py). Upload data/training to Drive first, or use
+# the bundle from scripts/make_colab_bundle.py.
 
 # %% [markdown]
-# ## Cell 1: install (run once per runtime)
-# Pins are versions current when this was written. Untested; if an import fails, use the
-# versions your runtime already has.
+# ## Cell 1: install (run once per runtime). Pins are a best guess; see training/README.md.
 # ```
-# !pip -q install "transformers>=4.51" "peft>=0.14" \
-#     "bitsandbytes>=0.45" "accelerate>=1.2" datasets
+# !pip -q install "transformers>=5.0" "peft>=0.19.1" "accelerate>=1.4.0" \
+#     "bitsandbytes>=0.45"  # verify: current stable bitsandbytes not confirmed by web search \
+#     datasets pyyaml
 # ```
+# trl is NOT used: the loop is a plain transformers Trainer, so no trl SFT API to break.
 
-# %% Settings. Edit these, then run the rest top to bottom.
+# %% Settings. Edit MODEL / paths; LR, R, EPOCHS, SMOKE can also come from the environment.
+import json
 import os
+import sys
 from pathlib import Path
 
-REPO_URL = "https://github.com/YOUR_USER/SQL_generator.git"  # the repo that holds data/training/
+import yaml
+
+MODEL = os.environ.get("MODEL", "qwen3-4b")  # or "qwen2.5-coder-1.5b"
+SMOKE = os.environ.get("SMOKE", "0") == "1"  # True: 50 rows, 20 steps, prints peak memory
+REPO_URL = "https://github.com/YOUR_USER/SQL_generator.git"
 REPO_DIR = Path("/content/SQL_generator")  # Kaggle: /kaggle/working/SQL_generator
-TRAIN_FILE = REPO_DIR / "data" / "training" / "train.jsonl"
-OUT_DIR = Path("/content/qwen3-4b-sql-lora")  # adapter goes here
-MERGED_DIR = Path("/content/qwen3-4b-sql-merged")  # 16-bit merged model goes here
-BASE_MODEL = "Qwen/Qwen3-4B-Instruct-2507"
-MAX_SEQ_LEN = 2048
-EPOCHS = 2
-LEARNING_RATE = 2e-4
-BATCH_SIZE = 2
-GRAD_ACCUM = 8  # effective batch 16
-LORA_R = 16
-LORA_ALPHA = 32
-LORA_DROPOUT = 0.05
+DRIVE_ROOT = Path("/content/drive/MyDrive/sql_copilot")  # Colab Drive mount (see Cell 2b)
 SEED = 42
 
-# %% Clone the repo (skip if you already uploaded it to /content).
+CFG = (
+    yaml.safe_load((REPO_DIR / "training" / "sweep.yaml").read_text(encoding="utf-8"))
+    if (REPO_DIR / "training" / "sweep.yaml").exists()
+    else None
+)
+assert CFG is not None, "clone the repo first (Cell 2 runs before this file is readable)"
+M = CFG["models"][MODEL]
+S = CFG["shared"]
+LR = float(os.environ.get("LR", "2e-4"))
+R = int(os.environ.get("R", "16"))
+EPOCHS = int(os.environ.get("EPOCHS", "2"))
+RUN_ID = f"{MODEL}_lr{LR:g}_r{R}_e{EPOCHS}" + ("_smoke" if SMOKE else "")
+RUN_DIR = DRIVE_ROOT / "runs" / RUN_ID  # small durable state (adapter, logs)
+LOCAL_DIR = Path(f"/content/out/{RUN_ID}")  # merged + GGUF (big, not on Drive)
+CKPT_LOCAL = LOCAL_DIR / "checkpoints"  # every checkpoint is written here first
+SAVE_EVERY = int(os.environ.get("SAVE_EVERY", "50"))  # optimizer steps between checkpoints
+BEST_ADAPTER = RUN_DIR / "best_adapter"
+TRAINER_STATE = RUN_DIR / "trainer_state.json"
+print("run:", RUN_ID, "base:", M["base"], "smoke:", SMOKE)
+
+# %% Cell 2: clone the repo (skip if already uploaded to /content).
 if not REPO_DIR.exists():
     os.system(f"git clone --depth 1 {REPO_URL} {REPO_DIR}")
-assert TRAIN_FILE.exists(), f"missing {TRAIN_FILE}: generate it or upload it first"
-
-# %% Build the dataset.
-# Each line of train.jsonl is already a chat example built by the repo's prompt builder
-# (t2sql.generation.prompt.build_messages, the same one production uses):
-#   {"messages": [{"role": "system", ...}, {"role": "user", ...},
-#                 {"role": "assistant", "content": "{\"sql\": ..., \"assumptions\": [...]}"}]}
-# We do NOT rebuild prompts here. The last message (assistant) is the target.
-import json  # noqa: E402
-import sys  # noqa: E402
-
-from datasets import Dataset  # noqa: E402
-
+DATA_DIR = REPO_DIR / "data" / "training"
+for name in ("train.jsonl", "val.jsonl"):
+    assert (DATA_DIR / name).exists(), f"missing {DATA_DIR / name}: run make_colab_bundle first"
 sys.path.insert(0, str(REPO_DIR))
-from training.masking import encode_example  # noqa: E402  (labels = -100 on system/user tokens)
+
+# %% Cell 2b: Drive mount (Colab only). Resumable state goes to Drive so a disconnect is cheap.
+try:
+    from google.colab import drive  # type: ignore
+
+    drive.mount("/content/drive")
+except ImportError:
+    print("not Colab: DRIVE_ROOT must be a writable path")
+RUN_DIR.mkdir(parents=True, exist_ok=True)
+
+# %% Cell 2c: durable checkpoint backends (training/storage.py). A failing backend is skipped,
+# never fatal. HF is used only if HF_TOKEN is set (private repo, name in HF_REPO). The token is
+# read from the environment and never printed.
+sys.path.insert(0, str(REPO_DIR / "training"))  # storage.py is also importable as training.storage
+from training.storage import HFBackend, LocalBackend  # noqa: E402
+
+BACKENDS = [LocalBackend("local", CKPT_LOCAL.parent / "durable_local")]
+for _name, _root in (("drive", DRIVE_ROOT / "ckpts"), ("kaggle", Path("/kaggle/working/ckpts"))):
+    if _root.parent.exists():  # Drive mounted, or running on Kaggle
+        BACKENDS.append(LocalBackend(_name, _root))
+if os.environ.get("HF_TOKEN"):
+    BACKENDS.append(
+        HFBackend(os.environ.get("HF_REPO", "your-user/sql-copilot-ckpts"), os.environ["HF_TOKEN"])
+    )
+print("checkpoint backends:", [b.name for b in BACKENDS])  # names only, never tokens
+
+# %% Cell 3: dataset. Masking is ours (training/masking.py), so it does not depend on trainer.
+import torch  # noqa: E402
+from datasets import Dataset  # noqa: E402
+from training.masking import encode_example  # noqa: E402
 from transformers import AutoTokenizer  # noqa: E402
 
-tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL)
+tokenizer = AutoTokenizer.from_pretrained(M["base"])
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
-with TRAIN_FILE.open(encoding="utf-8") as handle:
-    rows = [json.loads(line) for line in handle if line.strip()]
-# Masking is done by us, not by trl, so it does not depend on the trl version. Over-long
-# examples raise instead of being cut (cutting would remove the answer).
-dataset = Dataset.from_list([encode_example(tokenizer, r["messages"], MAX_SEQ_LEN) for r in rows])
-dataset = dataset.shuffle(seed=SEED)
-print("training examples:", len(dataset))
 
-# %% Load the base model in 4-bit and the tokenizer.
-import torch  # noqa: E402
+
+def load_rows(path: Path, limit: int | None = None) -> list[dict]:
+    with path.open(encoding="utf-8") as handle:
+        rows = [json.loads(line) for line in handle if line.strip()]
+    return rows[:limit] if limit else rows
+
+
+def encode_all(rows: list[dict]) -> Dataset:
+    # Over-long examples raise (cutting would remove the answer). Check the report on failure.
+    return Dataset.from_list(
+        [encode_example(tokenizer, r["messages"], S["max_seq_len"]) for r in rows]
+    )
+
+
+train_rows = load_rows(DATA_DIR / "train.jsonl", S["smoke"]["rows"] if SMOKE else None)
+val_rows = load_rows(DATA_DIR / "val.jsonl", S["smoke"]["eval_rows"] if SMOKE else None)
+train_ds = encode_all(train_rows).shuffle(seed=SEED)
+val_ds = encode_all(val_rows)
+print("train:", len(train_ds), "val:", len(val_ds))
+
+# %% Cell 4: load the base model in 4-bit NF4 (double quant), fp16 compute for T4.
 from transformers import AutoModelForCausalLM, BitsAndBytesConfig  # noqa: E402
 
-assert torch.cuda.is_available(), "no GPU: switch the Colab runtime to T4 (or Kaggle GPU)"
-
-bnb_config = BitsAndBytesConfig(
+assert torch.cuda.is_available(), "no GPU: set Runtime > T4 GPU (or Kaggle GPU)"
+bnb = BitsAndBytesConfig(
     load_in_4bit=True,
-    bnb_4bit_quant_type="nf4",
-    bnb_4bit_compute_dtype=torch.float16,  # T4 has no bfloat16; use bfloat16 on A100/L4
-    bnb_4bit_use_double_quant=True,
+    bnb_4bit_quant_type=S["quant_type"],
+    bnb_4bit_compute_dtype=torch.float16,
+    bnb_4bit_use_double_quant=S["double_quant"],
 )
 model = AutoModelForCausalLM.from_pretrained(
-    BASE_MODEL,
-    quantization_config=bnb_config,
-    device_map={"": 0},
-    torch_dtype=torch.float16,
+    M["base"], quantization_config=bnb, device_map={"": 0}, dtype=torch.float16
 )
 model.config.use_cache = False
 
-# %% LoRA config and trainer (plain transformers Trainer + peft: stable APIs, no trl needed).
+# %% Cell 5: LoRA + trainer. Per-epoch val loss; best checkpoint kept; resumable on Drive.
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training  # noqa: E402
 from transformers import Trainer, TrainingArguments  # noqa: E402
-
-lora_config = LoraConfig(
-    r=LORA_R,
-    lora_alpha=LORA_ALPHA,
-    lora_dropout=LORA_DROPOUT,
-    bias="none",
-    task_type="CAUSAL_LM",
-    target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
-)
-model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
-model = get_peft_model(model, lora_config)
 
 
 def collate(batch):
@@ -124,66 +154,144 @@ def collate(batch):
     }
 
 
-training_args = TrainingArguments(
-    output_dir=str(OUT_DIR / "checkpoints"),
+model = prepare_model_for_kbit_training(
+    model, use_gradient_checkpointing=M["gradient_checkpointing"]
+)
+model = get_peft_model(
+    model,
+    LoraConfig(
+        r=R,
+        lora_alpha=S["lora_alpha_factor"] * R,
+        lora_dropout=S["lora_dropout"],
+        bias="none",
+        task_type="CAUSAL_LM",
+        target_modules=S["target_modules"],
+    ),
+)
+model.print_trainable_parameters()
+
+smoke_kwargs = {"max_steps": S["smoke"]["max_steps"]} if SMOKE else {}
+args = TrainingArguments(
+    output_dir=str(CKPT_LOCAL),
     num_train_epochs=EPOCHS,
-    per_device_train_batch_size=BATCH_SIZE,
-    gradient_accumulation_steps=GRAD_ACCUM,
-    learning_rate=LEARNING_RATE,
-    lr_scheduler_type="cosine",
-    warmup_ratio=0.03,
-    fp16=True,  # set bf16=True on Ampere or newer
+    per_device_train_batch_size=M["per_device_batch"],
+    per_device_eval_batch_size=M["per_device_batch"],
+    gradient_accumulation_steps=M["grad_accum"],
+    learning_rate=LR,
+    lr_scheduler_type=S["lr_scheduler"],
+    warmup_ratio=S["warmup_ratio"],
+    weight_decay=S["weight_decay"],
+    fp16=True,  # T4: fp16 only. On Ampere+ (A100/L4) set bf16=True instead.
+    eval_strategy="epoch",  # val loss once per epoch
+    save_strategy="steps",  # checkpoint every SAVE_EVERY steps (local), published by callback
+    save_steps=SAVE_EVERY,
+    save_total_limit=None,  # retention is handled by training/storage.publish (keep last 2)
+    load_best_model_at_end=False,  # incompatible with mid-epoch saves; best kept by callback
     logging_steps=10,
-    save_strategy="no",  # we save the final adapter ourselves below
-    gradient_checkpointing=True,
+    gradient_checkpointing=M["gradient_checkpointing"],
     seed=SEED,
     report_to="none",
     remove_unused_columns=False,
+    **smoke_kwargs,
 )
-trainer = Trainer(model=model, args=training_args, train_dataset=dataset, data_collator=collate)
+from training.storage import fetch_newest, publish  # noqa: E402
+from transformers import TrainerCallback  # noqa: E402
 
-# %% Train.
-trainer.train()
 
-# %% Save the LoRA adapter (small, a few hundred MB at most; this is what you download).
-OUT_DIR.mkdir(parents=True, exist_ok=True)
-trainer.model.save_pretrained(str(OUT_DIR / "adapter"))
-tokenizer.save_pretrained(str(OUT_DIR / "adapter"))
-print("adapter saved to", OUT_DIR / "adapter")
+class DurableCheckpoints(TrainerCallback):
+    """After each save: copy the checkpoint to every durable backend. After each eval: keep the
+    best adapter (lowest val loss) on Drive. Errors are printed (no tokens) and training goes on."""
 
-# %% Merge the adapter into 16-bit weights. Reload the base in fp16 (not 4-bit) to merge cleanly.
+    def __init__(self):
+        self.best = float("inf")
+
+    def on_save(self, args, state, control, **kwargs):
+        name = f"checkpoint-{state.global_step}"
+        src = Path(args.output_dir) / name
+        report = publish(src, BACKENDS, name, keep=2)
+        print(name, report)
+
+    def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
+        loss = (metrics or {}).get("eval_loss")
+        if loss is not None and loss < self.best:
+            self.best = loss
+            model.save_pretrained(str(BEST_ADAPTER))
+            print(f"new best val loss {loss:.4f} at epoch {state.epoch}: saved best adapter")
+
+
+trainer = Trainer(
+    model=model,
+    args=args,
+    train_dataset=train_ds,
+    eval_dataset=val_ds,
+    data_collator=collate,
+    callbacks=[DurableCheckpoints()],
+)
+
+# %% Cell 6: train. Re-run this cell after a disconnect: it resumes from the last Drive checkpoint.
+# Resume from the newest COMPLETE checkpoint on any backend (local, then Drive/Kaggle/HF).
+# Half-copied checkpoints (no COMPLETE marker) are ignored. None means a fresh start.
+resume_dir = fetch_newest(BACKENDS, CKPT_LOCAL.parent / "resume")
+print("resuming from", resume_dir if resume_dir else "scratch")
+trainer.train(resume_from_checkpoint=str(resume_dir) if resume_dir else None)
+if SMOKE:
+    print("SMOKE peak GPU memory (GB):", round(torch.cuda.max_memory_allocated() / 1e9, 2))
+    print("SMOKE ok if loss decreased and no OOM. Then run the full config (SMOKE=0).")
+
+# %% Cell 7: print per-epoch val loss and save the best adapter + trainer state to Drive.
+history = [h for h in trainer.state.log_history if "eval_loss" in h]
+for h in history:
+    print(f"epoch {h.get('epoch')}: val loss {h['eval_loss']:.4f}")
+tokenizer.save_pretrained(str(BEST_ADAPTER))
+trainer.state.save_to_json(str(TRAINER_STATE))
+print("best adapter at", BEST_ADAPTER, "(kept by DurableCheckpoints.on_evaluate)")
+
+# %% Cell 8: merge the best adapter into fp16 weights. Done on CPU from a fresh fp16 base.
+# RAM: about 9 GB for a 4B model (Colab high-RAM runtimes are enough). Output stays local
+# (about 8 GB, too big for Drive quota).
 from peft import PeftModel  # noqa: E402
 
 del trainer, model
 torch.cuda.empty_cache()
-base = AutoModelForCausalLM.from_pretrained(BASE_MODEL, torch_dtype=torch.float16, device_map="cpu")
-merged = PeftModel.from_pretrained(base, str(OUT_DIR / "adapter")).merge_and_unload()
+base = AutoModelForCausalLM.from_pretrained(M["base"], dtype=torch.float16, device_map="cpu")
+# BEST_ADAPTER holds the best epoch by val loss, not the last step.
+merged = PeftModel.from_pretrained(base, str(BEST_ADAPTER)).merge_and_unload()
+MERGED_DIR = LOCAL_DIR / "merged-fp16"
 MERGED_DIR.mkdir(parents=True, exist_ok=True)
 merged.save_pretrained(str(MERGED_DIR), safe_serialization=True)
 tokenizer.save_pretrained(str(MERGED_DIR))
-print("merged 16-bit model saved to", MERGED_DIR)
-
-# %% GGUF export (run these as shell commands; they are not Python).
-# The GGUF is what llama-server serves here. Quantise to Q4_K_M, the same format as the baseline.
-#
-#   !git clone --depth 1 https://github.com/ggml-org/llama.cpp /content/llama.cpp
-#   !pip -q install -r /content/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt
-#   !python /content/llama.cpp/convert_hf_to_gguf.py /content/qwen3-4b-sql-merged \
-#        --outtype f16 --outfile /content/qwen3-4b-sql-f16.gguf
-#   # Build llama-quantize (CPU is enough):
-#   !cd /content/llama.cpp && cmake -B build && \
-#        cmake --build build --config Release --target llama-quantize -j
-#   !/content/llama.cpp/build/bin/llama-quantize /content/qwen3-4b-sql-f16.gguf \
-#        /content/qwen3-4b-sql-Q4_K_M.gguf Q4_K_M
-#
-# Download qwen3-4b-sql-Q4_K_M.gguf and the adapter folder to your PC. Do NOT commit them to git.
-# Put the GGUF in models/ (gitignored) and serve it with the repo's llama-server script.
+print("merged fp16 model at", MERGED_DIR)
 
 # %% [markdown]
-# ## Evaluation (on your PC, not in Colab)
-# 1. Serve the quantised GGUF you just exported:
-#    `MODEL=models/<your-finetune>/qwen3-4b-sql-Q4_K_M.gguf bash scripts/start_llama.sh`
-# 2. Run the dev split and compare against the base-model numbers in docs/results/:
-#    `python scripts/run_baseline.py --split dev`
-# Only evaluate the quantised GGUF that is actually served.
-# Tune on dev; spend the test split rarely.
+# ## Cell 9+: GGUF export (SHELL commands, not Python; run each in its own Colab cell)
+# Two quantisations: Q8_0 (closest to fp16) and Q4_K_M (the format the laptop serves).
+# Score the quantised file you serve; compare Q8_0 vs Q4_K_M to see quantisation drift.
+#
+# ```
+# !git clone --depth 1 https://github.com/ggml-org/llama.cpp /content/llama.cpp
+# !pip -q install -r /content/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt
+# !python /content/llama.cpp/convert_hf_to_gguf.py /content/out/<RUN_ID>/merged-fp16 \
+#      --outtype f16 --outfile /content/out/<RUN_ID>/model-f16.gguf
+# !cmake -S /content/llama.cpp -B /content/llama.cpp/build && \
+#      cmake --build /content/llama.cpp/build --config Release --target llama-quantize -j
+# # Q8_0 and Q4_K_M from the f16 file:
+# !/content/llama.cpp/build/bin/llama-quantize /content/out/<RUN_ID>/model-f16.gguf \
+#      /content/out/<RUN_ID>/model-Q8_0.gguf Q8_0
+# !/content/llama.cpp/build/bin/llama-quantize /content/out/<RUN_ID>/model-f16.gguf \
+#      /content/out/<RUN_ID>/model-Q4_K_M.gguf Q4_K_M
+# # OPTIONAL imatrix (better Q4 quality, needs a calibration text file; not done by default):
+# # !/content/llama.cpp/build/bin/llama-imatrix -m .../model-f16.gguf -f calib.txt -o imatrix.dat
+# # !/content/llama.cpp/build/bin/llama-quantize --imatrix imatrix.dat model-f16.gguf \
+# #      model-Q4_K_M.gguf Q4_K_M
+# ```
+# Replace <RUN_ID> with the value printed in Cell 1. Download the two GGUFs and the best_adapter
+# folder from Drive to your PC. Do NOT commit them to git. Put GGUFs in models/ (gitignored).
+
+# %% Cell 10 (run last): print the exact local evaluation command. Paths are the GGUFs above.
+LABEL = RUN_ID
+GGUF_Q4 = f"models/{LABEL}/model-Q4_K_M.gguf"
+GGUF_Q8 = f"models/{LABEL}/model-Q8_0.gguf"
+print("Run on your PC (repo root), one GGUF at a time (one llama-server at a time):")
+print(f'  python scripts/run_model_matrix.py --model "{LABEL}-q4km={GGUF_Q4}" --split dev')
+print(f'  python scripts/run_model_matrix.py --model "{LABEL}-q8={GGUF_Q8}" --split dev')
+print("NOTE: scripts/run_model_matrix.py does not exist yet in the repo (UNTESTED command).")

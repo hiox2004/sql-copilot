@@ -144,3 +144,187 @@ def test_singular_and_mass_nouns():
     assert tpl.singular("categories") == "category"
     assert tpl.singular("api usage") == "api usage"
     assert tpl._mass_fix("api usage") == "api usage records"
+
+
+_BAD_PHRASES = (
+    " a [aeio]",
+    " a u(?!n|s)",
+    r" (\w+) \1 ",
+    " of of ",
+    " at at ",
+    "  ",
+    " before of ",
+    " have hired at ",
+)
+
+
+def _lint(question: str, sql: str) -> list[str]:
+    import re
+
+    problems = []
+    for pat in _BAD_PHRASES:
+        if re.search(pat, f" {question} "):
+            problems.append(f"pattern {pat!r}")
+    # snake_case words must be output aliases or columns the SQL itself names
+    for tok in re.findall(r"[A-Za-z]+(?:_[A-Za-z]+)+", question):
+        if tok not in sql:
+            problems.append(f"raw snake_case {tok!r}")
+    return problems
+
+
+def test_generated_questions_pass_grammar_lint():
+    from t2sql.core.metric_render import render_metric_sql  # noqa: F401  (import check)
+
+    cands = tpl.generate_all(SCHEMA, DICT, 0) + tpl.generate_all(SCHEMA, None, 5)
+    failures = [(c.question, problems) for c in cands if (problems := _lint(c.question, c.sql))]
+    assert not failures, failures[:10]
+
+
+def test_article_and_synonym_fixes():
+    assert tpl._a("end date") == "an end date"
+    assert tpl._a("hire date") == "a hire date"
+    assert tpl._a("unit price") == "a unit price"
+    cands = tpl.generate_all(SCHEMA, DICT, 0)
+    assert not any(" a end" in c.question or "of customers are there" in c.question for c in cands)
+
+
+def test_new_window_and_case_families_present():
+    want = {
+        "rank_window", "top1_per_group", "running_sum", "lag_change", "quarter_bucket",
+        "case_bucket", "case_ratio", "pct_of_total", "left_join_zero", "anti_join_filter",
+        "distinct_per_group",
+    }  # fmt: skip
+    cands = tpl.generate_all(SCHEMA, DICT, 1)
+    assert want <= {c.pattern for c in cands}
+    for c in cands:
+        if c.pattern == "left_join_zero":
+            assert "COALESCE" in c.sql and "LEFT JOIN" in c.sql
+        if c.pattern == "rank_window":
+            assert "RANK() OVER" in c.sql
+
+
+def test_every_enum_value_used_in_where():
+    cands = tpl.generate_all(SCHEMA, None, 0)
+    for v in ("paid", "open"):
+        assert any(f"status = '{v}'" in c.sql for c in cands)
+
+
+def test_boolean_columns_get_true_and_false_questions():
+    schema = SchemaInfo(
+        (TableInfo("plans", (col("id", "integer"), col("is_public", "boolean")), ("id",)),)
+    )
+    qs = [c for c in tpl.generate_all(schema, None, 0) if c.pattern == "boolean_filter"]
+    assert any("= TRUE" in c.sql and "public" in c.question and "not" not in c.question for c in qs)
+    assert any("= FALSE" in c.sql and "not public" in c.question for c in qs)
+
+
+# --- Business-definition consistency (CLAUDE.md, dictionary metrics) ---------------------
+# A question that uses a defined business term must have SQL that implements the definition.
+# The fragment for each term is checked against the dictionary metric SQL (see below), so the
+# rule and the dictionary cannot drift apart silently.
+_BUSINESS_TERMS = {
+    r"\bopen tickets?\b": "status in ('open', 'pending')",
+    r"\bmrr\b": "status in ('active', 'past_due')",
+    r"\brevenue\b": "status = 'succeeded'",
+    r"\bchurn(ed)?\b": "status = 'canceled'",
+    r"\bactive users?\b": "success",
+    r"\bactive customers?\b": "status = 'active'",
+    r"\bbig accounts?\b": "plan_tier = 'enterprise'",
+}
+
+BIZ = SchemaInfo(
+    (
+        TableInfo(
+            "subscriptions",
+            (
+                col("id", "integer"),
+                col("org_id", "integer"),
+                col("plan_tier", enum=("starter", "enterprise")),
+                col("status", enum=("active", "past_due", "trialing", "canceled")),
+                col("mrr_cents", "bigint"),
+                col("canceled_at", "timestamp with time zone"),
+            ),
+            ("id",),
+        ),
+        TableInfo(
+            "support_tickets",
+            (
+                col("id", "integer"),
+                col("category", enum=("billing", "bug")),
+                col("priority", enum=("low", "high")),
+                col("status", enum=("open", "pending", "solved")),
+            ),
+            ("id",),
+        ),
+        TableInfo(
+            "payments",
+            (
+                col("id", "integer"),
+                col("status", enum=("succeeded", "failed")),
+                col("amount_cents", "bigint"),
+                col("paid_at", "timestamp with time zone"),
+            ),
+            ("id",),
+        ),
+        TableInfo(
+            "login_events",
+            (
+                col("id", "integer"),
+                col("user_id", "integer"),
+                col("success", "boolean"),
+                col("occurred_at", "timestamp with time zone"),
+            ),
+            ("id",),
+        ),
+    )
+)
+
+
+def _business_candidates():
+    variants = [
+        (q, s) for table in (tpl._METRIC_VARIANTS, tpl._MORE_VARIANTS) for vs in table.values()
+        for q, s in vs
+    ]  # fmt: skip
+    cands = [(c.question, c.sql) for c in tpl.generate_all(BIZ, None, 0)]
+    cands += [(c.question, c.sql) for c in tpl.generate_all(SCHEMA, DICT, 0)]
+    return cands + variants
+
+
+def test_defined_business_terms_are_implemented_or_not_used():
+    import re
+
+    failures = []
+    for question, sql in _business_candidates():
+        q = question.lower().replace("monthly recurring revenue", "mrr")
+        norm_sql = " ".join(sql.lower().split())
+        for pattern, fragment in _BUSINESS_TERMS.items():
+            if re.search(pattern, q) and fragment not in norm_sql:
+                failures.append((question, sql, pattern))
+    assert not failures, failures[:5]
+
+
+def test_business_fragments_match_dictionary_metrics():
+    from t2sql.retrieval.dictionary import load_dictionary
+
+    root = pathlib.Path(__file__).parents[2]
+    metric_sql = " ".join(
+        m.sql.lower()
+        for m in load_dictionary(root / "data/dictionaries/saas.yaml").metrics.values()
+    )
+    for fragment in (
+        "status in ('active', 'past_due')",
+        "status = 'succeeded'",
+        "status = 'canceled'",
+    ):
+        assert fragment in metric_sql, fragment
+
+
+def test_case_bucket_and_ratio_state_direction_and_null_rule():
+    buckets = [c for c in tpl.generate_all(BIZ, None, 0) if c.pattern == "case_bucket"]
+    assert buckets
+    for c in buckets:
+        assert "IS NOT NULL" in c.sql and "NULL" in c.question
+        assert "strictly greater" in c.question
+    ratios = [c for c in tpl.generate_all(BIZ, None, 0) if c.pattern == "case_ratio"]
+    assert ratios
+    assert all("NULL" in c.question for c in ratios)

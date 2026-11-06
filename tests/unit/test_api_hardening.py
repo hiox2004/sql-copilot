@@ -119,3 +119,68 @@ def test_startup_and_shutdown_give_up_on_a_held_lock(monkeypatch):
     finally:
         holder_release.set()
         holder.join(timeout=5)
+
+
+def test_truncated_model_reply_is_502_answer_truncated(make_client):
+    from t2sql.generation.client import ModelTruncatedError
+
+    def cut(q):
+        raise ModelTruncatedError("model reply was cut off at max_tokens")
+
+    response = make_client(cut).post("/ask", json={"question": "how many users?"})
+    assert response.status_code == 502
+    assert response.json() == {"detail": api_main.MSG_TRUNCATED}
+
+
+def test_prompt_too_large_is_413(make_client):
+    from t2sql.graph.pipeline import PromptTooLarge
+
+    def big(q):
+        raise PromptTooLarge(9000, 4096)
+
+    response = make_client(big).post("/ask", json={"question": "how many users?"})
+    assert response.status_code == 413
+    assert response.json() == {"detail": api_main.MSG_TOO_LARGE}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT email AS contact FROM users",  # pii under an innocent alias
+        "SELECT lower(email) AS x FROM users",  # pii inside an expression
+        "SELECT u.email AS c FROM users u",  # table-qualified
+        "SELECT id AS k, email FROM users WHERE 1=1",  # second projection
+    ],
+)
+def test_pii_select_alias_is_withheld(sql):
+    from t2sql.core.config import REPO_ROOT
+    from t2sql.dialects import get_dialect
+    from t2sql.retrieval.dictionary import load_dictionary
+
+    dictionary = load_dictionary(REPO_ROOT / "data/dictionaries/saas.yaml")
+    payload = {"ok": True, "columns": ["contact"], "rows": [["a@b.c"]], "sql": sql, "error": None}
+    out = api_main._withhold_pii(payload, dictionary, get_dialect("postgres"))
+    assert out["ok"] is False and out["rows"] == [] and out["error"] == api_main.MSG_PII
+
+
+def test_pii_column_only_in_where_is_not_withheld():
+    from t2sql.core.config import REPO_ROOT
+    from t2sql.dialects import get_dialect
+    from t2sql.retrieval.dictionary import load_dictionary
+
+    dictionary = load_dictionary(REPO_ROOT / "data/dictionaries/saas.yaml")
+    sql = "SELECT id FROM users WHERE email IS NOT NULL"
+    payload = {"ok": True, "columns": ["id"], "rows": [[1]], "sql": sql, "error": None}
+    out = api_main._withhold_pii(payload, dictionary, get_dialect("postgres"))
+    assert out["ok"] is True and out["rows"] == [[1]]
+
+
+def test_unparseable_sql_fails_closed():
+    from t2sql.core.config import REPO_ROOT
+    from t2sql.dialects import get_dialect
+    from t2sql.retrieval.dictionary import load_dictionary
+
+    dictionary = load_dictionary(REPO_ROOT / "data/dictionaries/saas.yaml")
+    payload = {"ok": True, "columns": ["id"], "rows": [[1]], "sql": "SELECT (((", "error": None}
+    out = api_main._withhold_pii(payload, dictionary, get_dialect("postgres"))
+    assert out["ok"] is False and out["rows"] == []

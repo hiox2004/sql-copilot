@@ -1,0 +1,50 @@
+# 020 - Pre-fine-tune status (2026-11-07)
+
+Purpose: one page that says what exists before the first QLoRA run, what has been measured, what has
+not, and the order to run things in. No new accuracy numbers are in this entry. Labels: MEASURED (run
+today or recorded in an earlier entry), COMPUTED (arithmetic on recorded numbers), NOT VERIFIED.
+
+## What exists
+| Piece | State |
+|---|---|
+| Golden set: 214 items, split by template, dev 136 / test 78 | MEASURED: `eval/FROZEN.json` totals are dev 136, test 78 |
+| Frozen eval (`scripts/freeze_eval.py`) | MEASURED: `python scripts/freeze_eval.py --check` prints OK today (exit 0). Prompt version v2, frozen_at 2026-11-06 22:42 UTC |
+| Model matrix harness (`scripts/run_model_matrix.py`) | MEASURED: dry run only (`--limit 3`, entry 017). Full baseline NOT RUN |
+| Training rows: `data/training/train.jsonl` | MEASURED: 1205 lines (same count as entry 015) |
+| Abstention ablation rows: `data/training/abstain.jsonl` | MEASURED: 148 lines (entry 018). Not merged into train |
+| Repair rows, verbalized and qfilter outputs | NOT VERIFIED: no files in `data/training/` yet |
+| Validation file `val.jsonl` and learning-curve subsets | NOT VERIFIED: not in `data/training/`, so `make_colab_bundle.py` will report them missing |
+| Colab bundle (`scripts/make_colab_bundle.py`) | NOT VERIFIED: never run to completion here |
+| Trainer (`training/qlora_colab.py`) and checkpoint storage (`training/storage.py`) | NOT VERIFIED on a GPU. Storage has unit tests with temp dirs |
+| Serving (`scripts/start_llama.sh`, default `CTX` 4096) | MEASURED earlier: peak 3165 MiB at 4096 (entry 016) |
+
+## What is measured and what is not
+- MEASURED, current best model: Qwen3-4B-Instruct-2507 Q4_K_M, prompt v2, dev n=96 on the older subset: 63.5% without repair, 67.7% with one repair retry (entry 004). Those numbers were on the older dev subset and are not comparable with dev n=136.
+- NOT MEASURED on the 214-item set: any dev or test accuracy with the frozen eval. The test split (78 items) has never been spent on this set.
+- NOT MEASURED: any fine-tuned model. No adapter has been trained.
+- COMPUTED: one dev item is about 0.74 points on n=136. A net gap of 6 discordant pairs is significant only when the discordant count is about 6 or fewer (exact McNemar, two-sided, p < 0.05): 6 to 0 gives p = 0.031, 9 to 3 gives p = 0.146. See the study guide section on paired statistics.
+- MEASURED (entry 016): peak 3165 MiB on the 4 GB card at CTX 4096, about 930 MiB headroom. The Q4_K_M file is 2.38 GiB on disk.
+
+## Open risks
+1. **Control-character guard fails today.** `python -m pytest -q tests/unit/test_no_control_chars.py` fails on `tests/unit/test_data_gen_templates.py` (a stray byte 0x08 from a regex backslash-b). This entry does not fix it: that file is not owned here. Fix it before any commit.
+2. **Pipeline has no single assembly command.** The brief's `build_dataset --export-pool` and `--assemble` flags do not exist in the code. The only merge option is `build_dataset --extra PATH`. The order of qfilter, repair and abstain outputs relative to `train.jsonl` is not written down. Decide it and record it in a new entry before the first full run.
+3. **Dev baseline not run** on the 214-item set. Until it is, there is no reference number for the fine-tuned model to beat.
+4. **Trainer and Colab steps untested.** Expect library-version and dtype fixes on the first GPU run (see `docs/setup.md`, Training data and QLoRA).
+5. **Repair and verbalized data not generated.** Verbalize calls the local model and is slow (about 3-5 s per call, entry 005).
+6. **Memorisation.** Training questions share template wording. Split by template is in place, but paraphrase-held-out validation (entry 005) is not built.
+7. **Test split spent once only.** Use `--include-test` once per model set, for final numbers.
+
+## Run order (from entry 017, with the data steps added)
+Run from the repo root in Git Bash, venv active, database up.
+
+1. `python scripts/freeze_eval.py --check` must print OK. If it fails, the eval changed: re-baseline everything.
+2. `python -m pytest -q tests/unit/test_no_control_chars.py` must pass.
+3. Start the model server only through the matrix: `python scripts/run_model_matrix.py --only qwen3-4b --limit 3` (dry run), then the full dev run `python scripts/run_model_matrix.py`. Stop stray servers with `taskkill //IM llama-server.exe //F`.
+4. Data: `build_dataset` -> `verbalize` -> `qfilter` -> `repair_pairs` -> `abstain_rows` -> `assumptions` (read only) -> `audit` (must exit 0) -> `coverage` (pass `--out` to a scratch path). Details and flags: `docs/setup.md`, "Training data pipeline".
+5. `python scripts/make_colab_bundle.py --strict` once all four training files exist.
+6. Train on Colab with `MODEL`, `SMOKE=1` first, then the full run. Checkpoint every `SAVE_EVERY` steps.
+7. Export the GGUF, place it under `models/`, and run the matrix with `--model label=path` for dev. Compare only with `compare_runs.py` verdicts.
+8. Test split once, last.
+
+## Next
+Step 1 passes today; step 2 fails (control-character test). Fix step 2 in its owning file, then decide the assembly order and record it in a new entry.

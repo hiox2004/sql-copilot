@@ -40,7 +40,7 @@ from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
 from t2sql.retrieval.context import render_context
 from t2sql.retrieval.dictionary import load_dictionary
 from t2sql.retrieval.examples import ExampleStore, examples_for_eval, load_training_jsonl
-from t2sql.retrieval.retrieve import select_tables
+from t2sql.retrieval.retrieve import select_tables_with_reason
 from t2sql.validation.executor import QueryTimeout, run_guarded
 from t2sql.validation.golden import load_all_golden
 from t2sql.validation.guard import guard_sql
@@ -138,14 +138,22 @@ def main() -> int:
         for n, item in enumerate(golden, 1):
             expected = run_guarded(conn, guard_sql(item.sql, **guard_kwargs).sql).rows
             tables = None
+            fallback = False  # True when retrieval found nothing and the fallback set was shown
             if args.mode == "oracle":
                 tables = set(tables_in_sql(item.sql, dialect.sqlglot_name, known))
             elif args.mode == "retrieved":
-                tables = set(select_tables(item.question, schema, dictionary)) or None
+                picked, fallback = select_tables_with_reason(item.question, schema, dictionary)
+                tables = set(picked) or None
             context = render_context(
-                schema, dictionary, settings.ref_now, tables, value_hints=args.value_hints
+                schema,
+                dictionary,
+                settings.ref_now,
+                tables,
+                value_hints=args.value_hints,
+                catalog=fallback,
             )
             record = {"id": item.id, "difficulty": item.difficulty, "template": item.template}
+            record["fallback"] = fallback
             shown = []
             if example_store is not None:
                 shown = example_store.top_examples(item.question, k=args.examples)

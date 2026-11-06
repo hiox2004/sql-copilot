@@ -7,7 +7,8 @@ Safety order is fixed: model SQL is never executed unless `verify_sql` (Guard + 
 it, and then only through `run_guarded` (read-only transaction, our own timeout).
 """
 
-from collections.abc import Callable, Collection
+import math
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -17,16 +18,33 @@ import psycopg
 from t2sql.core.dictionary_models import Dictionary
 from t2sql.core.schema_models import SchemaInfo
 from t2sql.dialects.base import Dialect
-from t2sql.generation.client import Completion
+from t2sql.generation.client import DEFAULT_MAX_TOKENS, Completion
 from t2sql.generation.prompt import build_messages
 from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
 from t2sql.retrieval.context import render_context
-from t2sql.retrieval.retrieve import RETRIEVAL_MIN_TABLES, select_tables
+from t2sql.retrieval.retrieve import RETRIEVAL_MIN_TABLES, select_tables_with_reason
 from t2sql.validation.executor import QueryTimeout, run_guarded
 from t2sql.validation.prerepair import prerepair
 from t2sql.validation.verify import repair_hint, tables_in_sql, verify_sql, widen_tables
 
 MAX_ANSWER_ROWS = 200  # rows returned to the caller; the query itself is already LIMIT-capped
+DEFAULT_CONTEXT_TOKENS = 4096  # matches the llama-server -c default (Settings.llm_context_tokens)
+CHARS_PER_TOKEN = 3.5  # estimate; deliberately low so the estimate errs on the big side
+
+
+class PromptTooLarge(Exception):
+    """The prompt cannot fit the model context even after shrinking. Maps to HTTP 413."""
+
+    def __init__(self, estimated: int, limit: int) -> None:
+        super().__init__(f"prompt needs about {estimated} tokens, context is {limit}")
+        self.estimated = estimated
+        self.limit = limit
+
+
+def estimate_tokens(messages: Sequence[dict[str, str]], reply_tokens: int) -> int:
+    """Conservative token estimate for the prompt plus the reserved reply."""
+    chars = sum(len(m["content"]) for m in messages)
+    return math.ceil(chars / CHARS_PER_TOKEN) + reply_tokens
 
 
 @dataclass
@@ -40,6 +58,7 @@ class Answer:
     tables_used: list[str] = field(default_factory=list)
     assumptions: list[str] = field(default_factory=list)
     attempts: int = 0
+    fallback: bool = False  # retrieval found no table; a capped fallback set was shown instead
     prerepaired: bool = False  # the SQL was fixed by a deterministic rewrite, not a model retry
     seconds: float = 0.0
     error: str | None = None  # short, safe to show to the user
@@ -113,19 +132,42 @@ def answer_question(
     max_retries: int = MAX_RETRIES,
     value_hints: bool = False,
     prerepair: bool = True,
+    examples: Sequence[Any] | None = None,
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    reply_tokens: int = DEFAULT_MAX_TOKENS,
 ) -> Answer:
-    selected = None
+    fallback = False
+    selected: list[str] | None = None  # None = every table (only for small schemas)
     if len(schema.tables) > RETRIEVAL_MIN_TABLES:
-        selected = select_tables(question, schema, dictionary) or None  # no match: show all
-    context = render_context(schema, dictionary, today, selected, value_hints=value_hints)
+        selected, fallback = select_tables_with_reason(question, schema, dictionary)
+    messages, selected, value_hints, examples = _fit_prompt(
+        question,
+        schema=schema,
+        dictionary=dictionary,
+        today=today,
+        selected=selected,
+        value_hints=value_hints,
+        examples=examples,
+        context_tokens=context_tokens,
+        reply_tokens=reply_tokens,
+        catalog=fallback,
+    )
     blocked = dictionary.blocked_columns()
     # Retrieval may have hidden a table the SQL needs; see repair_hinter.
     hint = repair_hinter(
         schema, sqlglot_dialect=dialect.sqlglot_name, blocked=blocked, shown=selected
     )
+
+    def budgeted_ask(history: list[dict[str, str]]) -> Completion:
+        # Repair retries grow the prompt; re-check before every model call.
+        estimated = estimate_tokens(history, reply_tokens)
+        if estimated > context_tokens:
+            raise PromptTooLarge(estimated, context_tokens)
+        return ask(history)
+
     outcome = generate_with_repair(
-        build_messages(question, context, today),
-        ask=ask,
+        messages,
+        ask=budgeted_ask,
         verify=lambda sql: verify_sql(
             conn,
             sql,
@@ -142,6 +184,7 @@ def answer_question(
         question=question,
         attempts=len(outcome.attempts),
         prerepaired=outcome.prerepaired,
+        fallback=fallback,
         seconds=round(outcome.seconds, 2),
     )
     data = outcome.data or {}
@@ -167,3 +210,44 @@ def answer_question(
     answer.rows = [list(r) for r in result.rows[:MAX_ANSWER_ROWS]]
     answer.truncated = len(result.rows) > MAX_ANSWER_ROWS
     return answer
+
+
+def _fit_prompt(
+    question: str,
+    *,
+    schema: SchemaInfo,
+    dictionary: Dictionary,
+    today: datetime,
+    selected: list[str] | None,
+    value_hints: bool,
+    examples: Sequence[Any] | None,
+    context_tokens: int,
+    reply_tokens: int,
+    catalog: bool = False,
+) -> tuple[list[dict[str, str]], list[str] | None, bool, Sequence[Any] | None]:
+    """Build the prompt, shrinking it in steps until it fits `context_tokens` (prompt plus reply).
+
+    Order: drop value hints, then drop examples, then drop the lowest-ranked tables (FK
+    neighbours first, since select_tables puts seeds first). Raises PromptTooLarge if still too big.
+    """
+
+    def build(names: list[str] | None, hints: bool, shots: Sequence[Any] | None):
+        context = render_context(
+            schema, dictionary, today, names, value_hints=hints, catalog=catalog
+        )
+        return build_messages(question, context, today, examples=shots)
+
+    names, hints, shots = selected, value_hints, examples
+    messages = build(names, hints, shots)
+    while estimate_tokens(messages, reply_tokens) > context_tokens:
+        if hints:
+            hints = False
+        elif shots:
+            shots = None
+        else:
+            current = names if names is not None else [t.name for t in schema.tables]
+            if not current:
+                raise PromptTooLarge(estimate_tokens(messages, reply_tokens), context_tokens)
+            names = current[:-1]
+        messages = build(names, hints, shots)
+    return messages, names, hints, shots

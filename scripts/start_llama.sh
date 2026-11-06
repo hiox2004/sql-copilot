@@ -18,4 +18,13 @@ MODEL="${MODEL:-models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
 [ -f "$MODEL" ] || { echo "missing $MODEL: run  bash scripts/setup_llama.sh  first"; exit 1; }
 
 CTX="${CTX:-4096}"
+
+# Free VRAM before start-up, so a too-big CTX or model is visible at a glance (skipped if no GPU tool).
+if command -v nvidia-smi >/dev/null 2>&1; then
+  echo "GPU memory before start (used, total):"
+  nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader || echo "  (nvidia-smi failed)"
+else
+  echo "nvidia-smi not found: VRAM not checked"
+fi
+echo "Starting llama-server with context CTX=${CTX} tokens (must match LLM_CONTEXT_TOKENS in .env)"
 exec "$SERVER" -m "$MODEL" -ngl 99 -c "$CTX" ${LLAMA_EXTRA:-} --host 127.0.0.1 --port 8080

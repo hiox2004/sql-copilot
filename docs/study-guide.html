@@ -176,7 +176,7 @@ pre:hover button.cp,button.cp:focus-visible{opacity:1}
     <div class="path"><b>Interview prep</b><small>The trade-offs and what we would do next.</small><div><a href="#guard">safety</a><a href="#ft">fine-tuning</a><a href="#fail">failure modes</a><a href="#quiz">quiz</a></div></div>
   </div>
   <div class="tools"><button class="t" id="theme" type="button">Toggle light / dark</button><button class="t" id="resetread" type="button">Reset progress</button></div>
-  <div class="stamp" id="stamp">Updated 2026-11-07. Live numbers are in docs/results/.</div>
+  <div class="stamp" id="stamp">Updated 2026-11-07 (pre-fine-tune sections added). Live numbers are in docs/results/.</div>
 </header>
 
 <section id="how">
@@ -2177,6 +2177,101 @@ httpx.post("http://127.0.0.1:8080/v1/chat/completions", json={
     <div><b>Token</b> <span>Piece of text a model reads/writes.</span></div>
     <div><b>Volume</b> <span>Docker storage that outlives containers.</span></div>
   </div>
+</section>
+<section id="sftdata">
+  <span class="lvl l-a">Advanced</span>
+  <h2>What SFT data really is, and why filtering beats volume</h2>
+  <p class="lead">Supervised fine-tuning (SFT) data is a pile of <i>input, correct answer</i> pairs. Each row is a whole chat: the system prompt, the user question with its schema context, and the answer the model should give. Training pushes the model toward those answers. So every wrong or sloppy row teaches a wrong or sloppy habit, and more rows only help when they are right.</p>
+  <div class="callout tip"><b>Our own rows.</b> <code>data/training/train.jsonl</code> has 1205 rows (MEASURED, entry 015). Each assistant turn is JSON with <code>sql</code> and <code>assumptions</code>. The prompt is built by the one shared builder, so training and serving see the same text.</div>
+  <div class="callout warn"><b>The evidence we have is secondhand.</b> Arctic-Text2SQL-R1 (arXiv 2505.20315, read in <code>docs/research/005-training-data.md</code>) reports on BIRD-dev / Spider-test with a 14B model: adding unfiltered synthetic queries gave 64.6 / 86.4 against 64.9 / 86.8 without them (no gain), while adding filtered synthetic queries gave 66.5 / 88.3. <b>These are the authors' self-reported numbers</b>, from a reinforcement-learning setup, not an SFT ablation. Treat them as a direction, not a proof for our schema.</div>
+  <p>The lesson we act on: keep a row only if it is verified (it runs, it returns the right rows, it is not a copy of the test set), and cap how many paraphrases one SQL gets. Phrasing overfit is the risk: if every training question shares the same template wording, the model learns the wording, not the schema.</p>
+</section>
+
+<section id="sqlfirst">
+  <span class="lvl l-a">Advanced</span>
+  <h2>SQL first, then the question (the OmniSQL idea)</h2>
+  <p class="lead">Writing a question and then hoping its SQL is right gives labels that are often wrong. Reverse it: start from a SQL that already runs and is verified, then write the question <i>from</i> that SQL. The label is right by construction, and the generator can be any model that writes fluent English.</p>
+  <div class="diagram">
+  <svg viewBox="0 0 720 150" role="img" aria-label="SQL-first flow: verified SQL to several candidate questions to a consistency pick to a training row.">
+    <defs><marker id="sqlf_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+    <rect x="10" y="40" width="160" height="60" rx="8" class="f-blue"/>
+    <text x="90" y="66" text-anchor="middle" font-size="12" font-weight="600">1. Verified SQL</text>
+    <line x1="170" y1="70" x2="200" y2="70" class="line" marker-end="url(#sqlf_a)"/>
+    <rect x="200" y="40" width="170" height="60" rx="8" class="f-violet"/>
+    <text x="285" y="66" text-anchor="middle" font-size="12" font-weight="600">2. 4 questions, 4 styles</text>
+    <line x1="370" y1="70" x2="400" y2="70" class="line" marker-end="url(#sqlf_a)"/>
+    <rect x="400" y="40" width="150" height="60" rx="8" class="f-amber"/>
+    <text x="475" y="66" text-anchor="middle" font-size="12" font-weight="600">3. Consistency pick</text>
+    <line x1="550" y1="70" x2="580" y2="70" class="line" marker-end="url(#sqlf_a)"/>
+    <rect x="580" y="40" width="130" height="60" rx="8" class="f-green"/>
+    <text x="645" y="66" text-anchor="middle" font-size="12" font-weight="600">4. Training row</text>
+  </svg>
+  </div>
+  <p><code>training/data_gen/verbalize.py</code> asks the local model for question styles, given only the serving context of the tables and the SQL. It never reads the golden questions. <code>training/data_gen/qfilter.py</code> then cleans the text, rejects weak candidates (SQL keywords, raw table names, PII phrases, numbers not in the SQL, near-copies of golden questions), and picks the candidate that agrees most with the others: character 3-5 gram TF-IDF, highest mean cosine. That is our version of the consistency rule. OmniSQL reports embedding agreement for this step (entry 005); we have not measured whether our pick beats a random pick.</p>
+</section>
+
+<section id="verifydata">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Execution-verified data, and the leakage audit</h2>
+  <p class="lead">A training row is only useful if its SQL runs and returns what the question asks. Three gates enforce that, and stop test questions leaking into training.</p>
+  <div class="card-grid">
+    <div class="card"><span class="chip c-blue">Gate 1</span><h3>Run it</h3><p><code>build_dataset</code> and <code>repair_pairs</code> execute every candidate through the Guard and the read-only role. A failing SQL is dropped, never repaired by hand.</p></div>
+    <div class="card"><span class="chip c-amber">Gate 2</span><h3>Dedupe and split</h3><p>Duplicate SQL shapes and near-identical questions are dropped. Dev and test templates never enter training (<code>t2sql.validation.splits.split_of</code>).</p></div>
+    <div class="card"><span class="chip c-green">Gate 3</span><h3>Audit</h3><p><code>training/data_gen/audit.py</code> checks near-golden wording (difflib ratio above 0.9), golden SQL shapes, PII columns, <code>NOW()</code>, duplicates, Guard failures and template leaks. It exits 1 on any violation.</p></div>
+  </div>
+  <div class="callout tip"><b>Why audit after generation.</b> Each generator is tested on its own, but leakage happens between files. The audit reads all of <code>data/training/*.jsonl</code> together. Run it last, every time.</div>
+</section>
+
+<section id="masking">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Completion-only loss: learn the answer, not the prompt</h2>
+  <p class="lead">A chat row has three parts: system, user and assistant. The model predicts every token by default, so without a mask it also learns to reproduce the schema text in the prompt. Completion-only loss counts the loss on the assistant turn only. The prompt still goes in as context; it just does not get graded.</p>
+  <p>The trainer reads only <code>messages</code>, and the mask is built in <code>training/masking.py</code>, which has unit tests (<code>tests/unit/test_qlora_masking.py</code>). A mask bug is silent: the loss still falls. So check the mask by printing one tokenised row, with the masked tokens shown, before a full run.</p>
+</section>
+
+<section id="quant">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Quantisation and the KV cache: what fits on 4 GB</h2>
+  <p class="lead">A 4B-parameter model stored at 16 bits needs about 8 GB, which the card does not have. Quantisation stores each weight in fewer bits. Q4_K_M uses about 4.8 bits per weight on average; Q8_0 uses about 8.5. These bit counts are the usual figures for the llama.cpp formats and are NOT VERIFIED on our files.</p>
+  <table>
+    <tr><th>Format</th><th>Approx. size for 4.0 B weights (COMPUTED)</th><th>Fits 4 GB with a context?</th></tr>
+    <tr><td>Q4_K_M (in use)</td><td>about 2.4 GB (file on disk: 2.38 GiB)</td><td>Yes, with headroom (entry 016)</td></tr>
+    <tr><td>Q8_0</td><td>about 4.3 GB</td><td>No: larger than the card before any context</td></tr>
+  </table>
+  <p>The second cost is the <b>KV cache</b>: the attention memory that grows with every token in the context.</p>
+  <div class="callout"><b>Formula:</b> KV bytes = 2 x layers x kv_heads x head_dim x context_tokens x bytes_per_value. The leading 2 is keys plus values. With an fp16 cache, bytes_per_value is 2.</div>
+  <p>For Qwen3-4B the architecture values (36 layers, 8 KV heads, head dim 128) come from the model's published config and are NOT VERIFIED here. Using them: 2 x 36 x 8 x 128 x 4096 x 2 = 576 MiB at context 4096, and 1152 MiB at 8192. The measured peaks in entry 016 differ by 3741 - 3165 = 576 MiB between CTX 8192 and CTX 4096, which matches the formula exactly. That agreement is the reason to trust the architecture values. It is also why <code>CTX</code> defaults to 4096: doubling it costs the card more than 500 MiB.</p>
+</section>
+
+<section id="stats">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Paired statistics: McNemar and the bootstrap</h2>
+  <p class="lead">Two models answer the same questions. Compare them item by item, not as two separate percentages. Only the items where they disagree carry information.</p>
+  <ul>
+    <li><b>McNemar (exact).</b> Count the items where only model A is right (b) and where only B is right (c). Under "no difference", b and c are equal coin flips. The two-sided exact p-value is 2 x P(X &le; min(b, c)) for X from a Binomial(b + c, 0.5).</li>
+    <li><b>Paired bootstrap.</b> Resample the items with replacement and recompute the accuracy gap each time. The 2.5th and 97.5th percentiles give an interval for the gap.</li>
+  </ul>
+  <p><b>Noise floor (COMPUTED).</b> One dev item is 0.74 points on n = 136. A net gap of 6 is significant only when the disagreements are few: with 6 disagreements all in one direction, p = 0.031; with 12 disagreements split 9 to 3, p = 0.146 (not significant). So "6 net items" is not one fixed threshold. Read it with the disagreement count. <code>scripts/compare_runs.py</code> prints the verdict; trust that, not a percentage gap. Entry 013 found +4 items with p = 0.125 on dev n = 96: noise.</p>
+  <div class="callout warn"><b>Sample size.</b> Even a perfectly paired comparison on 136 items cannot detect a few-point change reliably. Run the same setting twice (the matrix does this with dev1 and dev2): the gap between two identical settings is the noise you must beat.</div>
+</section>
+
+<section id="freeze">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Freezing the eval so before and after mean the same thing</h2>
+  <p class="lead">A before/after claim is only fair if the test did not move. Editing a golden question after the baseline quietly changes the score, and nobody notices.</p>
+  <p><code>scripts/freeze_eval.py</code> writes <code>eval/FROZEN.json</code>: the SHA-256 of every golden file, the unanswerable set, the split rule, the dictionary, the profile, the prompt version and the item counts (dev 136, test 78). <code>--check</code> recomputes the hashes and exits 1 on any difference. The model matrix runs this check first and refuses to start if it fails (exit code 2). Any golden edit means: re-freeze, and re-run every baseline.</p>
+</section>
+
+<section id="ckpt">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Checkpointing for an unreliable Colab</h2>
+  <p class="lead">Free Colab sessions disconnect, and the Drive mount sometimes fails. A long run that saves only to Drive can lose hours to one I/O error.</p>
+  <div class="card-grid">
+    <div class="card"><span class="chip c-blue">Write</span><h3>Local, then copy</h3><p>Each checkpoint is written locally, then copied to every backend (Drive, Kaggle output, optional private HF repo). A failing backend is logged and skipped, never fatal.</p></div>
+    <div class="card"><span class="chip c-amber">Safe name</span><h3>Temp, check, rename</h3><p>A copy goes to a temporary name first, is checked, then renamed. A half-copied checkpoint never has the final name.</p></div>
+    <div class="card"><span class="chip c-green">Resume</span><h3>Only if complete</h3><p>A <code>COMPLETE</code> manifest (file sizes and small-file hashes) is written last. Resume picks the newest complete checkpoint on any backend. Retention keeps the newest two.</p></div>
+  </div>
+  <p>The code is <code>training/storage.py</code> (unit tested with temp directories; NOT VERIFIED on Colab). Set <code>SAVE_EVERY</code> low enough that losing the last interval is cheap.</p>
 </section>
 </main>
 </div>

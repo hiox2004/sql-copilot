@@ -1,0 +1,47 @@
+# Training config for training/qlora_colab.py. UNTESTED on GPU.
+#
+# Pick a model with the MODEL key (or env MODEL=...). Pick one grid point with LR, R, EPOCHS
+# (or env vars of the same names). The notebook reads this file; it does not sweep by itself, so
+# run one grid point per Colab session, record the val loss, and compare in docs/results/.
+#
+# Hardware target: 16 GB T4 (Colab free tier). No bf16 on T4, so fp16 compute with 4-bit NF4
+# base weights and double quantisation. Batch sizes are chosen so max_seq_len 4096 fits.
+# Effective batch size is per_device_batch * grad_accum (16 for both models).
+
+shared:
+  max_seq_len: 4096
+  lora_dropout: 0.05
+  lora_alpha_factor: 2          # alpha = factor * r
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  lr_scheduler: cosine
+  warmup_ratio: 0.03
+  weight_decay: 0.0
+  seed: 42
+  compute_dtype: float16         # T4: no bfloat16
+  quant_type: nf4
+  double_quant: true
+  eval_fraction_note: "val.jsonl is used for val loss (per epoch); do not tune on the golden test split"
+  smoke:
+    rows: 50
+    max_steps: 20
+    eval_rows: 20
+
+models:
+  qwen3-4b:
+    base: Qwen/Qwen3-4B-Instruct-2507
+    per_device_batch: 1          # 4B 4-bit at 4096 tokens: batch 1 with gradient checkpointing
+    grad_accum: 16
+    gradient_checkpointing: true
+    note: "primary model; non-thinking 2507 variant (no <think> at inference)"
+  qwen2.5-coder-1.5b:
+    base: Qwen/Qwen2.5-Coder-1.5B-Instruct
+    per_device_batch: 2
+    grad_accum: 8
+    gradient_checkpointing: true
+    note: "fallback model; smaller, so batch 2 fits"
+
+# Grid for manual sweeps (one point per Colab session).
+grid:
+  lr: [0.0001, 0.0002]
+  r: [16, 64]
+  epochs: [2, 3]

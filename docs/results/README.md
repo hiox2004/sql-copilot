@@ -36,8 +36,14 @@ prompt version, model file and mode were used. Never edit an old entry; add a ne
 | 014 | 2026-11-07 | Constrained JSON output (flag `--constrained-json`) | - | - | - | design/unmeasured | - | - | [014](014-constrained-json-design.md) |
 | 015 | 2026-11-07 | Training data coverage (1205 rows: 0/36 tables unused, 94/360 pattern x table cells empty) | - | - | offline | measured (coverage only) | n/a | n/a | [015](015-training-coverage.md) |
 | 016 | 2026-11-07 | VRAM check: 4B at -c 4096 (peak 3165 MiB, ~930 MiB headroom) vs -c 8192 (3741 MiB, ~355 MiB) | Qwen3-4B | v2 | dev first 15 | 93.3% (n=15, memory check only) | 3.7 s | 5.7 s | [016](016-vram-ctx-check.md) |
+| 017 | 2026-11-07 | Baseline protocol: frozen eval (`eval/FROZEN.json`) + model matrix harness; dry run only (`--limit 3`), full runs not done | Qwen3-4B, Qwen2.5-Coder-1.5B | v2 | dev x2 (+ test on request) | not yet measured | - | - | [017](017-baseline-protocol.md) |
+| 018 | 2026-11-07 | Refusal contract and abstention training rows (148 rows, ablation); generated and unit tested | none | - | offline | not yet measured | n/a | n/a | [018](018-refusal-contract.md) |
+| 019 | 2026-11-07 | Golden QA of 40 new items (30 ok, 10 wording fixes); golden set frozen at 214 (dev 136 / test 78) | - | - | offline | QA only | n/a | n/a | [019](019-golden-qa.md) |
+| 020 | 2026-11-07 | Pre-fine-tune status (no new numbers; what is measured and what is not) | - | - | - | n/a | n/a | n/a | [020](020-prefinetune-status.md) |
 
-**Golden set is now 174 items** (150 + 24 from `extra_patterns.yaml`). Split: dev n=116, test n=58.
+**Golden set is now 214 items (dev 136 / test 78, frozen in `eval/FROZEN.json`; see 017 and 020).** The older note below is kept for history.
+
+**Old note: golden set was 174 items** (150 + 24 from `extra_patterns.yaml`). Split: dev n=116, test n=58.
 Dev numbers from entry 004 and earlier were on dev n=96 and are NOT comparable with dev n=116.
 Future entries must report either the old-96 dev subset, or both the old-96 subset and the full dev n=116
 (and say which). Test n=58 has not been spent on the 174 set yet.

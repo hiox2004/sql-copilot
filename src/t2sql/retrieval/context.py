@@ -9,6 +9,7 @@ list (e.g. `status varchar in {active, canceled}`) so the model copies the exact
 off by default so the prompt stays byte-identical until an A/B run says otherwise.
 """
 
+import re
 from collections.abc import Collection
 from datetime import datetime
 
@@ -26,6 +27,8 @@ _SHORT_TYPES = {
     "double precision": "float",
 }
 
+
+CATALOG_DESCRIPTION_CHARS = 200
 
 def _short(data_type: str) -> str:
     return _SHORT_TYPES.get(data_type, data_type)
@@ -106,17 +109,47 @@ def render_metrics(dictionary: Dictionary, today: datetime) -> str:
     return "\n".join(out)
 
 
+def render_catalog(schema: SchemaInfo, dictionary: Dictionary) -> str:
+    """One line per table of the whole schema: name and dictionary description. No columns.
+
+    Used by the retrieval fallback so the model knows which tables exist. A description that
+    names a PII column is dropped (the same rule the retrieval index uses), and descriptions are
+    cut to CATALOG_DESCRIPTION_CHARS characters.
+    """
+    pii_names = {c.lower() for _, c in dictionary.blocked_columns()}
+    lines: list[str] = []
+    for table in schema.tables:
+        entry = dictionary.tables.get(table.name)
+        text = entry.description if entry is not None else ""
+        words = set(re.findall(r"[a-z0-9_]+", text.lower()))  # PII names in the whole text
+        first = text.split(". ")[0].rstrip(". ")  # one line: the first sentence only
+        if first and not (words & pii_names):
+            lines.append(f"{table.name}: {first[:CATALOG_DESCRIPTION_CHARS]}")
+        else:
+            lines.append(table.name)
+    return "\n".join(lines)
+
+
 def render_context(
     schema: SchemaInfo,
     dictionary: Dictionary,
     today: datetime,
     tables: Collection[str] | None = None,
     value_hints: bool = False,
+    catalog: bool = False,
 ) -> str:
-    """Everything the model needs besides the question. `tables=None` means all tables."""
+    """Everything the model needs besides the question. `tables=None` means all tables.
+
+    `catalog=True` (fallback only) adds a names-and-descriptions list of the whole schema before
+    the detailed tables. With the default the text is byte-identical to the earlier context.
+    """
+    head = ""
+    if catalog:
+        head = f"## All tables (names only)\n{render_catalog(schema, dictionary)}\n\n"
     return (
         "## Business rules\n"
         f"{render_rules(dictionary)}\n\n"
+        f"{head}"
         "## Tables\n"
         f"{render_tables(schema, dictionary, tables, value_hints=value_hints)}\n\n"
         "## Business metrics (reference SQL)\n"

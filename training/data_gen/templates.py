@@ -21,10 +21,20 @@ _PINNED_DT = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 
 _DATE_STEMS = {
-    "created": "creation date", "hired": "hire date", "canceled": "cancellation date",
-    "paid": "payment date", "due": "due date", "ended": "end date", "started": "start date",
-    "closed": "close date", "submitted": "submission date", "occurred": "event date",
-    "read": "read date", "used": "use date", "sent": "send date", "opened": "open date",
+    "created": "creation date",
+    "hired": "hire date",
+    "canceled": "cancellation date",
+    "paid": "payment date",
+    "due": "due date",
+    "ended": "end date",
+    "started": "start date",
+    "closed": "close date",
+    "submitted": "submission date",
+    "occurred": "event date",
+    "read": "read date",
+    "used": "use date",
+    "sent": "send date",
+    "opened": "open date",
 }
 _MASS_NOUN_ENDINGS = ("usage", "history", "pricing", "engagement", "adoption")
 
@@ -33,6 +43,8 @@ def humanise(col: str) -> str:
     """Natural words for a column name: 'created_at' -> 'creation date', 'mrr_cents' ->
     'monthly recurring revenue', 'unit_price_cents' -> 'unit price'."""
     name = col.replace("_cents", "")
+    if "_before" in name:
+        name = "prior " + name.replace("_before", "")
     name = name.replace("mrr", "monthly recurring revenue")
     if name.endswith("_at"):
         stem = name[:-3]
@@ -54,6 +66,15 @@ def singular(noun: str) -> str:
 def _sel(expr: str, alias: str) -> str:
     """Select item; drops a redundant 'x AS x' alias."""
     return expr if expr == alias else f"{expr} AS {alias}"
+
+
+def _a(phrase: str) -> str:
+    """'a' or 'an' in front of a phrase: 'an end date', 'a unit price'."""
+    low = phrase.lower()
+    an = low[:1] in ("a", "e", "i", "o") or low.startswith("hour")
+    if low[:1] == "u" and not low.startswith(("un", "us", "ut", "ur")):
+        an = True
+    return f"{'an' if an else 'a'} {phrase}"
 
 
 def _mass_fix(noun: str) -> str:
@@ -85,13 +106,18 @@ class _Ctx:
     def noun(self, table: str) -> str:
         """Plural noun for a table: first dictionary synonym, else the table name."""
         if self.dictionary and table in self.dictionary.tables:
-            syn = self.dictionary.tables[table].synonyms
+            syn = [x for x in self.dictionary.tables[table].synonyms if " of " not in str(x)]
             if syn:
                 return _mass_fix(str(syn[0]).lower())
         return _mass_fix(table.replace("_", " "))
 
     def words(self, col: str) -> str:
-        return humanise(col)
+        if col.startswith("mrr"):
+            # The SQL sums every subscription (no status filter), so the defined term MRR
+            # must not appear in the wording: name the column literally instead.
+            return f"{col} column"
+        word = humanise(col)
+        return "total amount" if word == "total" else word  # avoids 'the total total of'
 
     def ok_cols(self, t: TableInfo) -> list[ColumnInfo]:
         return [c for c in t.columns if not self.pii(t.name, c.name)]
@@ -161,8 +187,12 @@ def _simple(ctx: _Ctx, t: TableInfo) -> None:
     n = ctx.noun(t.name)
     ctx.add(
         ctx.phrase(
-            [f"How many {n} are there?", f"Count the {n}.", f"What is the total number of {n}?",
-                f"How many {n} are there? Return the count as n."]
+            [
+                f"How many {n} are there?",
+                f"Count the {n}.",
+                f"What is the total number of {n}?",
+                f"How many {n} are there? Return the count as n.",
+            ]
         ),
         f"SELECT COUNT(*) AS n FROM {t.name}",
         "count",
@@ -220,8 +250,11 @@ def _measure_patterns(ctx: _Ctx, t: TableInfo) -> None:
         suffix = f" in {unit}" if unit else ""
         ctx.add(
             ctx.phrase(
-                [f"What is the total {w} of all {n}{suffix}?", f"Sum of {w} across {n}{suffix}.",
-                 f"Total {w} of all {n}{suffix}, returned as total."]
+                [
+                    f"What is the total {w} of all {n}{suffix}?",
+                    f"Sum of {w} across {n}{suffix}.",
+                    f"Total {w} of all {n}{suffix}, returned as total.",
+                ]
             ),
             f"SELECT ROUND(SUM({expr}), 2) AS total FROM {t.name}",
             "sum",
@@ -256,8 +289,8 @@ def _measure_patterns(ctx: _Ctx, t: TableInfo) -> None:
         ctx.add(
             ctx.phrase(
                 [
-                    f"How many {n} have a {w} in the last {days} days?",
-                    f"Count {n} with a {w} within the past {days} days.",
+                    f"How many {n} have {_a(w)} in the last {days} days?",
+                    f"Count {n} with {_a(w)} within the past {days} days.",
                     f"Number of {n} whose {w} falls in the last {days} days",
                 ]
             ),
@@ -327,13 +360,13 @@ def _join_patterns(ctx: _Ctx, t: TableInfo) -> None:
         ctx.add(
             ctx.phrase(
                 [
-                    f"Which {pn} have more than {k} {n}?",
-                    f"List {pn} with over {k} {n}.",
+                    f"Which {pn} have more than {k} {n}? Show the top 20.",
+                    f"List {pn} with over {k} {n}, top 20.",
                     f"{pn.capitalize()} that have more than {k} {n}",
                 ]
             ),
             f"SELECT {fkc}, COUNT(*) AS n FROM {t.name} WHERE {fkc} IS NOT NULL "
-            f"GROUP BY {fkc} HAVING COUNT(*) > {k} ORDER BY n DESC, {fkc} ASC",
+            f"GROUP BY {fkc} HAVING COUNT(*) > {k} ORDER BY n DESC, {fkc} ASC LIMIT 20",
             "having",
             t.name,
         )
@@ -359,7 +392,7 @@ def _join_patterns(ctx: _Ctx, t: TableInfo) -> None:
                 f"SELECT g.{glab}, COUNT(*) AS n FROM {t.name} c "
                 f"JOIN {parent.name} p ON c.{fkc} = p.{rc} "
                 f"JOIN {gp.name} g ON p.{gcol} = g.{grc} "
-                f"GROUP BY g.{glab}, g.{grc} ORDER BY n DESC, g.{glab} ASC",
+                f"GROUP BY g.{glab}, g.{grc} ORDER BY n DESC, g.{glab} ASC LIMIT 20",
                 "two_hop_join",
                 t.name,
                 parent.name,
@@ -367,12 +400,22 @@ def _join_patterns(ctx: _Ctx, t: TableInfo) -> None:
             )
 
 
-def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo) -> None:
+def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
     n, w = ctx.noun(t.name), ctx.words(c.name)
-    v = ctx.rng.choice(c.enum_values)
     P, add = ctx.phrase, ctx.add
     add(
-        P([f"How many {n} are not {v}?", f"Count {n} whose {w} is not {v}."]),
+        P([f"How many {n} have {w} {v}?", f"Count the {n} whose {w} is {v}."]),
+        f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = '{v}'",
+        "filtered_count",
+        t.name,
+    )
+    add(
+        P(
+            [
+                f"How many {n} have a non-NULL {w} other than {v}?",
+                f"Count {n} whose {w} is set (not NULL) and is not {v}.",
+            ]
+        ),
         f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} <> '{v}'",
         "negation",
         t.name,
@@ -464,7 +507,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo) -> None:
         add(
             P(
                 [
-                    f"How many {n} with {w} {v} have a {tw} in the last {days} days?",
+                    f"How many {n} with {w} {v} have {_a(tw)} in the last {days} days?",
                     f"Count {n} where {w} is {v} and {tw} is within the past {days} days.",
                 ]
             ),
@@ -500,7 +543,8 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
     pk = _pk(ctx, t)
     skip = _fk_cols(t)
     for c in _enums(ctx, t):
-        _extra_enum(ctx, t, c)
+        for v in c.enum_values:  # every value, so each one appears in training data
+            _extra_enum(ctx, t, c, v)
     for m in _measures(ctx, t):
         expr, unit = _value_expr(m)
         mw, sfx = ctx.words(m.name), (f" in {unit}" if unit else "")
@@ -540,7 +584,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         for ts in _times(ctx, t):
             tw, days = ctx.words(ts.name), ctx.rng.choice(_WINDOWS)
             add(
-                P([f"What is the total {mw} of {n} with a {tw} in the last {days} days{sfx}?"]),
+                P([f"What is the total {mw} of {n} with {_a(tw)} in the last {days} days{sfx}?"]),
                 f"SELECT ROUND(SUM({expr}), 2) AS total FROM {t.name} "
                 f"WHERE {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' "
                 f"AND {ts.name} <= {PINNED_NOW}",
@@ -551,6 +595,20 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         if c.name in skip or c.name in t.primary_key or c.name == "id":
             continue
         w = ctx.words(c.name)
+        if c.data_type == "boolean":
+            adj = w[3:] if w.startswith("is ") else w
+            add(
+                P([f"How many {n} are {adj}?", f"Count the {n} that are {adj}."]),
+                f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = TRUE",
+                "boolean_filter",
+                t.name,
+            )
+            add(
+                P([f"How many {n} are not {adj}?", f"Count the {n} that are not {adj}."]),
+                f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = FALSE",
+                "boolean_filter",
+                t.name,
+            )
         if c.nullable:
             add(
                 P([f"How many {n} have no {w}?", f"Count {n} where {w} is missing."]),
@@ -586,7 +644,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         add(
             P(
                 [
-                    f"How many {n} have a {w} older than {days} days?",
+                    f"How many {n} have {_a(w)} older than {days} days?",
                     f"Count {n} with {w} before the last {days} days.",
                 ]
             ),
@@ -598,7 +656,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         add(
             P(
                 [
-                    f"How many {n} have a {w} this month?",
+                    f"How many {n} have {_a(w)} this month?",
                     f"Count {n} with {w} in the current calendar month.",
                 ]
             ),
@@ -657,7 +715,7 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                 P(
                     [
                         f"How many {pn} have at least one {singular(n)} with {w} {v}?",
-                        f"Count {pn} that have a {singular(n)} whose {w} is {v}.",
+                        f"Count {pn} that have {_a(singular(n))} whose {w} is {v}.",
                     ]
                 ),
                 f"SELECT COUNT(*) AS n FROM {parent.name} p WHERE EXISTS (SELECT 1 FROM "
@@ -730,7 +788,7 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                 P(
                     [
                         f"How many {gn} have at least one {singular(n)} through their {pn}?",
-                        f"Count {gn} that have {singular(n)} via {pn}.",
+                        f"Count {gn} that have {_a(singular(n))} via {pn}.",
                     ]
                 ),
                 f"SELECT COUNT(DISTINCT g.{grc}) AS n {base}",
@@ -772,34 +830,94 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
 _PN = PINNED_NOW
 _METRIC_VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
     "mrr": (
-        ("What is our monthly recurring revenue by plan tier? Show plan_tier and mrr_dollars.",
-         "SELECT plan_tier, SUM(mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions "
-         "WHERE status IN ('active', 'past_due') GROUP BY plan_tier ORDER BY plan_tier"),
+        (
+            "What is our monthly recurring revenue by plan tier? Show plan_tier and mrr_dollars.",
+            "SELECT plan_tier, SUM(mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions "
+            "WHERE status IN ('active', 'past_due') GROUP BY plan_tier ORDER BY plan_tier",
+        ),
     ),
     "active_customers": (
-        ("Count active customers per plan tier, as active_customers.",
-         "SELECT plan_tier, COUNT(DISTINCT org_id) AS active_customers FROM subscriptions "
-         "WHERE status = 'active' GROUP BY plan_tier ORDER BY plan_tier"),
+        (
+            "Count active customers per plan tier, as active_customers.",
+            "SELECT plan_tier, COUNT(DISTINCT org_id) AS active_customers FROM subscriptions "
+            "WHERE status = 'active' GROUP BY plan_tier ORDER BY plan_tier",
+        ),
     ),
     "revenue_total": (
-        ("Show revenue in dollars for each of the 12 most recent months, as revenue_dollars.",
-         "SELECT to_char(date_trunc('month', paid_at), 'YYYY-MM') AS month, "
-         "SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments "
-         f"WHERE status = 'succeeded' AND paid_at IS NOT NULL AND paid_at <= {_PN} "
-         "GROUP BY 1 ORDER BY 1 DESC LIMIT 12"),
+        (
+            "Show revenue in dollars for each of the 12 most recent months, as revenue_dollars.",
+            "SELECT to_char(date_trunc('month', paid_at), 'YYYY-MM') AS month, "
+            "SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments "
+            f"WHERE status = 'succeeded' AND paid_at IS NOT NULL AND paid_at <= {_PN} "
+            "GROUP BY 1 ORDER BY 1 DESC LIMIT 12",
+        ),
     ),
     "churned_customers": (
-        ("Compare churned customers over the last 7 days and the last 30 days, as two columns.",
-         "SELECT COUNT(DISTINCT org_id) FILTER (WHERE canceled_at > "
-         f"{_PN} - INTERVAL '7 days') AS last_7_days, COUNT(DISTINCT org_id) FILTER "
-         f"(WHERE canceled_at > {_PN} - INTERVAL '30 days') AS last_30_days FROM subscriptions "
-         f"WHERE status = 'canceled' AND canceled_at <= {_PN}"),
+        (
+            "Compare churned customers over the last 7 days and the last 30 days, as two columns.",
+            "SELECT COUNT(DISTINCT org_id) FILTER (WHERE canceled_at > "
+            f"{_PN} - INTERVAL '7 days') AS last_7_days, COUNT(DISTINCT org_id) FILTER "
+            f"(WHERE canceled_at > {_PN} - INTERVAL '30 days') AS last_30_days FROM subscriptions "
+            f"WHERE status = 'canceled' AND canceled_at <= {_PN}",
+        ),
     ),
     "open_tickets": (
-        ("Count open tickets per category, showing category and open_tickets.",
-         "SELECT category, COUNT(*) AS open_tickets FROM support_tickets "
-         "WHERE status IN ('open', 'pending') GROUP BY category ORDER BY open_tickets DESC, "
-         "category ASC"),
+        (
+            "Count open tickets per category, showing category and open_tickets.",
+            "SELECT category, COUNT(*) AS open_tickets FROM support_tickets "
+            "WHERE status IN ('open', 'pending') GROUP BY category ORDER BY open_tickets DESC, "
+            "category ASC",
+        ),
+    ),
+}
+
+
+_MORE_VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "mrr": (
+        (
+            "Show the 3 plan tiers with the highest MRR, as plan_tier and mrr_dollars.",
+            "SELECT plan_tier, SUM(mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions "
+            "WHERE status IN ('active', 'past_due') GROUP BY plan_tier "
+            "ORDER BY mrr_dollars DESC, plan_tier ASC LIMIT 3",
+        ),
+    ),
+    "churned_customers": (
+        (
+            "Churned customers per plan tier in the last 30 days, as plan_tier and "
+            "churned_customers.",
+            "SELECT plan_tier, COUNT(DISTINCT org_id) AS churned_customers FROM subscriptions "
+            f"WHERE status = 'canceled' AND canceled_at > {_PN} - INTERVAL '30 days' "
+            f"AND canceled_at <= {_PN} GROUP BY plan_tier "
+            "ORDER BY churned_customers DESC, plan_tier ASC",
+        ),
+    ),
+    "revenue_total": (
+        (
+            "Show the 5 months with the highest revenue, as month and revenue_dollars.",
+            "SELECT to_char(date_trunc('month', paid_at), 'YYYY-MM') AS month, "
+            "SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments "
+            f"WHERE status = 'succeeded' AND paid_at IS NOT NULL AND paid_at <= {_PN} "
+            "GROUP BY 1 ORDER BY revenue_dollars DESC, month ASC LIMIT 5",
+        ),
+    ),
+    "active_users": (
+        (
+            "Compare active users over the last 7 days and the last 30 days, as active_7d "
+            "and active_30d.",
+            "SELECT COUNT(DISTINCT user_id) FILTER (WHERE occurred_at > "
+            f"{_PN} - INTERVAL '7 days' AND occurred_at <= {_PN}) AS active_7d, "
+            "COUNT(DISTINCT user_id) FILTER (WHERE occurred_at > "
+            f"{_PN} - INTERVAL '30 days' AND occurred_at <= {_PN}) AS active_30d "
+            f"FROM login_events WHERE success AND occurred_at <= {_PN}",
+        ),
+    ),
+    "open_tickets": (
+        (
+            "Count open tickets per priority, as priority and open_tickets.",
+            "SELECT priority, COUNT(*) AS open_tickets FROM support_tickets "
+            "WHERE status IN ('open', 'pending') GROUP BY priority "
+            "ORDER BY open_tickets DESC, priority ASC",
+        ),
     ),
 }
 
@@ -816,7 +934,7 @@ def _metric_patterns(ctx: _Ctx) -> None:
         sql = render_metric_sql(metric, _PINNED_DT)
         for q in (f"What is our {words}?", f"Report the {words}.", f"{desc[0].lower()}{desc[1:]}?"):
             ctx.add(q, sql, "metric")
-        for vq, vsql in _METRIC_VARIANTS.get(name, ()):
+        for vq, vsql in _METRIC_VARIANTS.get(name, ()) + _MORE_VARIANTS.get(name, ()):
             ctx.add(vq, vsql, "metric")
         for pname, param in metric.parameters.items():
             for alt in (7, 14, 60, 90):
@@ -826,6 +944,208 @@ def _metric_patterns(ctx: _Ctx) -> None:
                         render_metric_sql(metric, _PINNED_DT, **{pname: alt}),
                         "metric",
                     )
+
+
+def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
+    """Window functions, CASE expressions, LEFT JOIN + COALESCE, NOT EXISTS with filter,
+    COUNT(DISTINCT) per group, percent-of-total, top-1 per group, quarter buckets.
+    Questions name the output columns whenever the SQL aliases them."""
+    n = ctx.noun(t.name)
+    P, add = ctx.phrase, ctx.add
+    pk = _pk(ctx, t)
+    enums = _enums(ctx, t)
+    times = _times(ctx, t)
+    fkcols = [c for c in sorted(_fk_cols(t)) if not ctx.pii(t.name, c)]
+    for m in _measures(ctx, t):
+        expr, unit = _value_expr(m)
+        mw, sfx = ctx.words(m.name), (f" in {unit}" if unit else "")
+        add(
+            P(
+                [
+                    f"Split {n} with a non-NULL {mw} into above_average (strictly greater "
+                    f"than the average {mw}) and at_or_below_average (all others): columns "
+                    "bucket, n.",
+                    f"Count {n} with a non-NULL {mw} by whether it is strictly greater than the "
+                    "average, as bucket (above_average or at_or_below_average) and n.",
+                ]
+            ),
+            f"SELECT CASE WHEN {m.name} > (SELECT AVG({m.name}) FROM {t.name}) "
+            f"THEN 'above_average' ELSE 'at_or_below_average' END AS bucket, COUNT(*) AS n "
+            f"FROM {t.name} WHERE {m.name} IS NOT NULL GROUP BY 1 ORDER BY 1",
+            "case_bucket",
+            t.name,
+        )
+        if pk:
+            add(
+                P(
+                    [
+                        f"Rank {n} by {mw}{sfx}: columns id, rnk, top 10 only.",
+                        f"Give the top 10 {n} a rank by {mw}, showing id and rnk.",
+                    ]
+                ),
+                f"SELECT * FROM (SELECT {pk} AS id, RANK() OVER (ORDER BY {m.name} DESC) AS rnk "
+                f"FROM {t.name} WHERE {m.name} IS NOT NULL) r ORDER BY rnk, id LIMIT 10",
+                "rank_window",
+                t.name,
+            )
+        for c in enums:
+            w, nsing = ctx.words(c.name), singular(n)
+            if pk:
+                add(
+                    P(
+                        [
+                            f"For each {w}, the one {nsing} with the highest {mw}: columns "
+                            f"{c.name}, top_id and top_value.",
+                            f"Per {w}, show the single {nsing} with the top {mw}, as "
+                            f"{c.name}, top_id, top_value.",
+                        ]
+                    ),
+                    f"SELECT {c.name}, top_id, top_value FROM (SELECT {c.name}, {pk} AS top_id, "
+                    f"{expr} AS top_value, ROW_NUMBER() OVER (PARTITION BY {c.name} "
+                    f"ORDER BY {m.name} DESC, {pk} ASC) AS rn FROM {t.name} "
+                    f"WHERE {m.name} IS NOT NULL AND {c.name} IS NOT NULL) ranked "
+                    f"WHERE rn = 1 ORDER BY {c.name} ASC",
+                    "top1_per_group",
+                    t.name,
+                )
+    for ts in times:
+        tw = ctx.words(ts.name)
+        for m in _measures(ctx, t)[:2]:
+            expr, unit = _value_expr(m)
+            mw, sfx = ctx.words(m.name), (f" in {unit}" if unit else "")
+            monthly = (
+                f"SELECT date_trunc('month', {ts.name}) AS month, SUM({expr}) AS total "
+                f"FROM {t.name} WHERE {ts.name} IS NOT NULL "
+                f"AND {ts.name} <= {PINNED_NOW} GROUP BY 1"
+            )
+            add(
+                P(
+                    [
+                        f"Show the running total of {mw}{sfx} by month of {tw}: columns month "
+                        "and running_total.",
+                        f"Cumulative {mw}{sfx} per month of {tw}, as month and running_total.",
+                    ]
+                ),
+                f"SELECT month, ROUND(SUM(total) OVER (ORDER BY month), 2) AS running_total "
+                f"FROM ({monthly}) m ORDER BY month",
+                "running_sum",
+                t.name,
+            )
+            add(
+                P(
+                    [
+                        f"For the latest 12 months of {tw}, show total {mw}{sfx} and the previous "
+                        "month's total: columns month, total, prev_total.",
+                        f"Month by month {mw}{sfx} by {tw}, with the prior month as prev_total, "
+                        "latest 12 only.",
+                    ]
+                ),
+                f"SELECT month, total, prev_total FROM (SELECT date_trunc('month', {ts.name}) "
+                f"AS month, ROUND(SUM({expr}), 2) AS total, LAG(ROUND(SUM({expr}), 2)) OVER "
+                f"(ORDER BY date_trunc('month', {ts.name})) AS prev_total FROM {t.name} "
+                f"WHERE {ts.name} IS NOT NULL AND {ts.name} <= {PINNED_NOW} GROUP BY 1) s "
+                "ORDER BY month DESC LIMIT 12",
+                "lag_change",
+                t.name,
+            )
+        add(
+            P(
+                [
+                    f"How many {n} per calendar quarter by {tw}, latest 8 quarters: columns "
+                    "quarter and n.",
+                    f"Quarterly count of {n} based on {tw}, as quarter and n, newest first.",
+                ]
+            ),
+            "SELECT to_char(date_trunc('quarter', " + ts.name + "), 'YYYY\"Q\"Q') AS quarter, "
+            f"COUNT(*) AS n FROM {t.name} WHERE {ts.name} IS NOT NULL "
+            "GROUP BY 1 ORDER BY 1 DESC LIMIT 8",
+            "quarter_bucket",
+            t.name,
+        )
+    for c in enums:
+        w = ctx.words(c.name)
+        v = ctx.rng.choice(c.enum_values)
+        add(
+            P(
+                [
+                    f"What percent of {n} with a non-NULL {w} falls into each {w} value? "
+                    f"Columns {c.name} and pct, largest first.",
+                    f"Share of {n} (NULL {w} excluded) per {w} as pct of that total, columns "
+                    f"{c.name} and pct.",
+                ]
+            ),
+            f"SELECT {c.name}, ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 2) AS pct "
+            f"FROM {t.name} WHERE {c.name} IS NOT NULL GROUP BY {c.name} "
+            "ORDER BY pct DESC, " + c.name + " ASC",
+            "pct_of_total",
+            t.name,
+        )
+        add(
+            P(
+                [
+                    f"What share of ALL {n} (rows where {w} is NULL stay in the denominator) "
+                    f"have {w} {v}? Return it as pct, rounded to 2 decimals.",
+                    f"Percent of all {n}, NULL {w} counted as not {v}, with {w} {v}, as pct.",
+                ]
+            ),
+            f"SELECT ROUND(100.0 * SUM(CASE WHEN {c.name} = '{v}' THEN 1 ELSE 0 END) "
+            f"/ NULLIF(COUNT(*), 0), 2) AS pct FROM {t.name}",
+            "case_ratio",
+            t.name,
+        )
+        for fkc in fkcols:
+            fw = ctx.words(fkc)
+            add(
+                P(
+                    [
+                        f"For each {w}, how many distinct {fw} appear in {n}: columns {c.name} "
+                        "and n.",
+                        f"Count of different {fw} per {w} among {n}, as n.",
+                    ]
+                ),
+                f"SELECT {c.name}, COUNT(DISTINCT {fkc}) AS n FROM {t.name} "
+                f"WHERE {c.name} IS NOT NULL GROUP BY {c.name} ORDER BY n DESC, {c.name} ASC",
+                "distinct_per_group",
+                t.name,
+            )
+    for fk in _single_fks(t):
+        if fk.ref_table == t.name or fk.ref_table not in ctx.schema.table_names:
+            continue
+        if ctx.pii(t.name, fk.columns[0]):
+            continue
+        parent = ctx.schema.table(fk.ref_table)
+        pn, fkc, rc = ctx.noun(parent.name), fk.columns[0], fk.ref_columns[0]
+        lab = _label(ctx, parent) or _pk(ctx, parent) or rc
+        add(
+            P(
+                [
+                    f"List the 10 {pn} with the fewest {n}, including zero: columns {lab} and n.",
+                    f"Count {n} for every {singular(pn)}, zero if none: {lab} and n.",
+                ]
+            ),
+            f"SELECT p.{lab}, COALESCE(x.n, 0) AS n FROM {parent.name} p LEFT JOIN "
+            f"(SELECT {fkc} AS pid, COUNT(*) AS n FROM {t.name} WHERE {fkc} IS NOT NULL "
+            f"GROUP BY {fkc}) x ON x.pid = p.{rc} ORDER BY n ASC, p.{rc} ASC LIMIT 10",
+            "left_join_zero",
+            parent.name,
+            t.name,
+        )
+        for c in enums:
+            w = ctx.words(c.name)
+            for v in c.enum_values[:2]:
+                add(
+                    P(
+                        [
+                            f"How many {pn} have no {n} with {w} {v}?",
+                            f"Count {pn} with no {n} where {w} is {v}.",
+                        ]
+                    ),
+                    f"SELECT COUNT(*) AS n FROM {parent.name} p WHERE NOT EXISTS (SELECT 1 "
+                    f"FROM {t.name} c WHERE c.{fkc} = p.{rc} AND c.{c.name} = '{v}')",
+                    "anti_join_filter",
+                    parent.name,
+                    t.name,
+                )
 
 
 def generate_all(
@@ -839,5 +1159,6 @@ def generate_all(
         _join_patterns(ctx, t)
         _extra_table(ctx, t)
         _extra_joins(ctx, t)
+        _window_patterns(ctx, t)
     _metric_patterns(ctx)
     return ctx.out

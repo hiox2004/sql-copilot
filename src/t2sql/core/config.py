@@ -31,6 +31,7 @@ class Settings:
     llm_base_url: str
     ref_now: datetime
     llm_read_timeout_s: float = 60.0  # max silence from the model server while it answers
+    llm_context_tokens: int = 4096  # the model server's -c (prompt + reply) budget
 
     @classmethod
     def from_env(cls, env_file: Path | None = REPO_ROOT / ".env") -> "Settings":
@@ -46,6 +47,9 @@ class Settings:
         read_timeout = float(env.get("LLM_READ_TIMEOUT_S", "60"))
         if not 0 < read_timeout <= 600:
             raise ValueError(f"LLM_READ_TIMEOUT_S must be in (0, 600], got {read_timeout}")
+        context_tokens = int(env.get("LLM_CONTEXT_TOKENS", "4096"))
+        if not 256 <= context_tokens <= 131072:
+            raise ValueError(f"LLM_CONTEXT_TOKENS must be in [256, 131072], got {context_tokens}")
         return cls(
             # 127.0.0.1, not "localhost": on Windows "localhost" tries IPv6 first and hangs,
             # while Docker publishes the port on IPv4 only.
@@ -59,6 +63,7 @@ class Settings:
             llm_base_url=env.get("LLM_BASE_URL", "http://127.0.0.1:8080/v1"),
             ref_now=ref_now,
             llm_read_timeout_s=read_timeout,
+            llm_context_tokens=context_tokens,
         )
 
     def _dsn(self, user: str, password: str) -> str:

@@ -1,7 +1,6 @@
 # QLoRA fine-tune on Colab / Kaggle
 
-**Status: UNTESTED.** `training/qlora_colab.py` was written on a machine with no GPU. Nothing in it has
-been run. Expect at least one fix (library versions, GPU dtype, Colab paths). Record what you
+**Status: UNTESTED on GPU (all of training/).** Written on a machine with no GPU; nothing here has been run on Colab or Kaggle. Expect at least one fix (library versions, GPU dtype, Colab paths). Record what you
 changed in `docs/results/` so the next run starts from the fixed version.
 
 Goal: fine-tune `Qwen/Qwen3-4B-Instruct-2507` (the primary model, see the bake-off entry) on
@@ -68,3 +67,58 @@ only serves the model (llama.cpp) and runs the eval. Keeping them out of `pyproj
 - **T4 has no bfloat16:** the script uses fp16. On A100/L4, switch to bf16.
 - **Colab disk:** the merged 16-bit model is about 8 GB. Make sure the runtime has room, or skip
   the merge and convert the adapter-merged model directly on Kaggle.
+
+## Where to run (UNTESTED on real Colab/Kaggle)
+
+- **Colab (T4, 16 GB):** free sessions disconnect. Needs Google Drive mounted (`ckpts/` folder) or a
+  private HF repo (`HF_TOKEN` + `HF_REPO`). Checkpoints are published to every backend; resume is
+  automatic when you re-run the training cell.
+- **Kaggle (T4/P100, 12 h sessions):** weekly GPU quota applies. Check the current number on
+  Kaggle yourself, it changes. Output goes to `/kaggle/working/ckpts` (durable within the session
+  only; download it or push to HF before the session ends).
+- **Local 4 GB GPU:** backup only. The 1.5B model at most, with short sequences. Not for the 4B.
+- **Which to choose:** Colab with Drive for the 4B (the primary model). Kaggle when Colab quota is
+  gone. Local only for a smoke test of the 1.5B.
+
+## Checkpoints and resume (training/storage.py)
+
+- Every `SAVE_EVERY` steps (default 50) the trainer writes a checkpoint to local disk, then the
+  checkpoint is copied to each backend. The copy goes to a temp name, is checked by size (and
+  SHA-256 for files up to 64 MB), gets a `COMPLETE` manifest written last, then is renamed.
+- A checkpoint without `COMPLETE` is never resumed. The newest complete one wins, across backends.
+- Retention: the last 2 complete checkpoints per backend.
+- A failing backend (Drive I/O error, HF down) is printed and skipped; training continues.
+- Tokens are read from the environment only and never printed (error text is scrubbed).
+- Val loss is computed once per epoch; the best adapter (lowest val loss) is saved to Drive by
+  a callback. `load_best_model_at_end` is off because it is incompatible with mid-epoch saves.
+- Max loss on disconnect: up to `SAVE_EVERY` optimizer steps.
+
+## Files
+
+- `training/sweep.yaml`: model keys (`qwen3-4b`, `qwen2.5-coder-1.5b`), shared hyperparameters
+  (4-bit NF4 with double quant, fp16 compute, 4096 tokens, r/alpha/dropout, cosine, 3% warmup),
+  and the sweep grid (lr 1e-4/2e-4, r 16/64, epochs 2/3).
+- `training/masking.py`: loss only on the final assistant answer plus the end-of-turn marker.
+  Qwen3 adds a reasoning wrapper to full renders, so the target is never taken from a full render.
+- `training/storage.py`: checkpoint backends (local, Drive, Kaggle, optional HF).
+- `scripts/make_colab_bundle.py`: builds `dist/colab_bundle.zip` and a `.sha256` file from
+  `data/training/{train,val,train_25,train_50}.jsonl` plus the prompt builder source and pins.
+  Use `--strict` to fail on any missing file.
+
+## Pins
+
+Checked by web search on 2026-11-07: PEFT 0.19.1 (April 2026 release listing), Transformers 5.x
+(PEFT guide), TRL 1.0+ (not used; the loop is a plain Trainer), Accelerate 1.4+ (minimum from TRL
+metadata). bitsandbytes: NOT verified, check PyPI before use. Every pin is marked "verify" in the
+notebook cell and in `scripts/make_colab_bundle.py`.
+
+## Running the GGUF export and evaluation
+
+The notebook prints the exact export commands (convert_hf_to_gguf.py, llama-quantize Q8_0 and
+Q4_K_M, optional imatrix) and the local eval command. `scripts/run_model_matrix.py` does not exist
+in the repo yet, so the printed command is not runnable until someone writes it.
+
+## Smoke test first
+
+Run with `SMOKE=1`: 50 rows, 20 steps, prints peak GPU memory. Pass criteria: no OOM at
+`max_seq_len` 4096 and loss decreases. Only then run the full grid point.

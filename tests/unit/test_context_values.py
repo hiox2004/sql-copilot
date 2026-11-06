@@ -168,3 +168,83 @@ def test_per_table_char_budget_is_enforced():
     hint_chars = sum(len(m.group(0)) for m in re.finditer(r"in \{[^}]*\}", text))
     assert 0 < hint_chars <= MAX_HINT_CHARS_PER_TABLE
     assert "c19 varchar" in text  # later columns still render, just without a hint
+
+
+def test_catalog_lists_every_table_name_once_with_first_sentence_only():
+    from t2sql.core.schema_models import ColumnInfo, SchemaInfo, TableInfo
+    from t2sql.retrieval.context import render_catalog
+    from t2sql.retrieval.dictionary import parse_dictionary
+
+    schema = SchemaInfo(
+        (
+            TableInfo("subscriptions", (ColumnInfo("id", "integer", False),)),
+            TableInfo("people", (ColumnInfo("id", "integer", False),)),
+        )
+    )
+    dictionary = parse_dictionary(
+        """
+meta:
+  id: fake
+  dialect: postgres
+  version: 1
+global_rules:
+  - id: r1
+    text: "Only SELECT."
+tables:
+  subscriptions:
+    description: "Plan subscriptions. Also covers trials."
+  people:
+    description: "Users who log in."
+    columns:
+      email:
+        pii: true
+"""
+    )
+    lines = render_catalog(schema, dictionary).split("\n")
+    assert lines == ["subscriptions: Plan subscriptions", "people: Users who log in"]
+
+
+def test_catalog_drops_description_that_names_a_pii_column_and_never_shows_columns():
+    from t2sql.core.schema_models import ColumnInfo, SchemaInfo, TableInfo
+    from t2sql.retrieval.context import render_catalog
+    from t2sql.retrieval.dictionary import parse_dictionary
+
+    schema = SchemaInfo(
+        (
+            TableInfo(
+                "people",
+                (ColumnInfo("email", "text", False), ColumnInfo("id", "integer", False)),
+            ),
+        )
+    )
+    dictionary = parse_dictionary(
+        """
+meta:
+  id: fake
+  dialect: postgres
+  version: 1
+global_rules:
+  - id: r1
+    text: "Only SELECT."
+tables:
+  people:
+    description: "Contacts, found by email address."
+    columns:
+      email:
+        pii: true
+"""
+    )
+    text = render_catalog(schema, dictionary)
+    assert text == "people"  # description leaked a PII column name, so only the name is shown
+    assert "email" not in text
+
+
+def test_default_context_has_no_catalog_section():
+    from datetime import UTC, datetime
+
+    from tests.unit.test_value_hints_flag import DICTIONARY, SCHEMA
+
+    from t2sql.retrieval.context import render_context
+
+    today = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
+    assert "All tables (names only)" not in render_context(SCHEMA, DICTIONARY, today, None)
