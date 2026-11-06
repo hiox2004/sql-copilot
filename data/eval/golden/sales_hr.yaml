@@ -130,7 +130,7 @@ items:
 
   - id: sales_hr_19
     template: sales_hr_19
-    question: "How many leads were created in each month of 2026 up to October?"
+    question: "How many leads were created in each month of 2026 up to October? Show the month as text like 2026-03 and the count as new_leads."
     sql: "SELECT TO_CHAR(DATE_TRUNC('month', created_at AT TIME ZONE 'UTC'), 'YYYY-MM') AS month, COUNT(*) AS new_leads FROM leads WHERE created_at >= TIMESTAMPTZ '2026-01-01 00:00:00+00' AND created_at < TIMESTAMPTZ '2026-11-01 00:00:00+00' GROUP BY TO_CHAR(DATE_TRUNC('month', created_at AT TIME ZONE 'UTC'), 'YYYY-MM') ORDER BY month"
     difficulty: medium
     tags: [leads, monthly_trend]

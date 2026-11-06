@@ -168,7 +168,7 @@ items:
 
   - id: subscriptions_24
     template: subscriptions_24
-    question: "In August, September and October 2026, how many invoices were issued each month?"
+    question: "In August, September and October 2026, how many invoices were issued each month? Show the month as text like 2026-08 and the count as invoices_issued."
     sql: "SELECT to_char(issued_at AT TIME ZONE 'UTC', 'YYYY-MM') AS issue_month, COUNT(*) AS invoices_issued FROM invoices WHERE issued_at >= TIMESTAMPTZ '2026-08-01 00:00:00+00' AND issued_at < TIMESTAMPTZ '2026-11-01 00:00:00+00' GROUP BY 1 ORDER BY 1"
     difficulty: medium
     tags: [invoices, monthly_trend, time_window]

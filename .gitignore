@@ -15,3 +15,6 @@ data/dictionaries/*.draft.yaml
 # Local model serving: downloaded by scripts/setup_llama.sh (large binaries, never committed)
 tools/
 models/
+
+# Generated QLoRA training data
+data/training/
