@@ -2,6 +2,12 @@
 
 Only the base URL and a model name are needed, so the engine can be swapped (for example for vLLM)
 without touching the rest of the code. Standard library only: no extra dependency.
+
+Two output modes:
+- default (legacy): `json_schema` (default OUTPUT_SCHEMA) is sent as response_format json_object.
+- constrained=True: response_format json_schema with the answer schema from output_schema.py.
+  If the server rejects it (HTTP 400/422) the request is sent once more without it, and the
+  returned Completion says constrained=False. Downstream parsing is unchanged either way.
 """
 
 import http.client
@@ -11,13 +17,19 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
+from t2sql.generation.output_schema import answer_response_format
 from t2sql.generation.prompt import OUTPUT_SCHEMA
 
 CONNECT_TIMEOUT_S = 3.0  # fixed: a server that does not accept the TCP connection in 3 s is down
+REJECTED_RESPONSE_FORMAT = (400, 422)  # server does not support the requested response_format
 
 
 class ModelServerError(Exception):
     """The server was unreachable, too slow, or returned an error."""
+
+
+class ModelTruncatedError(ModelServerError):
+    """The reply hit max_tokens (finish_reason 'length'), so the JSON is cut off."""
 
 
 @dataclass(frozen=True)
@@ -26,28 +38,14 @@ class Completion:
     seconds: float
     prompt_tokens: int | None
     completion_tokens: int | None
+    constrained: bool = False  # True only if the server accepted the json_schema response_format
+    finish_reason: str | None = None
 
 
-def chat(
-    base_url: str,
-    messages: list[dict[str, str]],
-    *,
-    model: str = "local",
-    max_tokens: int = 512,
-    temperature: float = 0.0,
-    json_schema: dict[str, Any] | None = OUTPUT_SCHEMA,
-    timeout_s: float = 60.0,
-    connect_timeout_s: float = CONNECT_TIMEOUT_S,
-) -> Completion:
-    """One chat completion. `timeout_s` is the read timeout (max silence between bytes)."""
-    body: dict[str, Any] = {
-        "model": model,
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "temperature": temperature,
-    }
-    if json_schema is not None:
-        body["response_format"] = {"type": "json_object", "schema": json_schema}
+def _post(
+    base_url: str, body: dict[str, Any], timeout_s: float, connect_timeout_s: float
+) -> tuple[int, dict[str, Any] | None]:
+    """POST the body. Returns (status, parsed JSON) and parsed is None unless status is 200."""
     url = urlsplit(f"{base_url.rstrip('/')}/chat/completions")
     if url.scheme not in ("http", "https") or url.hostname is None:
         raise ModelServerError("LLM_BASE_URL must be an http(s) URL")
@@ -56,7 +54,6 @@ def chat(
     )
     path = url.path + (f"?{url.query}" if url.query else "")
     connection = connection_class(url.hostname, url.port, timeout=connect_timeout_s)
-    started = time.perf_counter()
     try:
         connection.connect()  # the connect timeout applies here only
         assert connection.sock is not None  # set by connect()
@@ -68,21 +65,84 @@ def chat(
             headers={"Content-Type": "application/json"},
         )
         response = connection.getresponse()
-        if response.status != 200:
-            raise ModelServerError(f"model server returned HTTP {response.status}")
-        payload = json.loads(response.read())
+        status = response.status
+        raw = response.read()
     except (OSError, http.client.HTTPException, ValueError) as exc:
         # OSError covers refused connections and timeouts (TimeoutError / socket.timeout).
         raise ModelServerError(f"model server request failed: {exc}") from exc
     finally:
         connection.close()
+    if status != 200:
+        return status, None
+    try:
+        return status, json.loads(raw)
+    except ValueError as exc:
+        raise ModelServerError(f"model server request failed: {exc}") from exc
+
+
+def chat(
+    base_url: str,
+    messages: list[dict[str, str]],
+    *,
+    model: str = "local",
+    max_tokens: int = 512,
+    temperature: float = 0.0,
+    json_schema: dict[str, Any] | None = OUTPUT_SCHEMA,
+    constrained: bool = False,
+    timeout_s: float = 60.0,
+    connect_timeout_s: float = CONNECT_TIMEOUT_S,
+) -> Completion:
+    """One chat completion. `timeout_s` is the read timeout (max silence between bytes).
+
+    constrained=True asks the server for schema-constrained JSON (see output_schema.py); the
+    Completion's `constrained` field says whether the server actually applied it.
+    """
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": temperature,
+    }
+    legacy_format = (
+        {"type": "json_object", "schema": json_schema} if json_schema is not None else None
+    )
+    if constrained:
+        body["response_format"] = answer_response_format()
+    elif legacy_format is not None:
+        body["response_format"] = legacy_format
+    started = time.perf_counter()
+    status, payload = _post(base_url, body, timeout_s, connect_timeout_s)
+    applied = constrained
+    if constrained and status in REJECTED_RESPONSE_FORMAT:
+        # One plain retry: the same request the caller would get with constrained=False.
+        if legacy_format is not None:
+            body["response_format"] = legacy_format
+        else:
+            body.pop("response_format", None)
+        status, payload = _post(base_url, body, timeout_s, connect_timeout_s)
+        applied = False
+    if status != 200 or payload is None:
+        raise ModelServerError(f"model server returned HTTP {status}")
     seconds = time.perf_counter() - started
     try:
-        text = payload["choices"][0]["message"]["content"]
+        choice = payload["choices"][0]
+        text = choice["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
         raise ModelServerError(f"unexpected response shape: {str(payload)[:200]}") from exc
+    finish_reason = choice.get("finish_reason")
+    if constrained and finish_reason == "length":
+        raise ModelTruncatedError(
+            "model reply was cut off at max_tokens (finish_reason 'length'); raise --max-tokens"
+        )
     usage = payload.get("usage") or {}
-    return Completion(text, seconds, usage.get("prompt_tokens"), usage.get("completion_tokens"))
+    return Completion(
+        text,
+        seconds,
+        usage.get("prompt_tokens"),
+        usage.get("completion_tokens"),
+        constrained=applied,
+        finish_reason=finish_reason,
+    )
 
 
 def parse_model_json(text: str) -> dict[str, Any] | None:

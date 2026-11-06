@@ -1,0 +1,105 @@
+"""Paired statistics for comparing two eval runs that answered the same items.
+
+Pure stdlib (no numpy/scipy). Inputs are per-item correctness flags, aligned by position.
+
+Definitions used everywhere:
+- b = items A got right and B got wrong ("A-only")
+- c = items A got wrong and B got right ("B-only")
+- net gain of B over A = c - b
+- accuracy difference = accuracy(B) - accuracy(A), resampled with the items kept paired
+"""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Sequence
+from dataclasses import dataclass
+from math import comb
+
+BOOTSTRAP_RESAMPLES = 10_000
+BOOTSTRAP_SEED = 20261107
+ALPHA = 0.05
+
+
+@dataclass(frozen=True)
+class PairedResult:
+    n: int
+    acc_a: float
+    acc_b: float
+    b: int  # A right, B wrong
+    c: int  # A wrong, B right
+    p_value: float
+    ci_low: float  # 95% CI of accuracy(B) - accuracy(A)
+    ci_high: float
+
+    @property
+    def net_gain(self) -> int:
+        return self.c - self.b
+
+    @property
+    def verdict(self) -> str:
+        """'noise' unless p < 0.05 AND the bootstrap CI excludes 0."""
+        if self.p_value < ALPHA and (self.ci_low > 0 or self.ci_high < 0):
+            return "B better" if self.ci_low > 0 else "A better"
+        return "noise"
+
+
+def mcnemar_exact_p(b: int, c: int) -> float:
+    """Two-sided exact McNemar test: binomial(n=b+c, p=0.5) on the discordant pairs."""
+    if b < 0 or c < 0:
+        raise ValueError("discordant counts must be >= 0")
+    n = b + c
+    if n == 0:
+        return 1.0
+    k = min(b, c)
+    lower_tail = sum(comb(n, i) for i in range(k + 1)) / 2**n
+    return min(1.0, 2.0 * lower_tail)
+
+
+def paired_bootstrap_ci(
+    a: Sequence[bool],
+    b: Sequence[bool],
+    resamples: int = BOOTSTRAP_RESAMPLES,
+    seed: int = BOOTSTRAP_SEED,
+    alpha: float = ALPHA,
+) -> tuple[float, float]:
+    """Percentile CI of accuracy(B) - accuracy(A); items resampled with replacement as pairs.
+
+    Deterministic: the same inputs and seed always give the same interval.
+    """
+    if len(a) != len(b):
+        raise ValueError("a and b must cover the same items")
+    n = len(a)
+    if n == 0:
+        raise ValueError("no items")
+    # Per-item difference B - A in {-1, 0, 1}; resampling this list is resampling the pairs.
+    diffs = [int(y) - int(x) for x, y in zip(a, b, strict=True)]
+    rng = random.Random(seed)
+    means = sorted(sum(rng.choices(diffs, k=n)) / n for _ in range(resamples))
+    lo_idx = int((alpha / 2) * resamples)
+    hi_idx = min(resamples - 1, int(round((1 - alpha / 2) * resamples)) - 1)
+    return means[lo_idx], means[hi_idx]
+
+
+def paired_compare(a: Sequence[bool], b: Sequence[bool]) -> PairedResult:
+    """Compare run A with run B on the same items (position i is the same item in both)."""
+    if len(a) != len(b):
+        raise ValueError("a and b must cover the same items")
+    if not a:
+        raise ValueError("no items")
+    a_flags = [bool(x) for x in a]
+    b_flags = [bool(y) for y in b]
+    n = len(a_flags)
+    only_a = sum(1 for x, y in zip(a_flags, b_flags, strict=True) if x and not y)
+    only_b = sum(1 for x, y in zip(a_flags, b_flags, strict=True) if y and not x)
+    ci_low, ci_high = paired_bootstrap_ci(a_flags, b_flags)
+    return PairedResult(
+        n=n,
+        acc_a=sum(a_flags) / n,
+        acc_b=sum(b_flags) / n,
+        b=only_a,
+        c=only_b,
+        p_value=mcnemar_exact_p(only_a, only_b),
+        ci_low=ci_low,
+        ci_high=ci_high,
+    )

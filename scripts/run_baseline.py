@@ -90,6 +90,12 @@ def main() -> int:
         action="store_true",
         help="append allowed values of enum-like columns to the context (A/B, default off)",
     )
+    parser.add_argument(
+        "--constrained-json",
+        action="store_true",
+        help="ask the server for schema-constrained JSON (falls back to plain if rejected; "
+        "default off). Per-item and summary 'constrained' fields record what was applied.",
+    )
     args = parser.parse_args()
     if not 0 <= args.examples <= MAX_EXAMPLES:
         parser.error(f"--examples must be between 0 and {MAX_EXAMPLES}")
@@ -150,7 +156,12 @@ def main() -> int:
             replies = []
 
             def ask(msgs, replies=replies):
-                reply = chat(settings.llm_base_url, msgs, max_tokens=args.max_tokens)
+                reply = chat(
+                    settings.llm_base_url,
+                    msgs,
+                    max_tokens=args.max_tokens,
+                    constrained=args.constrained_json,
+                )
                 replies.append(reply)
                 return reply
 
@@ -184,6 +195,7 @@ def main() -> int:
                 seconds=round(seconds, 2),
                 prompt_tokens=replies[0].prompt_tokens,
                 attempts=len(outcome.attempts),
+                constrained=replies[0].constrained,
             )
             data = outcome.data
             record["json_ok"] = data is not None
@@ -241,6 +253,8 @@ def main() -> int:
         "prerepaired": sum(1 for r in records if r.get("prerepaired")),
         "prompt_version": _run_prompt_version(records),
         "value_hints": args.value_hints,
+        "constrained_json": args.constrained_json,
+        "constrained_applied": sum(1 for r in records if r.get("constrained")),
         "examples_k": args.examples,
         "items_with_examples": sum(1 for r in records if r["examples_rendered"]),
         "date": datetime.now(UTC).isoformat(timespec="seconds"),

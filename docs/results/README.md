@@ -32,6 +32,9 @@ prompt version, model file and mode were used. Never edit an old entry; add a ne
 | 010 | 2026-11-07 | Metric shortcut matcher (offline): precision 36% on 25 matches of 150 (33% on 174), **rejected** | none | - | offline | rejected (precision 36%) | n/a | n/a | [010](010-metric-shortcut-design.md) |
 | 011 | 2026-11-07 | Abstention eval design and scorer | - | - | - | design/unmeasured | - | - | [011](011-abstention-design.md) |
 | 012 | 2026-11-07 | Wiring status of 006, 008, 009 (no numbers) | - | - | - | n/a | n/a | n/a | [012](012-wiring-status.md) |
+| 013 | 2026-11-07 | How to compare runs (McNemar + paired bootstrap); v2 no-repair vs repair1 on dev n=96: +4 items, p=0.125, **noise** | Qwen3-4B | v2 | dev n=96 | noise (p=0.125) | n/a | n/a | [013](013-how-to-compare-runs.md) |
+| 014 | 2026-11-07 | Constrained JSON output (flag `--constrained-json`) | - | - | - | design/unmeasured | - | - | [014](014-constrained-json-design.md) |
+| 015 | 2026-11-07 | Training data coverage (1205 rows: 0/36 tables unused, 94/360 pattern x table cells empty) | - | - | offline | measured (coverage only) | n/a | n/a | [015](015-training-coverage.md) |
 
 **Golden set is now 174 items** (150 + 24 from `extra_patterns.yaml`). Split: dev n=116, test n=58.
 Dev numbers from entry 004 and earlier were on dev n=96 and are NOT comparable with dev n=116.
