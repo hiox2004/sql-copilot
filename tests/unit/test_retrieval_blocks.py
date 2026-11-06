@@ -183,3 +183,18 @@ def test_bad_arguments_raise():
         expand_with_fk(["users"], SCHEMA, hops=-1)
     with pytest.raises(ValueError, match="limit"):
         expand_with_fk(["users"], SCHEMA, limit=0)
+
+
+# ---------- unicode-aware tokenizing ----------
+
+
+def test_tokenize_folds_accents_and_casefolds():
+    assert tokenize("Café Zürich NAÏVE") == ["cafe", "zurich", "naive"]
+
+
+def test_tokenize_keeps_non_latin_letters():
+    assert tokenize("東京 Москва") == ["東京", "москва"]
+
+
+def test_accented_question_matches_unaccented_dictionary_word():
+    assert rank_tables("Ecole", SCHEMA, DICT, k=3) == rank_tables("école", SCHEMA, DICT, k=3)

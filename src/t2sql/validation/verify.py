@@ -22,6 +22,8 @@ from t2sql.validation.guard import GuardViolation, guard_sql
 EXPLAIN_TIMEOUT_MS = 5_000
 # Names in a database error: "quoted" ones, or alias.column pairs such as t1.score.
 _NAMES = re.compile(r'"([^"]{1,64})"|[A-Za-z_]\w*\.([A-Za-z_]\w*)')
+# Unquoted relation names: "relation invoices", "missing FROM-clause entry for table x".
+_BARE_RELATION = re.compile(r'(?:relation|for table)\s+"?([A-Za-z_]\w*)"?', re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -75,9 +77,11 @@ def repair_hint(
     sqlglot_dialect: str,
     blocked_columns: Collection[tuple[str, str]] = (),
     max_tables: int = 6,
+    extra_tables: Collection[str] = (),
 ) -> str:
     """Facts that help fix the error: real columns of the tables used, and where a name lives.
 
+    `extra_tables` are tables that retrieval had left out and that were added on this retry.
     Built only from the schema (never row data) and never mentions blocked (personal) columns.
     """
     blocked = set(blocked_columns)
@@ -108,8 +112,47 @@ def repair_hint(
         if close:
             lines.append(f'"{name}" does not exist; did you mean: {", ".join(close)}?')
     for name in used:
-        lines.append(f"{name} columns: {', '.join(visible[name])}")
+        if name not in extra_tables:
+            lines.append(f"{name} columns: {', '.join(visible[name])}")
+    for name in extra_tables:
+        if name in visible:
+            lines.append(
+                f"{name} was missing from your first context and is added now; "
+                f"columns: {', '.join(visible[name])}"
+            )
     return "\n".join(lines)
+
+
+def widen_tables(
+    error: str,
+    schema: SchemaInfo,
+    *,
+    shown: Collection[str],
+    blocked_columns: Collection[tuple[str, str]] = (),
+    limit: int = 3,
+) -> list[str]:
+    """Schema tables that a database error points at but that the prompt did not show.
+
+    A missing relation names a table; a missing column names the tables that hold it. Blocked
+    (personal) columns are never matched, so their names cannot pull a table in. At most `limit`.
+    """
+    blocked = set(blocked_columns)
+    visible = {
+        t.name: {c.name for c in t.columns if (t.name, c.name) not in blocked}
+        for t in schema.tables
+    }
+    seen = set(shown)
+    names = [(quoted or qualified).split(".")[-1] for quoted, qualified in _NAMES.findall(error)]
+    names += _BARE_RELATION.findall(error)
+    found: list[str] = []
+    for name in dict.fromkeys(names):  # missing table names first
+        if name in visible and name not in seen and name not in found:
+            found.append(name)
+    for name in dict.fromkeys(names):  # then tables holding a missing column
+        for table in sorted(visible):
+            if name in visible[table] and table not in seen and table not in found:
+                found.append(table)
+    return found[:limit]
 
 
 def tables_in_sql(sql: str, sqlglot_dialect: str, known: Collection[str]) -> list[str]:

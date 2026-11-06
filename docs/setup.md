@@ -3,7 +3,7 @@
 Everything needed to get this project running on a fresh Windows machine, and how each piece works.
 **This file is a living document:** every new setup step (tools, services, environments) is appended here when it is introduced.
 
-Last updated: 2026-11-07.
+Last updated: 2026-11-07 (examples, prerepair, value hints, abstention eval rows and run_baseline flags added).
 
 ## Status at a glance
 
@@ -27,6 +27,10 @@ Last updated: 2026-11-07.
 | llama.cpp + Qwen2.5-Coder-1.5B GGUF (local model serving) | Downloaded by script, pinned and checksum-verified | [Local model serving](#local-model-serving-llamacpp) |
 | Training data generator (`training/data_gen/`) | Written, not yet run in this setup | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
 | QLoRA fine-tune script (`training/qlora_colab.py`) for Colab/Kaggle | Written, **UNTESTED** (no GPU on the PC) | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
+| Retrieved few-shot examples (`run_baseline.py --examples K`, `answer_question`) | Built, unmeasured (see `docs/results/006`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
+| Deterministic column pre-repair (`--prerepair`, default on with `--repair`) | Built, unmeasured (see `docs/results/008`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
+| Value hints in the context (`--value-hints`) | Built, unmeasured (see `docs/results/009`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
+| Abstention eval (`data/eval/unanswerable.yaml`, scorer) | Built, unmeasured (see `docs/results/011`) | [Measuring the model](#local-model-serving-llamacpp) |
 
 ## Prerequisites
 
@@ -105,6 +109,7 @@ Optional overrides (all have defaults; read by `t2sql.core.config.Settings`):
 | `REF_NOW` | `2026-11-05 12:00:00+00` | The pinned "today". Must include a timezone. Also read by the DB loader script; a unit test keeps the two defaults equal |
 | `DB_HOST` | `127.0.0.1` | Database host. Do not use `localhost` on Windows: it tries IPv6 first and hangs |
 | `LLM_BASE_URL` | `http://127.0.0.1:8080/v1` | OpenAI-compatible model server (llama.cpp, later) |
+| `LLM_READ_TIMEOUT_S` | `60` | Max seconds the API waits for the model server to send data (must be in (0, 600]). The connect timeout is fixed at 3 s. A question that exceeds it returns 503 |
 
 ## Docker Compose
 
@@ -251,7 +256,7 @@ Full hashes are in `scripts/setup_llama.sh`. Licence of the model: Apache-2.0 (n
 
 ### Measuring the model (baseline)
 
-With the database up and the server running: `python scripts/run_baseline.py --mode all` (whole schema in the prompt) and `--mode oracle` (only the tables each golden answer needs, i.e. what perfect retrieval would give). Results go to `eval/results/`. Extra flags: `--split dev|test|all` (tune on dev; use test only for final numbers), `--repair` (EXPLAIN check plus up to 2 repair retries), `--label NAME`. Every experiment gets an entry in `docs/results/`. The prompt also contains the dictionary's reference SQL for metrics, as production will, so metric-style questions are partly answered in the prompt; read scores with that in mind.
+With the database up and the server running: `python scripts/run_baseline.py --mode all` (whole schema in the prompt) and `--mode oracle` (only the tables each golden answer needs, i.e. what perfect retrieval would give). Results go to `eval/results/`. Extra flags: `--split dev|test|all` (tune on dev; use test only for final numbers), `--mode all|oracle|retrieved` (`retrieved` uses the real table retriever), `--repair` (EXPLAIN check plus up to 2 repair retries; `--retries N` sets the cap), `--prerepair` / `--no-prerepair` (deterministic column rename before a retry; default on iff `--repair`), `--examples K` (0-3 retrieved few-shot examples from `data/training/train.jsonl`, prompt becomes v3 when used; default 0), `--value-hints` (list allowed values of small closed columns in the context; default off), `--label NAME`. The model read timeout is set with `LLM_READ_TIMEOUT_S` (see Environment variables; default 60 s, raise it for slow CPU-bound runs). Every experiment gets an entry in `docs/results/`. The prompt also contains the dictionary's reference SQL for metrics, as production will, so metric-style questions are partly answered in the prompt; read scores with that in mind.
 
 ## Draft dictionary generator
 

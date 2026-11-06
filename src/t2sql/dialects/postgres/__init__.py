@@ -26,6 +26,12 @@ class PostgresDialect:
         default_schema="public",
     )
 
+    # 'column "org_id" does not exist' and 'column users.org_id does not exist' (qualified).
+    missing_column_patterns = (
+        r'column "([^"]+)" does not exist',
+        r"column \w+\.(\w+) does not exist",
+    )
+
     def introspect(self, conn: Any, schema_name: str) -> SchemaInfo:
         return introspect_schema(conn, schema_name)
 

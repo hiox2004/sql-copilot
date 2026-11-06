@@ -41,10 +41,16 @@ MSG_NO_MODEL = "The language model server is not reachable. Start it and try aga
 MSG_INTERNAL = "Something went wrong on the server. Try again."
 MSG_PII = "The result contained a personal-data column and was withheld."
 MSG_NO_DB = "The database is not reachable. Start it and try again."
+MSG_BUSY = "The copilot is busy answering another question. Try again in a few seconds."
+LOCK_WAIT_S = 5.0  # a second question waits this long for the lock, then gets 503 "busy"
 
 
 class AskBody(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+
+
+class CopilotBusy(Exception):
+    """Another question holds the lock and did not finish within LOCK_WAIT_S."""
 
 
 class Copilot:
@@ -78,18 +84,28 @@ class Copilot:
 
     def startup(self) -> None:
         """Connect once at start-up. If the database is down the API still starts; /ask retries."""
-        with self.lock:
-            try:
-                self._open()
-            except psycopg.Error as exc:
-                log.warning(
-                    "database not reachable at start-up (%s); will retry", exc.__class__.__name__
-                )
-                self._drop()
+        if not self.lock.acquire(timeout=LOCK_WAIT_S):
+            log.warning("start-up skipped the database connect: another request holds the lock")
+            return
+        try:
+            self._open()
+        except psycopg.Error as exc:
+            log.warning(
+                "database not reachable at start-up (%s); will retry", exc.__class__.__name__
+            )
+            self._drop()
+        finally:
+            self.lock.release()
 
     def shutdown(self) -> None:
-        with self.lock:
+        # Never wait longer than LOCK_WAIT_S: a question still running must not block exit.
+        if not self.lock.acquire(timeout=LOCK_WAIT_S):
+            log.warning("shutdown did not wait for a running question; exiting without closing")
+            return  # never close a connection another thread is using
+        try:
             self._drop()
+        finally:
+            self.lock.release()
 
     def db_ok(self) -> bool:
         """Health probe on its own short connection, so it never waits for a running question."""
@@ -101,7 +117,11 @@ class Copilot:
             return False
 
     def answer(self, question: str) -> dict:
-        with self.lock:
+        # Wait at most LOCK_WAIT_S for the lock, so a hung model server cannot queue requests
+        # forever. The release is in `finally`, so an exception (or a timeout) never leaves it held.
+        if not self.lock.acquire(timeout=LOCK_WAIT_S):
+            raise CopilotBusy()
+        try:
             # One reconnect: a dropped connection (server restart, idle timeout) should not fail
             # the request. The second failure is raised to the endpoint, which returns 503.
             for attempt in (1, 2):
@@ -122,6 +142,8 @@ class Copilot:
                     self._drop()
                     if attempt == 2:
                         raise
+        finally:
+            self.lock.release()
         raise AssertionError("unreachable")  # the loop either returns or raises
 
 
@@ -149,7 +171,10 @@ def _model_ok(base_url: str) -> bool:
 def create_app(ask: Ask | None = None, settings: Settings | None = None) -> FastAPI:
     """Build the app. Tests pass a fake `ask`; production uses the real model server."""
     settings = settings or Settings.from_env()
-    copilot = Copilot(settings, ask or (lambda msgs: chat(settings.llm_base_url, msgs)))
+    default_ask: Ask = lambda msgs: chat(  # noqa: E731  # a named lambda reads better here
+        settings.llm_base_url, msgs, timeout_s=settings.llm_read_timeout_s
+    )
+    copilot = Copilot(settings, ask or default_ask)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -192,6 +217,10 @@ def create_app(ask: Ask | None = None, settings: Settings | None = None) -> Fast
     def ask_question(body: AskBody) -> JSONResponse:
         try:
             payload = copilot.answer(body.question)
+        except CopilotBusy as exc:
+            raise HTTPException(
+                status_code=503, detail=MSG_BUSY, headers={"Retry-After": "5"}
+            ) from exc
         except ModelServerError as exc:
             raise HTTPException(status_code=503, detail=MSG_NO_MODEL) from exc
         except (psycopg.OperationalError, psycopg.InterfaceError) as exc:

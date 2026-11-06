@@ -30,6 +30,7 @@ class Settings:
     admin_password: str
     llm_base_url: str
     ref_now: datetime
+    llm_read_timeout_s: float = 60.0  # max silence from the model server while it answers
 
     @classmethod
     def from_env(cls, env_file: Path | None = REPO_ROOT / ".env") -> "Settings":
@@ -42,6 +43,9 @@ class Settings:
         ref_now = datetime.fromisoformat(env.get("REF_NOW", DEFAULT_REF_NOW))
         if ref_now.tzinfo is None:
             raise ValueError(f"REF_NOW must include a timezone, got {ref_now.isoformat()!r}")
+        read_timeout = float(env.get("LLM_READ_TIMEOUT_S", "60"))
+        if not 0 < read_timeout <= 600:
+            raise ValueError(f"LLM_READ_TIMEOUT_S must be in (0, 600], got {read_timeout}")
         return cls(
             # 127.0.0.1, not "localhost": on Windows "localhost" tries IPv6 first and hangs,
             # while Docker publishes the port on IPv4 only.
@@ -54,6 +58,7 @@ class Settings:
             admin_password=env.get("POSTGRES_PASSWORD", ""),
             llm_base_url=env.get("LLM_BASE_URL", "http://127.0.0.1:8080/v1"),
             ref_now=ref_now,
+            llm_read_timeout_s=read_timeout,
         )
 
     def _dsn(self, user: str, password: str) -> str:

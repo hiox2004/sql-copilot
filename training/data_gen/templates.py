@@ -20,6 +20,47 @@ _WINDOWS = (7, 14, 30, 60, 90)
 _PINNED_DT = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 
+_DATE_STEMS = {
+    "created": "creation date", "hired": "hire date", "canceled": "cancellation date",
+    "paid": "payment date", "due": "due date", "ended": "end date", "started": "start date",
+    "closed": "close date", "submitted": "submission date", "occurred": "event date",
+    "read": "read date", "used": "use date", "sent": "send date", "opened": "open date",
+}
+_MASS_NOUN_ENDINGS = ("usage", "history", "pricing", "engagement", "adoption")
+
+
+def humanise(col: str) -> str:
+    """Natural words for a column name: 'created_at' -> 'creation date', 'mrr_cents' ->
+    'monthly recurring revenue', 'unit_price_cents' -> 'unit price'."""
+    name = col.replace("_cents", "")
+    name = name.replace("mrr", "monthly recurring revenue")
+    if name.endswith("_at"):
+        stem = name[:-3]
+        return _DATE_STEMS.get(stem, stem.replace("_", " ") + " date")
+    return name.replace("_", " ")
+
+
+def singular(noun: str) -> str:
+    """Singular of a table noun for 'have at least one X' phrasing."""
+    if noun.endswith("ies"):
+        return noun[:-3] + "y"
+    if noun.endswith(("sses", "xes", "ches", "shes")):
+        return noun[:-2]
+    if noun.endswith("s") and not noun.endswith("ss"):
+        return noun[:-1]
+    return noun
+
+
+def _sel(expr: str, alias: str) -> str:
+    """Select item; drops a redundant 'x AS x' alias."""
+    return expr if expr == alias else f"{expr} AS {alias}"
+
+
+def _mass_fix(noun: str) -> str:
+    """'api usage' is uncountable: 'Which 10 api usage records ...' reads correctly."""
+    return f"{noun} records" if noun.endswith(_MASS_NOUN_ENDINGS) else noun
+
+
 @dataclass(frozen=True)
 class Candidate:
     question: str
@@ -46,11 +87,11 @@ class _Ctx:
         if self.dictionary and table in self.dictionary.tables:
             syn = self.dictionary.tables[table].synonyms
             if syn:
-                return str(syn[0]).lower()
-        return table.replace("_", " ")
+                return _mass_fix(str(syn[0]).lower())
+        return _mass_fix(table.replace("_", " "))
 
     def words(self, col: str) -> str:
-        return col.removesuffix("_cents").replace("_", " ")
+        return humanise(col)
 
     def ok_cols(self, t: TableInfo) -> list[ColumnInfo]:
         return [c for c in t.columns if not self.pii(t.name, c.name)]
@@ -120,7 +161,8 @@ def _simple(ctx: _Ctx, t: TableInfo) -> None:
     n = ctx.noun(t.name)
     ctx.add(
         ctx.phrase(
-            [f"How many {n} are there?", f"Count the {n}.", f"What is the total number of {n}?"]
+            [f"How many {n} are there?", f"Count the {n}.", f"What is the total number of {n}?",
+                f"How many {n} are there? Return the count as n."]
         ),
         f"SELECT COUNT(*) AS n FROM {t.name}",
         "count",
@@ -147,6 +189,7 @@ def _simple(ctx: _Ctx, t: TableInfo) -> None:
                     f"How many {n} are there per {w}?",
                     f"Break down {n} by {w}.",
                     f"Count of {n} for each {w}",
+                    f"Show each {w} with its count of {n}, as n.",
                 ]
             ),
             f"SELECT {c.name}, COUNT(*) AS n FROM {t.name} "
@@ -177,7 +220,8 @@ def _measure_patterns(ctx: _Ctx, t: TableInfo) -> None:
         suffix = f" in {unit}" if unit else ""
         ctx.add(
             ctx.phrase(
-                [f"What is the total {w} of all {n}{suffix}?", f"Sum of {w} across {n}{suffix}."]
+                [f"What is the total {w} of all {n}{suffix}?", f"Sum of {w} across {n}{suffix}.",
+                 f"Total {w} of all {n}{suffix}, returned as total."]
             ),
             f"SELECT ROUND(SUM({expr}), 2) AS total FROM {t.name}",
             "sum",
@@ -196,12 +240,12 @@ def _measure_patterns(ctx: _Ctx, t: TableInfo) -> None:
             ctx.add(
                 ctx.phrase(
                     [
-                        f"Top {k} {n} by {w}{suffix}.",
+                        f"Top {k} {n} by {w}{suffix}, showing id and {w}.",
                         f"Which {k} {n} have the highest {w}?",
                         f"List the {k} {n} with the largest {w}.",
                     ]
                 ),
-                f"SELECT {pk}, {expr} AS {w.replace(' ', '_')} FROM {t.name} "
+                f"SELECT {pk}, {_sel(expr, w.replace(' ', '_'))} FROM {t.name} "
                 f"WHERE {m.name} IS NOT NULL ORDER BY {m.name} DESC, {pk} ASC LIMIT {k}",
                 "top_n",
                 t.name,
@@ -212,9 +256,9 @@ def _measure_patterns(ctx: _Ctx, t: TableInfo) -> None:
         ctx.add(
             ctx.phrase(
                 [
-                    f"How many {n} have {w} in the last {days} days?",
-                    f"Count {n} with {w} within the past {days} days.",
-                    f"Number of {n} whose {w} is in the last {days} days",
+                    f"How many {n} have a {w} in the last {days} days?",
+                    f"Count {n} with a {w} within the past {days} days.",
+                    f"Number of {n} whose {w} falls in the last {days} days",
                 ]
             ),
             f"SELECT COUNT(*) AS n FROM {t.name} "
@@ -365,7 +409,12 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo) -> None:
         t.name,
     )
     add(
-        P([f"What are the 3 most common {w} among {n}?", f"Top 3 {w} of {n} by count."]),
+        P(
+            [
+                f"What are the 3 most common {w} among {n}, with counts?",
+                f"Top 3 {w} of {n} by count.",
+            ]
+        ),
         f"SELECT {c.name}, COUNT(*) AS n FROM {t.name} WHERE {c.name} IS NOT NULL "
         f"GROUP BY {c.name} ORDER BY n DESC, {c.name} ASC LIMIT 3",
         "group_count",
@@ -415,7 +464,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo) -> None:
         add(
             P(
                 [
-                    f"How many {n} with {w} {v} have {tw} in the last {days} days?",
+                    f"How many {n} with {w} {v} have a {tw} in the last {days} days?",
                     f"Count {n} where {w} is {v} and {tw} is within the past {days} days.",
                 ]
             ),
@@ -483,7 +532,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
             k = ctx.rng.choice((3, 5, 10))
             add(
                 P([f"Which {k} {n} have the lowest {mw}{sfx}?", f"Bottom {k} {n} by {mw}."]),
-                f"SELECT {pk}, {expr} AS {mw.replace(' ', '_')} FROM {t.name} "
+                f"SELECT {pk}, {_sel(expr, mw.replace(' ', '_'))} FROM {t.name} "
                 f"WHERE {m.name} IS NOT NULL ORDER BY {m.name} ASC, {pk} ASC LIMIT {k}",
                 "top_n",
                 t.name,
@@ -491,7 +540,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         for ts in _times(ctx, t):
             tw, days = ctx.words(ts.name), ctx.rng.choice(_WINDOWS)
             add(
-                P([f"What is the total {mw} of {n} with {tw} in the last {days} days{sfx}?"]),
+                P([f"What is the total {mw} of {n} with a {tw} in the last {days} days{sfx}?"]),
                 f"SELECT ROUND(SUM({expr}), 2) AS total FROM {t.name} "
                 f"WHERE {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' "
                 f"AND {ts.name} <= {PINNED_NOW}",
@@ -537,7 +586,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         add(
             P(
                 [
-                    f"How many {n} have {w} older than {days} days?",
+                    f"How many {n} have a {w} older than {days} days?",
                     f"Count {n} with {w} before the last {days} days.",
                 ]
             ),
@@ -549,7 +598,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         add(
             P(
                 [
-                    f"How many {n} have {w} this month?",
+                    f"How many {n} have a {w} this month?",
                     f"Count {n} with {w} in the current calendar month.",
                 ]
             ),
@@ -607,8 +656,8 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
             add(
                 P(
                     [
-                        f"How many {pn} have at least one {n} with {w} {v}?",
-                        f"Count {pn} that have a {n} whose {w} is {v}.",
+                        f"How many {pn} have at least one {singular(n)} with {w} {v}?",
+                        f"Count {pn} that have a {singular(n)} whose {w} is {v}.",
                     ]
                 ),
                 f"SELECT COUNT(*) AS n FROM {parent.name} p WHERE EXISTS (SELECT 1 FROM "
@@ -680,8 +729,8 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
             add(
                 P(
                     [
-                        f"How many {gn} have at least one {n} through their {pn}?",
-                        f"Count {gn} that have {n} via {pn}.",
+                        f"How many {gn} have at least one {singular(n)} through their {pn}?",
+                        f"Count {gn} that have {singular(n)} via {pn}.",
                     ]
                 ),
                 f"SELECT COUNT(DISTINCT g.{grc}) AS n {base}",
@@ -720,6 +769,41 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                 )
 
 
+_PN = PINNED_NOW
+_METRIC_VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
+    "mrr": (
+        ("What is our monthly recurring revenue by plan tier? Show plan_tier and mrr_dollars.",
+         "SELECT plan_tier, SUM(mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions "
+         "WHERE status IN ('active', 'past_due') GROUP BY plan_tier ORDER BY plan_tier"),
+    ),
+    "active_customers": (
+        ("Count active customers per plan tier, as active_customers.",
+         "SELECT plan_tier, COUNT(DISTINCT org_id) AS active_customers FROM subscriptions "
+         "WHERE status = 'active' GROUP BY plan_tier ORDER BY plan_tier"),
+    ),
+    "revenue_total": (
+        ("Show revenue in dollars for each of the 12 most recent months, as revenue_dollars.",
+         "SELECT to_char(date_trunc('month', paid_at), 'YYYY-MM') AS month, "
+         "SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments "
+         f"WHERE status = 'succeeded' AND paid_at IS NOT NULL AND paid_at <= {_PN} "
+         "GROUP BY 1 ORDER BY 1 DESC LIMIT 12"),
+    ),
+    "churned_customers": (
+        ("Compare churned customers over the last 7 days and the last 30 days, as two columns.",
+         "SELECT COUNT(DISTINCT org_id) FILTER (WHERE canceled_at > "
+         f"{_PN} - INTERVAL '7 days') AS last_7_days, COUNT(DISTINCT org_id) FILTER "
+         f"(WHERE canceled_at > {_PN} - INTERVAL '30 days') AS last_30_days FROM subscriptions "
+         f"WHERE status = 'canceled' AND canceled_at <= {_PN}"),
+    ),
+    "open_tickets": (
+        ("Count open tickets per category, showing category and open_tickets.",
+         "SELECT category, COUNT(*) AS open_tickets FROM support_tickets "
+         "WHERE status IN ('open', 'pending') GROUP BY category ORDER BY open_tickets DESC, "
+         "category ASC"),
+    ),
+}
+
+
 def _metric_patterns(ctx: _Ctx) -> None:
     """Questions for dictionary metrics; SQL is the rendered metric (parameter variants too)."""
     from t2sql.core.metric_render import render_metric_sql
@@ -732,6 +816,8 @@ def _metric_patterns(ctx: _Ctx) -> None:
         sql = render_metric_sql(metric, _PINNED_DT)
         for q in (f"What is our {words}?", f"Report the {words}.", f"{desc[0].lower()}{desc[1:]}?"):
             ctx.add(q, sql, "metric")
+        for vq, vsql in _METRIC_VARIANTS.get(name, ()):
+            ctx.add(vq, vsql, "metric")
         for pname, param in metric.parameters.items():
             for alt in (7, 14, 60, 90):
                 if alt != param.default:

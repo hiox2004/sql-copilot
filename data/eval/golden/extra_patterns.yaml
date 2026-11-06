@@ -1,0 +1,189 @@
+domain: extra_patterns
+items:
+  - id: xp_left_campaign_leads_a
+    template: xp_left_campaign_leads
+    question: "For every marketing campaign, including campaigns that have generated zero leads, how many leads did it generate? Return columns campaign_name, channel and lead_count, sorted by lead_count from highest to lowest, then by campaign name."
+    sql: "SELECT c.name AS campaign_name, c.channel AS channel, COUNT(l.id) AS lead_count FROM campaigns AS c LEFT JOIN leads AS l ON l.campaign_id = c.id GROUP BY c.id, c.name, c.channel ORDER BY lead_count DESC, c.name ASC, c.id ASC"
+    difficulty: medium
+    tags: [left_join, campaigns, leads, null_handling]
+    order_matters: true
+
+  - id: xp_left_campaign_leads_b
+    template: xp_left_campaign_leads
+    question: "List each campaign (zero-lead campaigns too) with its channel and the number of leads it produced. Columns: campaign_name, channel, lead_count. Sort by lead_count descending, then campaign_name."
+    sql: "SELECT c.name AS campaign_name, c.channel AS channel, COUNT(l.id) AS lead_count FROM campaigns AS c LEFT JOIN leads AS l ON l.campaign_id = c.id GROUP BY c.id, c.name, c.channel ORDER BY lead_count DESC, c.name ASC, c.id ASC"
+    difficulty: medium
+    tags: [left_join, campaigns, leads, null_handling]
+    order_matters: true
+
+  - id: xp_left_agent_open_tickets_a
+    template: xp_left_agent_open_tickets
+    question: "How many open or pending support tickets is each support agent currently assigned? Include agents with no open tickets as 0. Return agent_id and open_assigned_tickets, sorted by agent_id."
+    sql: "SELECT a.id AS agent_id, COUNT(t.id) AS open_assigned_tickets FROM support_agents AS a LEFT JOIN support_tickets AS t ON t.assigned_agent_id = a.id AND t.status IN ('open', 'pending') GROUP BY a.id ORDER BY a.id ASC"
+    difficulty: hard
+    tags: [left_join, support, null_handling]
+    order_matters: true
+
+  - id: xp_left_agent_open_tickets_b
+    template: xp_left_agent_open_tickets
+    question: "For each support agent id, count the tickets assigned to that agent that are open or pending, showing zero for agents with none. Columns: agent_id, open_assigned_tickets, ordered by agent_id."
+    sql: "SELECT a.id AS agent_id, COUNT(t.id) AS open_assigned_tickets FROM support_agents AS a LEFT JOIN support_tickets AS t ON t.assigned_agent_id = a.id AND t.status IN ('open', 'pending') GROUP BY a.id ORDER BY a.id ASC"
+    difficulty: hard
+    tags: [left_join, support, null_handling]
+    order_matters: true
+
+  - id: xp_left_product_units_a
+    template: xp_left_product_units
+    question: "How many units of each product have we sold in total across all orders? Include products that were never ordered, showing 0 units. Columns: product_name, units_sold, sorted by product_name then product id."
+    sql: "SELECT p.name AS product_name, COALESCE(SUM(oi.quantity), 0) AS units_sold FROM products AS p LEFT JOIN order_items AS oi ON oi.product_id = p.id GROUP BY p.id, p.name ORDER BY p.name ASC, p.id ASC"
+    difficulty: medium
+    tags: [left_join, products, coalesce, null_handling]
+    order_matters: true
+
+  - id: xp_left_product_units_b
+    template: xp_left_product_units
+    question: "Give the total units sold for every product, with never-ordered products shown as 0. Columns: product_name and units_sold. Sort by product_name alphabetically, then by product id."
+    sql: "SELECT p.name AS product_name, COALESCE(SUM(oi.quantity), 0) AS units_sold FROM products AS p LEFT JOIN order_items AS oi ON oi.product_id = p.id GROUP BY p.id, p.name ORDER BY p.name ASC, p.id ASC"
+    difficulty: medium
+    tags: [left_join, products, coalesce, null_handling]
+    order_matters: true
+
+  - id: xp_case_enterprise_mrr_pct_a
+    template: xp_case_enterprise_mrr_pct
+    question: "What percentage of our current MRR (active and past_due subscriptions) comes from enterprise-tier subscriptions? Return one column named enterprise_mrr_pct, rounded to one decimal place."
+    sql: "SELECT ROUND(100.0 * SUM(CASE WHEN plan_tier = 'enterprise' THEN mrr_cents ELSE 0 END) / NULLIF(SUM(mrr_cents), 0), 1) AS enterprise_mrr_pct FROM subscriptions WHERE status IN ('active', 'past_due')"
+    difficulty: hard
+    tags: [ratio, case_when, mrr]
+
+  - id: xp_case_enterprise_mrr_pct_b
+    template: xp_case_enterprise_mrr_pct
+    question: "Enterprise plan subscriptions make up what share of monthly recurring revenue (active and past_due only), as a percent? One column, enterprise_mrr_pct, to one decimal place."
+    sql: "SELECT ROUND(100.0 * SUM(CASE WHEN plan_tier = 'enterprise' THEN mrr_cents ELSE 0 END) / NULLIF(SUM(mrr_cents), 0), 1) AS enterprise_mrr_pct FROM subscriptions WHERE status IN ('active', 'past_due')"
+    difficulty: hard
+    tags: [ratio, case_when, mrr]
+
+  - id: xp_case_ticket_resolved_pct_a
+    template: xp_case_ticket_resolved_pct
+    question: "For each ticket category, what percentage of tickets are resolved or closed? Return columns category and resolved_pct (one decimal place), sorted by category."
+    sql: "SELECT category, ROUND(100.0 * SUM(CASE WHEN status IN ('resolved', 'closed') THEN 1 ELSE 0 END) / COUNT(*), 1) AS resolved_pct FROM support_tickets GROUP BY category ORDER BY category ASC"
+    difficulty: medium
+    tags: [ratio, case_when, support]
+    order_matters: true
+
+  - id: xp_case_ticket_resolved_pct_b
+    template: xp_case_ticket_resolved_pct
+    question: "Share of tickets that are resolved or closed, per category, as a percent with one decimal. Columns: category, resolved_pct. Sort by category ascending."
+    sql: "SELECT category, ROUND(100.0 * SUM(CASE WHEN status IN ('resolved', 'closed') THEN 1 ELSE 0 END) / COUNT(*), 1) AS resolved_pct FROM support_tickets GROUP BY category ORDER BY category ASC"
+    difficulty: medium
+    tags: [ratio, case_when, support]
+    order_matters: true
+
+  - id: xp_case_won_lost_value_pct_a
+    template: xp_case_won_lost_value_pct
+    question: "Of the dollar value of all closed opportunities (won or lost), what percentage was won and what percentage was lost? Return columns won_value_pct and lost_value_pct, one decimal place each."
+    sql: "SELECT ROUND(100.0 * SUM(CASE WHEN stage = 'won' THEN amount_cents ELSE 0 END) / NULLIF(SUM(amount_cents), 0), 1) AS won_value_pct, ROUND(100.0 * SUM(CASE WHEN stage = 'lost' THEN amount_cents ELSE 0 END) / NULLIF(SUM(amount_cents), 0), 1) AS lost_value_pct FROM opportunities WHERE stage IN ('won', 'lost')"
+    difficulty: hard
+    tags: [ratio, case_when, opportunities]
+
+  - id: xp_case_won_lost_value_pct_b
+    template: xp_case_won_lost_value_pct
+    question: "Across closed opportunities, measured by amount, what share is won and what share is lost? Columns: won_value_pct, lost_value_pct, one decimal each."
+    sql: "SELECT ROUND(100.0 * SUM(CASE WHEN stage = 'won' THEN amount_cents ELSE 0 END) / NULLIF(SUM(amount_cents), 0), 1) AS won_value_pct, ROUND(100.0 * SUM(CASE WHEN stage = 'lost' THEN amount_cents ELSE 0 END) / NULLIF(SUM(amount_cents), 0), 1) AS lost_value_pct FROM opportunities WHERE stage IN ('won', 'lost')"
+    difficulty: hard
+    tags: [ratio, case_when, opportunities]
+
+  - id: xp_window_org_mrr_rank_a
+    template: xp_window_org_mrr_rank
+    question: "Rank organizations by current MRR (active and past_due subscriptions) and return the top 10, with ties sharing a rank using RANK. Columns: rank_no, org_id, mrr_dollars (rounded to 2 decimals), sorted by rank_no then org_id."
+    sql: "SELECT rank_no, org_id, mrr_dollars FROM (SELECT org_id, ROUND(SUM(mrr_cents) / 100.0, 2) AS mrr_dollars, RANK() OVER (ORDER BY SUM(mrr_cents) DESC) AS rank_no FROM subscriptions WHERE status IN ('active', 'past_due') GROUP BY org_id) AS ranked WHERE rank_no <= 10 ORDER BY rank_no ASC, org_id ASC"
+    difficulty: hard
+    tags: [window_function, rank, mrr]
+    order_matters: true
+
+  - id: xp_window_org_mrr_rank_b
+    template: xp_window_org_mrr_rank
+    question: "Which organizations are in the top 10 by current monthly recurring revenue in dollars (active and past_due only)? Use RANK so ties share a number. Columns rank_no, org_id, mrr_dollars, ordered by rank_no and then org_id."
+    sql: "SELECT rank_no, org_id, mrr_dollars FROM (SELECT org_id, ROUND(SUM(mrr_cents) / 100.0, 2) AS mrr_dollars, RANK() OVER (ORDER BY SUM(mrr_cents) DESC) AS rank_no FROM subscriptions WHERE status IN ('active', 'past_due') GROUP BY org_id) AS ranked WHERE rank_no <= 10 ORDER BY rank_no ASC, org_id ASC"
+    difficulty: hard
+    tags: [window_function, rank, mrr]
+    order_matters: true
+
+  - id: xp_window_running_revenue_a
+    template: xp_window_running_revenue
+    question: "Month by month, what is our running total of collected revenue in dollars (succeeded payments, UTC months)? Columns: month_start (first day of the month) and running_revenue_dollars, one row per month, sorted by month_start."
+    sql: "SELECT month_start, ROUND(SUM(month_cents) OVER (ORDER BY month_start) / 100.0, 2) AS running_revenue_dollars FROM (SELECT date_trunc('month', paid_at AT TIME ZONE 'UTC') AS month_start, SUM(amount_cents) AS month_cents FROM payments WHERE status = 'succeeded' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY 1) AS monthly ORDER BY month_start ASC"
+    difficulty: hard
+    tags: [window_function, running_total, revenue]
+    order_matters: true
+
+  - id: xp_window_running_revenue_b
+    template: xp_window_running_revenue
+    question: "Give the cumulative succeeded-payment revenue in dollars at the end of each UTC calendar month. Columns: month_start, running_revenue_dollars, sorted by month_start ascending."
+    sql: "SELECT month_start, ROUND(SUM(month_cents) OVER (ORDER BY month_start) / 100.0, 2) AS running_revenue_dollars FROM (SELECT date_trunc('month', paid_at AT TIME ZONE 'UTC') AS month_start, SUM(amount_cents) AS month_cents FROM payments WHERE status = 'succeeded' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY 1) AS monthly ORDER BY month_start ASC"
+    difficulty: hard
+    tags: [window_function, running_total, revenue]
+    order_matters: true
+
+  - id: xp_window_orders_mom_lag_a
+    template: xp_window_orders_mom_lag
+    question: "For each UTC calendar month in which any orders were created, how many orders were created (all orders created, whatever their status), and how many more or fewer than the previous month? Use 0 as the previous count for the first month. Columns: order_month, orders_placed, change_vs_prev_month, sorted by order_month."
+    sql: "SELECT order_month, orders_placed, orders_placed - LAG(orders_placed, 1, 0) OVER (ORDER BY order_month) AS change_vs_prev_month FROM (SELECT date_trunc('month', created_at AT TIME ZONE 'UTC') AS order_month, COUNT(*) AS orders_placed FROM orders WHERE created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY 1) AS monthly ORDER BY order_month ASC"
+    difficulty: hard
+    tags: [window_function, lag, orders]
+    order_matters: true
+
+  - id: xp_window_orders_mom_lag_b
+    template: xp_window_orders_mom_lag
+    question: "Monthly counts of all orders created, with the month-over-month difference (previous month's count via LAG, 0 for the first month). Columns order_month, orders_placed, change_vs_prev_month, oldest month first."
+    sql: "SELECT order_month, orders_placed, orders_placed - LAG(orders_placed, 1, 0) OVER (ORDER BY order_month) AS change_vs_prev_month FROM (SELECT date_trunc('month', created_at AT TIME ZONE 'UTC') AS order_month, COUNT(*) AS orders_placed FROM orders WHERE created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY 1) AS monthly ORDER BY order_month ASC"
+    difficulty: hard
+    tags: [window_function, lag, orders]
+    order_matters: true
+
+  - id: xp_tiebreak_top_products_a
+    template: xp_tiebreak_top_products
+    question: "Which five products have sold the most units in total? When two products tie on units, list the one with the alphabetically earlier name first, then the lower product id. Columns: product_name, units_sold, sorted by units_sold descending, then product_name, then product id."
+    sql: "SELECT p.name AS product_name, SUM(oi.quantity) AS units_sold FROM order_items AS oi JOIN products AS p ON p.id = oi.product_id GROUP BY p.id, p.name ORDER BY units_sold DESC, p.name ASC, p.id ASC LIMIT 5"
+    difficulty: medium
+    tags: [tie_break, ranking, products]
+    order_matters: true
+
+  - id: xp_tiebreak_top_products_b
+    template: xp_tiebreak_top_products
+    question: "Top 5 products by total units sold; ties are ordered by product name A to Z, then by product id. Columns product_name and units_sold."
+    sql: "SELECT p.name AS product_name, SUM(oi.quantity) AS units_sold FROM order_items AS oi JOIN products AS p ON p.id = oi.product_id GROUP BY p.id, p.name ORDER BY units_sold DESC, p.name ASC, p.id ASC LIMIT 5"
+    difficulty: medium
+    tags: [tie_break, ranking, products]
+    order_matters: true
+
+  - id: xp_tiebreak_top_countries_a
+    template: xp_tiebreak_top_countries
+    question: "Which three countries have the most customer organizations? Ties go to the country name that comes first alphabetically. Columns: country, org_count, sorted by org_count descending, then country."
+    sql: "SELECT country, COUNT(*) AS org_count FROM organizations GROUP BY country ORDER BY org_count DESC, country ASC LIMIT 3"
+    difficulty: medium
+    tags: [tie_break, ranking, organizations]
+    order_matters: true
+
+  - id: xp_tiebreak_top_countries_b
+    template: xp_tiebreak_top_countries
+    question: "Name the top three countries by number of customer organizations, breaking ties alphabetically. Columns: country and org_count."
+    sql: "SELECT country, COUNT(*) AS org_count FROM organizations GROUP BY country ORDER BY org_count DESC, country ASC LIMIT 3"
+    difficulty: medium
+    tags: [tie_break, ranking, organizations]
+    order_matters: true
+
+  - id: xp_tiebreak_top_opps_a
+    template: xp_tiebreak_top_opps
+    question: "What are the five largest sales opportunities by amount in dollars? Ties on amount go to the lower opportunity id. Columns: opportunity_id, amount_dollars, sorted by amount_dollars descending, then opportunity_id."
+    sql: "SELECT id AS opportunity_id, ROUND(amount_cents / 100.0, 2) AS amount_dollars FROM opportunities ORDER BY amount_cents DESC, id ASC LIMIT 5"
+    difficulty: medium
+    tags: [tie_break, ranking, opportunities]
+    order_matters: true
+
+  - id: xp_tiebreak_top_opps_b
+    template: xp_tiebreak_top_opps
+    question: "List the 5 biggest opportunities by deal value in dollars, with equal values ordered by smaller opportunity_id first. Columns opportunity_id and amount_dollars."
+    sql: "SELECT id AS opportunity_id, ROUND(amount_cents / 100.0, 2) AS amount_dollars FROM opportunities ORDER BY amount_cents DESC, id ASC LIMIT 5"
+    difficulty: medium
+    tags: [tie_break, ranking, opportunities]
+    order_matters: true

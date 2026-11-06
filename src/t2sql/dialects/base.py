@@ -32,6 +32,8 @@ class Dialect(Protocol):
     sqlglot_name: str
     #: Functions, schemas and tables the Guard must refuse for this database.
     guard_policy: GuardPolicy
+    #: Regexes whose first group captures the identifier from a "column does not exist" error.
+    missing_column_patterns: tuple[str, ...]
 
     def introspect(self, conn: Any, schema_name: str) -> SchemaInfo:
         """Read the structure (never rows) of one schema over an open DB-API connection."""

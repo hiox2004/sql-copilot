@@ -7,7 +7,7 @@ Safety order is fixed: model SQL is never executed unless `verify_sql` (Guard + 
 it, and then only through `run_guarded` (read-only transaction, our own timeout).
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -23,7 +23,8 @@ from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
 from t2sql.retrieval.context import render_context
 from t2sql.retrieval.retrieve import RETRIEVAL_MIN_TABLES, select_tables
 from t2sql.validation.executor import QueryTimeout, run_guarded
-from t2sql.validation.verify import repair_hint, tables_in_sql, verify_sql
+from t2sql.validation.prerepair import prerepair
+from t2sql.validation.verify import repair_hint, tables_in_sql, verify_sql, widen_tables
 
 MAX_ANSWER_ROWS = 200  # rows returned to the caller; the query itself is already LIMIT-capped
 
@@ -39,8 +40,65 @@ class Answer:
     tables_used: list[str] = field(default_factory=list)
     assumptions: list[str] = field(default_factory=list)
     attempts: int = 0
+    prerepaired: bool = False  # the SQL was fixed by a deterministic rewrite, not a model retry
     seconds: float = 0.0
     error: str | None = None  # short, safe to show to the user
+
+
+def repair_hinter(
+    schema: SchemaInfo,
+    *,
+    sqlglot_dialect: str,
+    blocked: Collection[tuple[str, str]],
+    shown: Collection[str] | None,
+) -> Callable[[str, str], str]:
+    """Build the `hint` for the repair loop. `shown` is the tables the prompt showed (None when
+    retrieval was not used, which keeps the hint unchanged). Each retry may add up to 3 tables
+    that the error points at; the set grows across retries of one question."""
+    seen = set(shown) if shown is not None else None
+
+    def hint(error: str, sql: str) -> str:
+        extra: list[str] = []
+        if seen is not None:
+            extra = widen_tables(error, schema, shown=seen, blocked_columns=blocked)
+            seen.update(extra)
+        return repair_hint(
+            error,
+            sql,
+            schema,
+            sqlglot_dialect=sqlglot_dialect,
+            blocked_columns=blocked,
+            extra_tables=extra,
+        )
+
+    return hint
+
+
+@dataclass(frozen=True)
+class _BlockedView:
+    """The one Dictionary method prerepair needs, as the attribute it reads."""
+
+    blocked_columns: frozenset[tuple[str, str]]
+
+
+def prerepair_rewriter(
+    schema: SchemaInfo, dictionary: Dictionary, dialect: Dialect
+) -> Callable[[str, str], str | None]:
+    """A `prerepair` hook for generate_with_repair: fixes one mistyped column, no model call."""
+    view = _BlockedView(frozenset(dictionary.blocked_columns()))
+
+    def rewrite(sql: str, error: str) -> str | None:
+        result = prerepair(
+            sql,
+            error,
+            schema,
+            view,
+            dialect.sqlglot_name,
+            error_patterns=dialect.missing_column_patterns,
+        )
+        return result.sql
+
+    return rewrite
 
 
 def answer_question(
@@ -53,12 +111,18 @@ def answer_question(
     today: datetime,
     ask: Callable[[list[dict[str, str]]], Completion],
     max_retries: int = MAX_RETRIES,
+    value_hints: bool = False,
+    prerepair: bool = True,
 ) -> Answer:
     selected = None
     if len(schema.tables) > RETRIEVAL_MIN_TABLES:
         selected = select_tables(question, schema, dictionary) or None  # no match: show all
-    context = render_context(schema, dictionary, today, selected)
+    context = render_context(schema, dictionary, today, selected, value_hints=value_hints)
     blocked = dictionary.blocked_columns()
+    # Retrieval may have hidden a table the SQL needs; see repair_hinter.
+    hint = repair_hinter(
+        schema, sqlglot_dialect=dialect.sqlglot_name, blocked=blocked, shown=selected
+    )
     outcome = generate_with_repair(
         build_messages(question, context, today),
         ask=ask,
@@ -69,19 +133,15 @@ def answer_question(
             allowed_tables=set(dictionary.tables),
             blocked_columns=blocked,
         ),
-        hint=lambda error, sql: repair_hint(
-            error,
-            sql,
-            schema,
-            sqlglot_dialect=dialect.sqlglot_name,
-            blocked_columns=blocked,
-        ),
+        hint=hint,
         max_retries=max_retries,
+        prerepair=prerepair_rewriter(schema, dictionary, dialect) if prerepair else None,
     )
     answer = Answer(
         ok=False,
         question=question,
         attempts=len(outcome.attempts),
+        prerepaired=outcome.prerepaired,
         seconds=round(outcome.seconds, 2),
     )
     data = outcome.data or {}

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
@@ -30,7 +31,14 @@ _STOPWORDS = frozenset(
     }
 )  # fmt: skip
 
-_WORD = re.compile(r"[a-z0-9]+")
+# Any letter or digit in any script (\w minus underscore). Accents are folded before matching.
+_WORD = re.compile(r"[^\W_]+")
+
+
+def _fold(text: str) -> str:
+    """Casefold, then split accents off letters (NFKD) and drop the combining marks."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
 @dataclass(frozen=True)
@@ -46,7 +54,7 @@ def tokenize(text: str) -> list[str]:
     and documents, so the normalisation cannot make the two sides disagree.
     """
     tokens: list[str] = []
-    for word in _WORD.findall(text.lower()):
+    for word in _WORD.findall(_fold(text)):
         if word in _STOPWORDS:
             continue
         if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
@@ -55,8 +63,19 @@ def tokenize(text: str) -> list[str]:
     return tokens
 
 
+def _contains_run(tokens: tuple[str, ...], run: tuple[str, ...]) -> bool:
+    """True when `run` appears as consecutive tokens inside `tokens`."""
+    n = len(run)
+    return bool(run) and any(tokens[i : i + n] == run for i in range(len(tokens) - n + 1))
+
+
 def build_table_docs(schema: SchemaInfo, dictionary: Dictionary) -> list[TableDoc]:
-    """One document per table in the schema, sorted by table name."""
+    """One document per table in the schema, sorted by table name.
+
+    Dictionary text about a table (its description, synonyms, business terms and their notes) is
+    dropped whole if it mentions one of that table's PII column names. Only the names and
+    descriptions of non-PII columns are indexed, as before.
+    """
     terms_by_table: dict[str, list[str]] = {}
     for term, spec in dictionary.terms.items():
         parts = [term] + ([spec.note] if spec.note else [])
@@ -64,18 +83,32 @@ def build_table_docs(schema: SchemaInfo, dictionary: Dictionary) -> list[TableDo
 
     docs: list[TableDoc] = []
     for table in sorted(schema.tables, key=lambda t: t.name):
-        parts: list[str] = [table.name]
         entry = dictionary.tables.get(table.name)
+        pii_runs: list[tuple[str, ...]] = []
         if entry is not None:
-            parts.append(entry.description)
-            parts.extend(entry.synonyms)
-        parts.extend(terms_by_table.get(table.name, []))
+            for col_name, dict_col in entry.columns.items():
+                if dict_col.pii:
+                    run = tuple(tokenize(col_name))
+                    if run:
+                        pii_runs.append(run)
+
+        def leaks(part: str, runs: list[tuple[str, ...]] = pii_runs) -> bool:
+            tokens = tuple(tokenize(part))
+            return any(_contains_run(tokens, run) for run in runs)
+
+        candidates: list[str] = []
+        if entry is not None:
+            candidates.append(entry.description)
+            candidates.extend(entry.synonyms)
+        candidates.extend(terms_by_table.get(table.name, []))
+        parts: list[str] = [table.name]  # table names are schema identifiers, not dictionary text
+        parts.extend(p for p in candidates if not leaks(p))
         for col in table.columns:
             dict_col = entry.columns.get(col.name) if entry is not None else None
             if dict_col is not None and dict_col.pii:
                 continue  # PII columns never enter the index
             parts.append(col.name)
-            if dict_col is not None and dict_col.description:
+            if dict_col is not None and dict_col.description and not leaks(dict_col.description):
                 parts.append(dict_col.description)
         tokens = tuple(tok for part in parts for tok in tokenize(part))
         docs.append(TableDoc(name=table.name, tokens=tokens))

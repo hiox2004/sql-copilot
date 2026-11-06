@@ -6,7 +6,9 @@ Usage (database up, model server running, golden files present):
                                                     # (what perfect retrieval would give)
     python scripts/run_baseline.py --mode retrieved # BM25 + FK-walk selected tables
 Options: --repair (verify + up to 2 repair retries), --split dev|test|all, --limit N,
---out FILE, --label TEXT, --max-tokens N.
+--out FILE, --label TEXT, --max-tokens N, --examples K (0 = off, max 3: retrieved few-shot
+examples from data/training/train.jsonl, prompt v3; golden items never become examples),
+--value-hints (off by default: list allowed values of small closed columns in the context).
 Writes eval/results/<label>.json and prints a summary.
 
 Funnel per question: JSON valid -> Guard passes -> executes -> rows match the golden answer.
@@ -26,10 +28,18 @@ from t2sql.core.profile import load_profile
 from t2sql.core.result_compare import results_match
 from t2sql.dialects import get_dialect
 from t2sql.generation.client import ModelServerError, chat
-from t2sql.generation.prompt import PROMPT_VERSION, build_messages
+from t2sql.generation.prompt import (
+    MAX_EXAMPLES,
+    PROMPT_VERSION,
+    PROMPT_VERSION_WITH_EXAMPLES,
+    build_messages,
+    prompt_version,
+)
+from t2sql.graph.pipeline import prerepair_rewriter
 from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
 from t2sql.retrieval.context import render_context
 from t2sql.retrieval.dictionary import load_dictionary
+from t2sql.retrieval.examples import ExampleStore, examples_for_eval, load_training_jsonl
 from t2sql.retrieval.retrieve import select_tables
 from t2sql.validation.executor import QueryTimeout, run_guarded
 from t2sql.validation.golden import load_all_golden
@@ -43,6 +53,14 @@ def percentile(values: list[float], q: float) -> float:
     return ordered[min(len(ordered) - 1, int(q * len(ordered)))] if ordered else 0.0
 
 
+def _run_prompt_version(records: list[dict]) -> str:
+    """One label for the run: the per-item version, or "mixed" if items differ."""
+    versions = {r["prompt_version"] for r in records}
+    if len(versions) == 1:
+        return versions.pop()
+    return "mixed" if versions else PROMPT_VERSION
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["all", "oracle", "retrieved"], default="all")
@@ -53,20 +71,47 @@ def main() -> int:
         help="dev for tuning; test only for final numbers (see t2sql.validation.splits)",
     )
     parser.add_argument("--repair", action="store_true", help="verify + repair retries")
+    parser.add_argument(
+        "--prerepair",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="deterministic column rename before a retry (default: on iff --repair; production "
+        "always runs it, so use --prerepair with --repair to match production)",
+    )
     parser.add_argument("--retries", type=int, default=MAX_RETRIES, help="max repair retries")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--label", default="")
     parser.add_argument("--max-tokens", type=int, default=512)
+    parser.add_argument(
+        "--examples", type=int, default=0, help=f"retrieved examples per question, 0-{MAX_EXAMPLES}"
+    )
+    parser.add_argument(
+        "--value-hints",
+        action="store_true",
+        help="append allowed values of enum-like columns to the context (A/B, default off)",
+    )
     args = parser.parse_args()
+    if not 0 <= args.examples <= MAX_EXAMPLES:
+        parser.error(f"--examples must be between 0 and {MAX_EXAMPLES}")
+    if args.prerepair is None:
+        args.prerepair = args.repair
+    if args.examples and args.split == "all":
+        parser.error("--examples needs --split dev or test (examples are split-aware)")
     label = args.label or f"baseline_{args.mode}"
 
     settings = Settings.from_env()
     profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
     dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
     dialect = get_dialect(profile.dialect)
-    golden = load_all_golden(REPO_ROOT / "data" / "eval" / "golden")
+    all_golden = load_all_golden(REPO_ROOT / "data" / "eval" / "golden")
+    golden = all_golden
     if args.split != "all":
         golden = [g for g in golden if split_of(g.template) == args.split]
+    example_store = None
+    if args.examples:
+        base = ExampleStore(load_training_jsonl(REPO_ROOT / "data" / "training" / "train.jsonl"))
+        # Drops any example equal to a golden item (either split), so nothing leaks into scoring.
+        example_store = examples_for_eval(args.split, base, all_golden)
     if args.limit:
         golden = golden[: args.limit]
     known = set(dictionary.tables)
@@ -91,9 +136,17 @@ def main() -> int:
                 tables = set(tables_in_sql(item.sql, dialect.sqlglot_name, known))
             elif args.mode == "retrieved":
                 tables = set(select_tables(item.question, schema, dictionary)) or None
-            context = render_context(schema, dictionary, settings.ref_now, tables)
+            context = render_context(
+                schema, dictionary, settings.ref_now, tables, value_hints=args.value_hints
+            )
             record = {"id": item.id, "difficulty": item.difficulty, "template": item.template}
-            messages = build_messages(item.question, context, settings.ref_now)
+            shown = []
+            if example_store is not None:
+                shown = example_store.top_examples(item.question, k=args.examples)
+            messages = build_messages(item.question, context, settings.ref_now, shown or None)
+            record["examples_used"] = len(shown)
+            record["prompt_version"] = prompt_version(shown or None)
+            record["examples_rendered"] = record["prompt_version"] == PROMPT_VERSION_WITH_EXAMPLES
             replies = []
 
             def ask(msgs, replies=replies):
@@ -113,6 +166,7 @@ def main() -> int:
                     blocked_columns=dictionary.blocked_columns(),
                 )
 
+            rewriter = prerepair_rewriter(schema, dictionary, dialect)
             try:
                 outcome = generate_with_repair(
                     messages,
@@ -120,6 +174,7 @@ def main() -> int:
                     verify=verify,
                     hint=hint,
                     max_retries=args.retries if args.repair else 0,
+                    prerepair=rewriter if args.prerepair else None,
                 )
             except ModelServerError as exc:
                 print(f"model server problem: {exc}", file=sys.stderr)
@@ -133,8 +188,17 @@ def main() -> int:
             data = outcome.data
             record["json_ok"] = data is not None
             record["stage"] = "json"
+            # Offline analysis: the model's last SQL, the error that rejected it, and the retries.
+            record["retries_used"] = max(len(outcome.attempts) - 1, 0)
+            record["prerepaired"] = outcome.prerepaired
+            # first_error: the model's first rejection (the one a prerepair rewrite may fix).
+            # error_text: the final error, empty when the item ended with a verified query.
+            record["first_error"] = outcome.attempts[0].error if outcome.attempts else ""
+            record["error_text"] = (
+                "" if outcome.ok else (outcome.attempts[-1].error if outcome.attempts else "")
+            )
             if data is not None:
-                record["sql"] = outcome.attempts[-1].sql
+                record["sql"] = outcome.sql if outcome.prerepaired else outcome.attempts[-1].sql
                 if outcome.ok:
                     record["guard_ok"] = True
                     record["stage"] = "guard"
@@ -173,7 +237,12 @@ def main() -> int:
         "split": args.split,
         "repair": args.repair,
         "retries": args.retries if args.repair else 0,
-        "prompt_version": PROMPT_VERSION,
+        "prerepair": args.prerepair,
+        "prerepaired": sum(1 for r in records if r.get("prerepaired")),
+        "prompt_version": _run_prompt_version(records),
+        "value_hints": args.value_hints,
+        "examples_k": args.examples,
+        "items_with_examples": sum(1 for r in records if r["examples_rendered"]),
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
         "n": total,
         "json_valid_pct": round(pct("json_ok"), 1),

@@ -4,10 +4,24 @@ If training used a different prompt format than production, a fine-tuned model w
 worse. So everything that makes a prompt lives here, versioned, and nothing else builds prompts.
 """
 
+from __future__ import annotations
+
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from t2sql.retrieval.examples import Example
 
 # v2 (2026-11-07): dropped "tables_used" from the output (saves about 1 s per answer).
 PROMPT_VERSION = "v2"
+# v3 (2026-11-07): adds "Similar solved questions" (retrieved few-shot examples). Used ONLY when
+# examples are passed; with no examples the text stays byte-identical to v2.
+PROMPT_VERSION_WITH_EXAMPLES = "v3"
+
+MAX_EXAMPLES = 3
+EXAMPLE_TOKEN_BUDGET = 400
+_CHARS_PER_TOKEN = 3  # rough, conservative for SQL; keeps the budget safe for a 4k context
 
 SYSTEM_PROMPT = """You are an expert PostgreSQL analyst. Turn the user's question into ONE \
 read-only SELECT query.
@@ -49,8 +63,37 @@ def build_repair_message(error: str, hint: str) -> dict[str, str]:
     return {"role": "user", "content": text}
 
 
-def build_messages(question: str, context: str, today: datetime) -> list[dict[str, str]]:
-    """Chat messages for the model: system rules, then context and question."""
+def _approx_tokens(text: str) -> int:
+    return -(-len(text) // _CHARS_PER_TOKEN)
+
+
+def render_examples(examples: Sequence[Example], budget: int = EXAMPLE_TOKEN_BUDGET) -> str:
+    """Compact "Q: / SQL:" pairs, best first. Keeps at most MAX_EXAMPLES and drops the
+    lowest-ranked examples until the estimated token total fits the budget."""
+    blocks: list[str] = []
+    used = 0
+    for ex in list(examples)[:MAX_EXAMPLES]:
+        sql = " ".join(ex.sql.split())
+        block = f"Q: {ex.question.strip()}\nSQL: {sql}"
+        cost = _approx_tokens(block)
+        if used + cost > budget:
+            break  # lower-ranked examples come after, so stop here
+        blocks.append(block)
+        used += cost
+    return "\n\n".join(blocks)
+
+
+def build_messages(
+    question: str,
+    context: str,
+    today: datetime,
+    examples: Sequence[Example] | None = None,
+) -> list[dict[str, str]]:
+    """Chat messages for the model: system rules, then context, examples and question.
+
+    `examples=None` (or empty after the budget) gives the exact v2 text. Passing examples adds a
+    "Similar solved questions" section and the prompt is then v3 (see `prompt_version`).
+    """
     if today.tzinfo is None:
         raise ValueError("today must include a timezone")
     utc = today.astimezone(UTC)
@@ -58,5 +101,15 @@ def build_messages(question: str, context: str, today: datetime) -> list[dict[st
         today=utc.strftime("%Y-%m-%d %H:%M UTC"),
         today_sql=utc.strftime("%Y-%m-%d %H:%M:%S+00"),
     )
-    user = f"{context}\n\n## Question\n{question}"
+    shown = render_examples(examples) if examples else ""
+    if shown:
+        user = f"{context}\n\n## Similar solved questions\n{shown}\n\n## Question\n{question}"
+    else:
+        user = f"{context}\n\n## Question\n{question}"
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def prompt_version(examples: Sequence[Example] | None = None) -> str:
+    """Version label recorded with results: v3 only when examples are actually rendered."""
+    rendered = render_examples(examples) if examples else ""
+    return PROMPT_VERSION_WITH_EXAMPLES if rendered else PROMPT_VERSION

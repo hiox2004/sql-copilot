@@ -1,6 +1,9 @@
 """API hardening tests: no database or model server needed (Copilot.answer is faked)."""
 
 import logging
+import threading
+import time
+from types import SimpleNamespace
 
 import api.main as api_main
 import pytest
@@ -57,3 +60,62 @@ def test_request_log_has_no_question_text(make_client, caplog):
     with caplog.at_level(logging.INFO, logger="api"):
         client.post("/ask", json={"question": "topsecretquestion here"})
     assert "POST /ask" in caplog.text and "topsecretquestion" not in caplog.text
+
+
+class _FakeConn:
+    def rollback(self) -> None:
+        return None
+
+
+def _slow_copilot(monkeypatch, release: threading.Event, started: threading.Event):
+    """Make /ask block inside answer_question (holding the lock) until `release` is set."""
+    monkeypatch.setattr(api_main.Copilot, "_open", lambda self: _FakeConn())
+    monkeypatch.setattr(api_main.Copilot, "db_ok", lambda self: True)
+    monkeypatch.setattr(api_main, "_model_ok", lambda base_url: True)
+
+    def long_model_call(*args, **kwargs):
+        started.set()
+        release.wait(timeout=10)
+        return object()
+
+    monkeypatch.setattr(api_main, "answer_question", long_model_call)
+    monkeypatch.setattr(api_main, "answer_to_json", lambda result: {"ok": True, "rows": []})
+
+
+def test_health_does_not_block_behind_a_long_question(monkeypatch):
+    release, started = threading.Event(), threading.Event()
+    _slow_copilot(monkeypatch, release, started)
+    client = TestClient(api_main.create_app(ask=lambda m: None), raise_server_exceptions=False)
+    asker = threading.Thread(
+        target=lambda: client.post("/ask", json={"question": "how many users?"}), daemon=True
+    )
+    try:
+        asker.start()
+        assert started.wait(timeout=5), "the question never reached the model call"
+        began = time.perf_counter()
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert time.perf_counter() - began < 2.0
+    finally:
+        release.set()
+        asker.join(timeout=5)
+
+
+def test_startup_and_shutdown_give_up_on_a_held_lock(monkeypatch):
+    monkeypatch.setattr(api_main, "LOCK_WAIT_S", 0.2)
+    copilot = api_main.Copilot(SimpleNamespace(ro_dsn="postgresql://x@127.0.0.1/none"), ask=None)
+    holder_release = threading.Event()
+    holder = threading.Thread(
+        target=lambda: (copilot.lock.acquire(), holder_release.wait(10), copilot.lock.release()),
+        daemon=True,
+    )
+    holder.start()
+    time.sleep(0.05)  # let the holder take the lock
+    try:
+        began = time.perf_counter()
+        copilot.startup()
+        copilot.shutdown()
+        assert time.perf_counter() - began < 2.0
+    finally:
+        holder_release.set()
+        holder.join(timeout=5)

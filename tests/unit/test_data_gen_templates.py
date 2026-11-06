@@ -126,3 +126,21 @@ def test_metric_patterns_use_dictionary_metrics():
     ms = [c for c in tpl.generate_all(SCHEMA, d, 0) if c.pattern == "metric"]
     assert len(ms) >= 4
     assert all("{" not in c.sql and "2026-11-05 12:00:00+00" in c.sql for c in ms)
+
+
+def test_humanise_bad_examples():
+    assert tpl.humanise("created_at") == "creation date"
+    assert tpl.humanise("hired_at") == "hire date"
+    assert tpl.humanise("canceled_at") == "cancellation date"
+    assert tpl.humanise("mrr_cents") == "monthly recurring revenue"
+    assert tpl.humanise("unit_price_cents") == "unit price"
+    assert tpl.humanise("request_date") == "request date"
+    assert tpl.humanise("campaign_id") == "campaign id"
+
+
+def test_singular_and_mass_nouns():
+    assert tpl.singular("transactions") == "transaction"
+    assert tpl.singular("addresses") == "address"
+    assert tpl.singular("categories") == "category"
+    assert tpl.singular("api usage") == "api usage"
+    assert tpl._mass_fix("api usage") == "api usage records"

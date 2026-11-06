@@ -15,6 +15,8 @@ from t2sql.generation.prompt import build_repair_message
 from t2sql.validation.verify import Verdict
 
 MAX_RETRIES = 2
+# (sql, error) -> rewritten sql or None. Costs no model call; its output is verified before use.
+Rewriter = Callable[[str, str], str | None]
 
 
 @dataclass
@@ -30,6 +32,7 @@ class RepairResult:
     sql: str | None  # guarded SQL when ok
     data: dict[str, Any] | None  # parsed model reply of the last attempt
     attempts: list[Attempt] = field(default_factory=list)
+    prerepaired: bool = False  # True when a deterministic rewrite (no model call) fixed the SQL
 
     @property
     def seconds(self) -> float:
@@ -43,6 +46,7 @@ def generate_with_repair(
     verify: Callable[[str], Verdict],
     hint: Callable[[str, str], str],
     max_retries: int = MAX_RETRIES,
+    prerepair: Rewriter | None = None,
 ) -> RepairResult:
     history = list(messages)
     result = RepairResult(ok=False, sql=None, data=None)
@@ -61,6 +65,14 @@ def generate_with_repair(
             error = verdict.error
         result.attempts.append(Attempt(sql, error, reply.seconds))
         result.data = data
+        if prerepair is not None and sql is not None:
+            # Try a deterministic fix first. Verify it like any model SQL; no model call, no retry.
+            candidate = prerepair(sql, error)
+            if candidate is not None:
+                fixed = verify(candidate)
+                if fixed.ok:
+                    result.ok, result.sql, result.prerepaired = True, fixed.sql, True
+                    return result
         history.append({"role": "assistant", "content": reply.text})
         history.append(build_repair_message(error, hint(error, sql or "")))
     return result

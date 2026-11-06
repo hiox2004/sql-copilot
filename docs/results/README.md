@@ -25,6 +25,18 @@ prompt version, model file and mode were used. Never edit an old entry; add a ne
 | 004 | 2026-11-07 | New 150-item set, reseeded DB, prompt v2, no repair | Qwen3-4B | v2 | all, dev n=96 | 63.5% | 85.4% | 9.3 | [004](004-bigger-set-reality-check.md) |
 | 004 | 2026-11-07 | same + repair x1 | Qwen3-4B | v2 | all, dev n=96 | 67.7% | 94.8% | 17.2 | [004](004-bigger-set-reality-check.md) |
 | 005 | 2026-11-07 | Retrieval recall@6 measured (BM25 + FK walk), no model | none | - | retrieval only, n=150 | n/a (recall@6 0.964) | n/a | n/a | [005](005-retrieval-recall.md) |
+| 006 | 2026-11-07 | Retrieved few-shot examples (design, wired, flag `--examples K`) | - | v2 / v3 | all, dev | design/unmeasured | - | - | [006](006-examples-design.md) |
+| 007 | 2026-11-07 | Eval gap analysis (read-only) | - | - | - | n/a (analysis) | n/a | n/a | [007](007-eval-gap-analysis.md) |
+| 008 | 2026-11-07 | Deterministic column pre-repair (wired, flag `--prerepair`) | Qwen3-4B | v2 | repair | design/unmeasured | - | - | [008](008-prerepair-design.md) |
+| 009 | 2026-11-07 | Value hints in context (wired, flag `--value-hints`) | Qwen3-4B | v2 | all, dev | design/unmeasured | - | - | [009](009-value-hints-design.md) |
+| 010 | 2026-11-07 | Metric shortcut matcher (offline): precision 36% on 25 matches of 150 (33% on 174), **rejected** | none | - | offline | rejected (precision 36%) | n/a | n/a | [010](010-metric-shortcut-design.md) |
+| 011 | 2026-11-07 | Abstention eval design and scorer | - | - | - | design/unmeasured | - | - | [011](011-abstention-design.md) |
+| 012 | 2026-11-07 | Wiring status of 006, 008, 009 (no numbers) | - | - | - | n/a | n/a | n/a | [012](012-wiring-status.md) |
+
+**Golden set is now 174 items** (150 + 24 from `extra_patterns.yaml`). Split: dev n=116, test n=58.
+Dev numbers from entry 004 and earlier were on dev n=96 and are NOT comparable with dev n=116.
+Future entries must report either the old-96 dev subset, or both the old-96 subset and the full dev n=116
+(and say which). Test n=58 has not been spent on the 174 set yet.
 
 Rows 001-003 are on the old 50-item set and the old data; they are NOT comparable with 004.
 

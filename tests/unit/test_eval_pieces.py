@@ -193,7 +193,8 @@ def test_dev_test_split_is_frozen_and_keeps_paraphrases_together():
         "usage_07",
     }
     for template in sides:
-        if int(template.rsplit("_", 1)[1]) <= 10:
+        suffix = template.rsplit("_", 1)[1]
+        if suffix.isdigit() and int(suffix) <= 10:
             assert (split_of(template) == "test") == (template in frozen_test), template
 
 
