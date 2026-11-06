@@ -4,7 +4,8 @@
 # Stop with Ctrl+C. Needs scripts/setup_llama.sh to have been run once.
 #
 # -ngl 99   put all model layers on the GPU (4 GB VRAM is plenty for the 1.5B model)
-# -c 8192   context window in tokens (prompt + answer)
+# -c 4096   context window in tokens (prompt + answer). Override: CTX=8192. 4096 leaves ~1 GB VRAM
+#           headroom for the 4B model with retrieval; 8192 left only ~300 MB (docs/results/003).
 # --host    127.0.0.1 only: reachable from this machine, not from the network
 # Override the model with:  MODEL=path/to/file.gguf bash scripts/start_llama.sh
 set -euo pipefail
@@ -16,4 +17,5 @@ MODEL="${MODEL:-models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
 [ -f "$SERVER" ] || { echo "missing $SERVER: run  bash scripts/setup_llama.sh  first"; exit 1; }
 [ -f "$MODEL" ] || { echo "missing $MODEL: run  bash scripts/setup_llama.sh  first"; exit 1; }
 
-exec "$SERVER" -m "$MODEL" -ngl 99 -c 8192 --host 127.0.0.1 --port 8080
+CTX="${CTX:-4096}"
+exec "$SERVER" -m "$MODEL" -ngl 99 -c "$CTX" ${LLAMA_EXTRA:-} --host 127.0.0.1 --port 8080

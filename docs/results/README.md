@@ -35,6 +35,7 @@ prompt version, model file and mode were used. Never edit an old entry; add a ne
 | 013 | 2026-11-07 | How to compare runs (McNemar + paired bootstrap); v2 no-repair vs repair1 on dev n=96: +4 items, p=0.125, **noise** | Qwen3-4B | v2 | dev n=96 | noise (p=0.125) | n/a | n/a | [013](013-how-to-compare-runs.md) |
 | 014 | 2026-11-07 | Constrained JSON output (flag `--constrained-json`) | - | - | - | design/unmeasured | - | - | [014](014-constrained-json-design.md) |
 | 015 | 2026-11-07 | Training data coverage (1205 rows: 0/36 tables unused, 94/360 pattern x table cells empty) | - | - | offline | measured (coverage only) | n/a | n/a | [015](015-training-coverage.md) |
+| 016 | 2026-11-07 | VRAM check: 4B at -c 4096 (peak 3165 MiB, ~930 MiB headroom) vs -c 8192 (3741 MiB, ~355 MiB) | Qwen3-4B | v2 | dev first 15 | 93.3% (n=15, memory check only) | 3.7 s | 5.7 s | [016](016-vram-ctx-check.md) |
 
 **Golden set is now 174 items** (150 + 24 from `extra_patterns.yaml`). Split: dev n=116, test n=58.
 Dev numbers from entry 004 and earlier were on dev n=96 and are NOT comparable with dev n=116.
