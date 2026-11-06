@@ -1,0 +1,8 @@
+# Optional local hooks: run `pip install pre-commit && pre-commit install` once.
+# Ruff only (lint and import sorting); tests stay in CI and in `make test`.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.3
+    hooks:
+      - id: ruff
+        args: [--fix]

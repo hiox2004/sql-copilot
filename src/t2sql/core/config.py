@@ -52,7 +52,7 @@ class Settings:
             ro_password=env.get("COPILOT_RO_PASSWORD", ""),
             admin_user=env.get("POSTGRES_USER", "admin"),
             admin_password=env.get("POSTGRES_PASSWORD", ""),
-            llm_base_url=env.get("LLM_BASE_URL", "http://localhost:8080/v1"),
+            llm_base_url=env.get("LLM_BASE_URL", "http://127.0.0.1:8080/v1"),
             ref_now=ref_now,
         )
 

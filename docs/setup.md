@@ -17,11 +17,16 @@ Last updated: 2026-11-07.
 | Claude Code tutor agent + `teach` skill | Done | [Claude Code](#claude-code) |
 | `pyproject.toml`, pytest, ruff, VS Code interpreter setting | Done (204 tests passing) | [Python](#python-environment) |
 | Guard (`validation/guard.py`) and executor (`validation/executor.py`) | Done, tested against the red-team set | (library code, no setup) |
-| GitHub Actions CI (`.github/workflows/ci.yml`) | Done: first green run 2026-11-06 (34 s) | [CI](#continuous-integration-ci) |
+| GitHub Actions CI (`.github/workflows/ci.yml`) | Done: first green run 2026-11-06 (34 s); split into two jobs 2026-11-07, **split not yet run on GitHub** | [CI](#continuous-integration-ci) |
+| Root `README.md` (overview, quick start, safety layers, honest numbers) | Done 2026-11-07 | [README](../README.md) |
+| `Makefile` (`up`, `down`, `test`, `lint`, `dataset`, `baseline-dev`) | Done 2026-11-07; needs GNU make on Windows, commands also listed in README | [Make targets](#make-targets) |
+| `.pre-commit-config.yaml` (ruff only, optional) | Done 2026-11-07, **hook not yet run here** | [Make targets](#make-targets) |
+| `.env.example` (every variable read by `Settings`) | Done 2026-11-07, checked against `core/config.py` | [Environment variables](#environment-variables-env) |
 | Draft dictionary generator (`scripts/draft_dictionary.py`) | Done | [Draft dictionary](#draft-dictionary-generator) |
 | FastAPI service (`api/`) and Streamlit UI (`app/`) | Done (API tested with attacks; UI smoke-tested 2026-11-07: serves HTTP 200 and answers through the API, clicks not browser-tested) | [API and UI](#api-and-ui) |
 | llama.cpp + Qwen2.5-Coder-1.5B GGUF (local model serving) | Downloaded by script, pinned and checksum-verified | [Local model serving](#local-model-serving-llamacpp) |
-| Colab/Kaggle (training) | Planned | [Planned](#planned-setups-not-done-yet) |
+| Training data generator (`training/data_gen/`) | Written, not yet run in this setup | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
+| QLoRA fine-tune script (`training/qlora_colab.py`) for Colab/Kaggle | Written, **UNTESTED** (no GPU on the PC) | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
 
 ## Prerequisites
 
@@ -99,7 +104,7 @@ Optional overrides (all have defaults; read by `t2sql.core.config.Settings`):
 |---|---|---|
 | `REF_NOW` | `2026-11-05 12:00:00+00` | The pinned "today". Must include a timezone. Also read by the DB loader script; a unit test keeps the two defaults equal |
 | `DB_HOST` | `127.0.0.1` | Database host. Do not use `localhost` on Windows: it tries IPv6 first and hangs |
-| `LLM_BASE_URL` | `http://localhost:8080/v1` | OpenAI-compatible model server (llama.cpp, later) |
+| `LLM_BASE_URL` | `http://127.0.0.1:8080/v1` | OpenAI-compatible model server (llama.cpp, later) |
 
 ## Docker Compose
 
@@ -175,7 +180,27 @@ Three ways the data is "saved": the seed files in git are the recipe (source of 
 
 ## Continuous integration (CI)
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request: install the package, `ruff check .`, start the same Docker Compose database used locally (`cp .env.example .env`, `up -d --wait`, which also runs the consistency checks), then `pytest` (unit and database-backed integration tests). Status: **verified**: the first run on 2026-11-06 passed lint, the database build and all tests in 34 seconds. If a run fails, the last step prints the database log. GitHub warns that Node 20 actions (`checkout@v4`, `setup-python@v5`) are deprecated; bump the versions when newer ones are confirmed.
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request, in two jobs:
+
+- `lint-and-unit` (no Docker): `ruff check .`, then `pytest tests/unit -q`.
+- `integration` (Docker Compose): `cp .env.example .env`, `up -d --wait` (builds the database and runs the consistency checks), then `pytest -q` for everything. If it fails, the last step prints the database log.
+
+Both jobs use `setup-python` with pip caching. Status: the single-job version was **verified** on 2026-11-06 (lint, database build and all tests, 34 seconds). The two-job split of 2026-11-07 is **not yet run on GitHub**. Action versions are unchanged: GitHub warns that Node 20 actions (`checkout@v4`, `setup-python@v5`) are deprecated; bump them when newer majors are confirmed.
+
+## Make targets
+
+`Makefile` in the repo root (run from the repo root, venv active; needs GNU make, which Windows does not ship; the commands are the same without make):
+
+| Target | Runs | Notes |
+|---|---|---|
+| `make up` | `docker compose -f infra/docker-compose.yml --env-file .env up -d --wait` | Needs `.env` |
+| `make down` | `docker compose -f infra/docker-compose.yml down` | Data kept; wipe with `-v` by hand |
+| `make test` | `pytest -q` | Unit plus database tests (DB tests skip when the DB is down) |
+| `make lint` | `ruff check .` | |
+| `make dataset` | `python -m training.data_gen.build_dataset` | Writes `data/training/train.jsonl` |
+| `make baseline-dev` | `python scripts/run_baseline.py --split dev` | Needs the model server on 127.0.0.1:8080 |
+
+Optional pre-commit hook (ruff only, config in `.pre-commit-config.yaml`): `pip install pre-commit`, then `pre-commit install` once. It runs `ruff --fix` on staged files. Status: the config is written, the hook has not been exercised on this machine yet.
 
 ## Swapping in a rebuilt database without losing the old one
 
@@ -192,7 +217,7 @@ docker exec t2sql-postgres psql -U admin -d saas -c "GRANT SELECT ON ALL TABLES 
 
 ## Local model serving (llama.cpp)
 
-The copilot talks to a local model server over an OpenAI-compatible HTTP API (`LLM_BASE_URL`, default `http://localhost:8080/v1`). Two scripts manage it; nothing is installed system-wide.
+The copilot talks to a local model server over an OpenAI-compatible HTTP API (`LLM_BASE_URL`, default `http://127.0.0.1:8080/v1`). Two scripts manage it; nothing is installed system-wide.
 
 ```
 bash scripts/setup_llama.sh     # once: download + verify + extract (about 1.8 GB)
@@ -281,13 +306,29 @@ Study material: open `docs/study-guide.html` in a browser (single self-contained
 | A Python script that connects to the DB hangs for a long time | Host was `localhost` (IPv6 first). Use `127.0.0.1` (the default in `Settings`) |
 | Windows blocks `Activate.ps1` | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
 
+## Training data and QLoRA (added 2026-11-07)
+
+Two steps, run on different machines. Nothing here needs a GPU on the PC.
+
+**1. Generate the training data (on the PC, needs the database running).**
+
+| Goal | Command |
+|------|---------|
+| Build the training file | `python -m training.data_gen.build_dataset` (from the repo root, venv active) |
+| Keep at most N examples | add `--limit N` |
+| Output | `data/training/train.jsonl` (gitignored, regenerated from the seed, never committed) |
+
+The generator fills templates from the introspected schema, executes every candidate through the Guard and the read-only role, drops duplicate SQL shapes and questions that are too close to the golden set. Dev and test templates are excluded.
+
+**2. Fine-tune on Colab or Kaggle (untested so far).** The steps are in [`training/README.md`](../training/README.md). In short: push the repo or upload `train.jsonl` and `src/`, open a GPU runtime (T4 is enough for 4B in 4-bit), run `training/qlora_colab.py` cell by cell, download the adapter, export a Q4_K_M GGUF with llama.cpp, place it in `models/<name>/`, then serve and evaluate it locally as in the baseline section.
+
+Known to need checking on the first run: trl and peft API versions, fp16 on T4 (bf16 on A100/L4), and Colab disk space for the merged model (about 8 GB). Record every fix in `docs/results/`.
+
 ## Planned setups (not done yet)
 
 These are decided but not installed. Each gets a full section above when it is done.
 
-- **Colab / Kaggle** notebooks for QLoRA training (free GPU). Output is converted to GGUF locally.
 - **Retrieval libraries** (sentence-transformers, rank_bm25, networkx) and **LangGraph** as those stages are built.
-- **CI** (GitHub Actions): not started.
 
 
 ## Challenger / primary model download (added 2026-11-07)

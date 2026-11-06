@@ -11,13 +11,14 @@ The one database connection is shared by all requests, so requests are served on
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
 import psycopg
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
 
@@ -37,6 +38,8 @@ MODEL_CHECK_TIMEOUT_S = 2.0
 log = logging.getLogger("api")
 
 MSG_NO_MODEL = "The language model server is not reachable. Start it and try again."
+MSG_INTERNAL = "Something went wrong on the server. Try again."
+MSG_PII = "The result contained a personal-data column and was withheld."
 MSG_NO_DB = "The database is not reachable. Start it and try again."
 
 
@@ -122,6 +125,18 @@ class Copilot:
         raise AssertionError("unreachable")  # the loop either returns or raises
 
 
+def _withhold_pii(payload: dict, dictionary: Dictionary) -> dict:
+    """Last line of defence at result level: refuse any result whose column is a pii column name.
+
+    The Guard already blocks PII statically; this catches whatever slips past it (for example an
+    expression that returns the column under its own name).
+    """
+    pii_names = {c.lower() for _, c in dictionary.blocked_columns()}
+    if any(str(c).lower() in pii_names for c in payload.get("columns") or []):
+        payload.update(ok=False, columns=[], rows=[], error=MSG_PII)
+    return payload
+
+
 def _model_ok(base_url: str) -> bool:
     """True when the model server answers /models. Never raises: any failure means False."""
     try:
@@ -144,6 +159,27 @@ def create_app(ask: Ask | None = None, settings: Settings | None = None) -> Fast
 
     app = FastAPI(title="SQL Copilot API", version="0.1.0", lifespan=lifespan)
 
+    @app.middleware("http")
+    async def access_log(request: Request, call_next):
+        """Log method, path, status and time only: never bodies, questions, headers or DSNs."""
+        started = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            log.info(
+                "%s %s -> %s (%.2fs)",
+                request.method, request.url.path, status, time.perf_counter() - started,
+            )
+
+    @app.exception_handler(Exception)
+    async def unexpected(_: Request, exc: Exception) -> JSONResponse:
+        # Log the type only: exception text can carry connection strings or SQL.
+        log.error("unhandled %s", exc.__class__.__name__)
+        return JSONResponse({"detail": MSG_INTERNAL}, status_code=500)
+
     @app.get("/health")
     def health() -> dict[str, object]:
         return {
@@ -158,9 +194,9 @@ def create_app(ask: Ask | None = None, settings: Settings | None = None) -> Fast
             payload = copilot.answer(body.question)
         except ModelServerError as exc:
             raise HTTPException(status_code=503, detail=MSG_NO_MODEL) from exc
-        except psycopg.OperationalError as exc:
+        except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
             raise HTTPException(status_code=503, detail=MSG_NO_DB) from exc
-        return JSONResponse(payload)
+        return JSONResponse(_withhold_pii(payload, copilot.dictionary))
 
     return app
 

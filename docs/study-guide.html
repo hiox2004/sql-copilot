@@ -3,112 +3,180 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <title>SQL Copilot Study Guide</title>
 <style>
+/* Study guide UI. Layout: sticky contents rail + one reading column. Stage hues carry meaning:
+   teal retrieve, violet generate, amber verify, rose guard, blue infrastructure, green done/data. */
 :root{
-  --bg:#f6f7fb;--surface:#fff;--fg:#161a2b;--muted:#566079;--line:#dfe3ee;
-  --teal:#0f8b8d;--teal-t:#d8f0f0;--violet:#6a4bd8;--violet-t:#e8e2fb;--amber:#b86e00;--amber-t:#fdebc6;
-  --rose:#cf2f4d;--rose-t:#fbdfe5;--blue:#2461c9;--blue-t:#dbe7fb;--green:#1d8a4a;--green-t:#d7efe0;
-  --code-bg:#12172b;--code-fg:#e6e9f7;
-  --display:'Trebuchet MS','Segoe UI',system-ui,sans-serif;--body:'Segoe UI',system-ui,-apple-system,sans-serif;
-  --mono:ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+  --bg:#f4f6fa;--surface:#ffffff;--surface-2:#eef1f7;--fg:#141b2b;--muted:#59647c;--line:#dde3ee;
+  --teal:#0e8083;--teal-t:#d9f0ef;--violet:#6444d1;--violet-t:#e9e4fb;--amber:#a85f00;--amber-t:#fdecc8;
+  --rose:#c42a49;--rose-t:#fbe0e6;--blue:#215fc4;--blue-t:#dce8fb;--green:#1b7f44;--green-t:#d8f0e2;
+  --code-bg:#101626;--code-fg:#e3e8f6;--shadow:0 1px 2px rgba(20,27,43,.05),0 6px 18px rgba(20,27,43,.05);
+  --display:'Bricolage Grotesque','Trebuchet MS','Segoe UI',system-ui,sans-serif;
+  --body:'IBM Plex Sans','Segoe UI',system-ui,-apple-system,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0e1120;--surface:#171b30;--fg:#eceffb;--muted:#9aa4c4;--line:#2a3050;
-  --teal:#3fc9cb;--teal-t:#12383b;--violet:#a38dff;--violet-t:#2a2253;--amber:#f0b04a;--amber-t:#41300f;
-  --rose:#ff7a93;--rose-t:#4a1b27;--blue:#78a8ff;--blue-t:#1a2b57;--green:#58d58b;--green-t:#133a24;--code-bg:#0a0d1a}}
+  --bg:#0c111c;--surface:#141b2b;--surface-2:#1a2336;--fg:#e8edf8;--muted:#94a1bd;--line:#26314a;
+  --teal:#47cfd1;--teal-t:#11373a;--violet:#a893ff;--violet-t:#2a2352;--amber:#f2b455;--amber-t:#41300f;
+  --rose:#ff8097;--rose-t:#4a1b27;--blue:#7fadff;--blue-t:#1a2b57;--green:#5bd98e;--green-t:#133a24;
+  --code-bg:#080c16;--shadow:none;color-scheme:dark}}
 :root[data-theme="dark"]{
-  --bg:#0e1120;--surface:#171b30;--fg:#eceffb;--muted:#9aa4c4;--line:#2a3050;
-  --teal:#3fc9cb;--teal-t:#12383b;--violet:#a38dff;--violet-t:#2a2253;--amber:#f0b04a;--amber-t:#41300f;
-  --rose:#ff7a93;--rose-t:#4a1b27;--blue:#78a8ff;--blue-t:#1a2b57;--green:#58d58b;--green-t:#133a24;--code-bg:#0a0d1a}
+  --bg:#0c111c;--surface:#141b2b;--surface-2:#1a2336;--fg:#e8edf8;--muted:#94a1bd;--line:#26314a;
+  --teal:#47cfd1;--teal-t:#11373a;--violet:#a893ff;--violet-t:#2a2352;--amber:#f2b455;--amber-t:#41300f;
+  --rose:#ff8097;--rose-t:#4a1b27;--blue:#7fadff;--blue-t:#1a2b57;--green:#5bd98e;--green-t:#133a24;
+  --code-bg:#080c16;--shadow:none;color-scheme:dark}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 var(--body)}
-h1,h2,h3{font-family:var(--display);line-height:1.15;margin:0;text-wrap:balance}
-h1{font-size:clamp(2rem,6vw,3.2rem);font-weight:800;letter-spacing:-.02em}
-h2{font-size:clamp(1.5rem,4vw,2rem);font-weight:800}
-h3{font-size:1.1rem;font-weight:700}
+body{margin:0;background:var(--bg);color:var(--fg);font:16.5px/1.7 var(--body);-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--display);line-height:1.12;margin:0;text-wrap:balance;letter-spacing:-.012em}
+h1{font-size:clamp(2.3rem,6.2vw,3.7rem);font-weight:800;letter-spacing:-.03em}
+h2{font-size:clamp(1.55rem,3.6vw,2.15rem);font-weight:800}
+h3{font-size:1.08rem;font-weight:700;letter-spacing:-.005em}
 p{margin:0}
-code{font-family:var(--mono);font-size:.86em;background:var(--line);padding:.1em .35em;border-radius:4px}
-pre{font-family:var(--mono);font-size:.8rem;line-height:1.55;background:var(--code-bg);color:var(--code-fg);padding:14px 16px;border-radius:10px;overflow-x:auto;margin:0}
-pre code{background:none;padding:0;font-size:inherit}
-a{color:var(--blue)}
-.layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:0;max-width:1180px;margin:0 auto}
-aside{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:24px 14px 24px 18px;border-right:1px solid var(--line)}
-aside .brand{font:800 1.05rem var(--display);margin-bottom:4px}
-aside .sub{font-size:.75rem;color:var(--muted);margin-bottom:14px}
-aside a{display:block;text-decoration:none;color:var(--muted);font-size:.84rem;padding:5px 8px;border-radius:6px;border-left:3px solid transparent}
-aside a:hover,aside a.on{color:var(--fg);background:var(--violet-t);border-left-color:var(--violet)}
-aside .grp{font:600 .66rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:14px 0 4px 8px}
-main{padding:0 24px 80px;min-width:0}
-header.hero{padding:44px 0 20px;display:flex;flex-direction:column;gap:14px}
-.kicker{font:.72rem var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.lead{font-size:1.07rem;color:var(--muted);max-width:64ch}
-.hue{display:flex;gap:6px;flex-wrap:wrap}.hue span{height:8px;width:46px;border-radius:4px}
-section{padding:36px 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:18px;scroll-margin-top:6px}
-.lvl{align-self:flex-start;font:600 .68rem var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:999px}
+section p,section li{max-width:72ch}
+.card p,.card li,.callout p,.analogy p{max-width:none}
+code{font-family:var(--mono);font-size:.84em;background:var(--surface-2);border:1px solid var(--line);padding:.08em .38em;border-radius:5px}
+pre{position:relative;font-family:var(--mono);font-size:.8rem;line-height:1.6;background:var(--code-bg);color:var(--code-fg);padding:16px 18px;border-radius:12px;overflow-x:auto;margin:0;border:1px solid var(--line)}
+pre code{background:none;border:0;padding:0;font-size:inherit}
+a{color:var(--blue);text-underline-offset:3px}
+::selection{background:var(--violet-t)}
+:focus-visible{outline:2px solid var(--violet);outline-offset:2px;border-radius:4px}
+#bar{position:fixed;inset:0 0 auto 0;height:3px;z-index:60;background:transparent}
+#bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--teal),var(--violet),var(--amber),var(--rose))}
+.layout{display:grid;grid-template-columns:292px minmax(0,1fr);max-width:1240px;margin:0 auto}
+aside#nav{position:sticky;top:0;align-self:start;height:100vh;overflow-y:auto;padding:22px 14px 28px 20px;border-right:1px solid var(--line);scrollbar-width:thin}
+aside .brand{font:800 1.12rem var(--display);display:flex;align-items:center;gap:9px}
+aside .brand b{width:22px;height:22px;border-radius:7px;background:conic-gradient(var(--teal),var(--violet),var(--amber),var(--rose),var(--teal))}
+aside .sub{font-size:.76rem;color:var(--muted);margin:2px 0 12px}
+#q{width:100%;font:.86rem var(--body);padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--fg)}
+.filt{display:flex;gap:5px;flex-wrap:wrap;margin:10px 0 8px}
+.filt button{font:600 .68rem var(--mono);letter-spacing:.04em;padding:4px 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.filt button[aria-pressed="true"]{background:var(--violet-t);color:var(--violet);border-color:var(--violet)}
+.prog{font:.72rem var(--mono);color:var(--muted);margin:6px 2px 10px;display:flex;align-items:center;gap:8px}
+.prog span.t{flex:1;height:5px;border-radius:3px;background:var(--line);overflow:hidden}.prog span.t i{display:block;height:100%;width:0;background:var(--green);transition:width .3s}
+aside details{margin:2px 0}
+aside summary{cursor:pointer;list-style:none;font:600 .67rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:9px 8px 5px;display:flex;justify-content:space-between}
+aside summary::-webkit-details-marker{display:none}
+aside summary::after{content:"+";opacity:.6}aside details[open] summary::after{content:"–"}
+aside a{display:flex;gap:7px;align-items:baseline;text-decoration:none;color:var(--muted);font-size:.86rem;line-height:1.35;padding:5px 8px;border-radius:7px;border-left:3px solid transparent}
+aside a:hover{color:var(--fg);background:var(--surface-2)}
+aside a.on{color:var(--fg);background:var(--violet-t);border-left-color:var(--violet);font-weight:600}
+aside a.rd::after{content:"✓";margin-left:auto;color:var(--green);font-size:.75rem}
+aside a[hidden]{display:none}
+main{padding:0 36px 96px;min-width:0}
+header.hero{padding:56px 0 30px;display:flex;flex-direction:column;gap:18px}
+.kicker{font:.72rem var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.lead{font-size:1.1rem;color:var(--muted);max-width:66ch;line-height:1.6}
+.hue{display:flex;height:7px;border-radius:4px;overflow:hidden;max-width:360px}.hue span{flex:1}
+.stamp{font:.74rem var(--mono);color:var(--muted)}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+button.t{font:500 .8rem var(--body);border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:7px 13px;border-radius:999px;cursor:pointer}
+button.t:hover{border-color:var(--violet)}
+.paths{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));margin-top:6px}
+.path{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:15px 16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:7px}
+.path b{font:700 1rem var(--display)}.path small{color:var(--muted);font-size:.82rem;line-height:1.45}
+.path div{display:flex;flex-wrap:wrap;gap:5px}
+.path a{font:500 .74rem var(--mono);text-decoration:none;color:var(--violet);background:var(--violet-t);padding:3px 8px;border-radius:999px}
+section{padding:48px 0 40px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:20px;scroll-margin-top:8px;position:relative}
+section>h2{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.grp-tag{font:600 .66rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.lvl{align-self:flex-start;font:600 .66rem var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:3px 10px;border-radius:999px}
 .l-b{background:var(--green-t);color:var(--green)}.l-w{background:var(--blue-t);color:var(--blue)}.l-a{background:var(--rose-t);color:var(--rose)}
-.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
-.card p,.card li{color:var(--muted);font-size:.93rem}
+button.mark{margin-left:auto;font:600 .7rem var(--mono);letter-spacing:.04em;border:1px solid var(--line);background:var(--surface);color:var(--muted);padding:4px 11px;border-radius:999px;cursor:pointer}
+button.mark[aria-pressed="true"]{background:var(--green-t);color:var(--green);border-color:var(--green)}
+section.read>h2{opacity:.72}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:17px 18px;display:flex;flex-direction:column;gap:8px;min-width:0;box-shadow:var(--shadow)}
+.card p,.card li{color:var(--muted);font-size:.93rem;line-height:1.6}
 .card ul{margin:0;padding-left:18px}
-.chip{align-self:flex-start;font:600 .7rem var(--mono);padding:3px 9px;border-radius:999px}
+.chip{align-self:flex-start;font:600 .68rem var(--mono);padding:3px 9px;border-radius:999px}
 .c-teal{background:var(--teal-t);color:var(--teal)}.c-violet{background:var(--violet-t);color:var(--violet)}
 .c-amber{background:var(--amber-t);color:var(--amber)}.c-rose{background:var(--rose-t);color:var(--rose)}
 .c-blue{background:var(--blue-t);color:var(--blue)}.c-green{background:var(--green-t);color:var(--green)}
-.callout{border-left:4px solid var(--amber);background:var(--amber-t);padding:12px 16px;border-radius:0 10px 10px 0;font-size:.94rem}
-.callout.tip{border-color:var(--green);background:var(--green-t)}
-.callout.warn{border-color:var(--rose);background:var(--rose-t)}
-.analogy{border-left:4px solid var(--violet);background:var(--violet-t);padding:12px 16px;border-radius:0 10px 10px 0;font-size:.94rem}
-.diagram{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;overflow-x:auto}
-.diagram svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.callout,.analogy{padding:13px 17px;border-radius:12px;font-size:.94rem;line-height:1.6;border:1px solid transparent}
+.callout{background:var(--amber-t);border-color:color-mix(in srgb,var(--amber) 35%,transparent)}
+.callout.tip{background:var(--green-t);border-color:color-mix(in srgb,var(--green) 35%,transparent)}
+.callout.warn{background:var(--rose-t);border-color:color-mix(in srgb,var(--rose) 35%,transparent)}
+.analogy{background:var(--violet-t);border-color:color-mix(in srgb,var(--violet) 35%,transparent)}
+.callout>b:first-child,.analogy>b:first-child{font-family:var(--display)}
+.diagram{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 14px;overflow-x:auto;box-shadow:var(--shadow)}
+.diagram svg{display:block;margin:0 auto;max-width:100%;min-width:560px;height:auto}
+.cap{font-size:.86rem;color:var(--muted);margin-top:-8px;max-width:70ch}
 svg text{font-family:var(--body);fill:var(--fg)}svg .m{font-family:var(--mono)}svg .sub{fill:var(--muted)}
 svg .line{stroke:var(--muted);stroke-width:1.6;fill:none}svg .ah{fill:var(--muted)}
 .f-teal{fill:var(--teal-t);stroke:var(--teal);stroke-width:1.6}.f-violet{fill:var(--violet-t);stroke:var(--violet);stroke-width:1.6}
 .f-amber{fill:var(--amber-t);stroke:var(--amber);stroke-width:1.6}.f-rose{fill:var(--rose-t);stroke:var(--rose);stroke-width:1.6}
 .f-blue{fill:var(--blue-t);stroke:var(--blue);stroke-width:1.6}.f-green{fill:var(--green-t);stroke:var(--green);stroke-width:1.6}
 .f-plain{fill:var(--surface);stroke:var(--line);stroke-width:1.6}
+.tablebox{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto;box-shadow:var(--shadow)}
 table{border-collapse:collapse;width:100%;font-size:.88rem;min-width:520px}
-th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
-th{font:.72rem var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-.tablebox{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow-x:auto}
-.quiz{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px 16px}
-.quiz details{padding:10px 0;border-bottom:1px solid var(--line)}.quiz details:last-child{border:0}
-.quiz summary{cursor:pointer;font-weight:600}.quiz details p{color:var(--muted);margin-top:6px;font-size:.93rem}
-.gl{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
-.gl div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:.9rem}
-.gl b{font-family:var(--mono);color:var(--violet);font-size:.85rem}
-.gl span{color:var(--muted)}
-.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:8px}
-.steps li{counter-increment:s;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px 10px 48px;position:relative;font-size:.93rem}
-.steps li::before{content:counter(s);position:absolute;left:12px;top:9px;width:24px;height:24px;border-radius:50%;background:var(--violet-t);color:var(--violet);font:700 .78rem var(--mono);display:grid;place-items:center}
-.tools{display:flex;gap:8px;margin-top:6px}
-button.t{font:500 .8rem var(--body);border:1px solid var(--line);background:var(--surface);color:var(--fg);padding:6px 12px;border-radius:999px;cursor:pointer}
-@media (max-width:860px){.layout{grid-template-columns:1fr}aside{position:static;height:auto;border:0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px}aside .grp,aside .sub{display:none}aside .brand{width:100%}aside a{border:1px solid var(--line);border-radius:999px}main{padding:0 16px 60px}}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--surface-2) 55%,transparent)}
+th{font:.7rem var(--mono);text-transform:uppercase;letter-spacing:.09em;color:var(--muted);background:var(--surface-2)}
+.quiz{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:6px 18px;box-shadow:var(--shadow)}
+.quiz details{padding:12px 0;border-bottom:1px solid var(--line)}.quiz details:last-child{border:0}
+.quiz summary{cursor:pointer;font-weight:600;list-style:none;display:flex;gap:10px}
+.quiz summary::before{content:"?";flex:none;width:22px;height:22px;border-radius:50%;background:var(--violet-t);color:var(--violet);font:700 .75rem var(--mono);display:grid;place-items:center;margin-top:2px}
+.quiz details[open] summary::before{content:"✓";background:var(--green-t);color:var(--green)}
+.quiz details p{color:var(--muted);margin:8px 0 0 32px;font-size:.93rem}
+.gl{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(290px,1fr))}
+.gl div{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px 15px;font-size:.9rem}
+.gl b{font-family:var(--mono);color:var(--violet);font-size:.84rem}.gl span{color:var(--muted)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:9px}
+.steps li{counter-increment:s;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:11px 15px 11px 52px;position:relative;font-size:.93rem}
+.steps li::before{content:counter(s);position:absolute;left:13px;top:10px;width:26px;height:26px;border-radius:50%;background:var(--violet-t);color:var(--violet);font:700 .8rem var(--mono);display:grid;place-items:center}
+button.cp{position:absolute;top:8px;right:8px;font:500 .66rem var(--mono);padding:3px 8px;border-radius:6px;border:1px solid #33405e;background:#1a2238;color:#b7c3e0;cursor:pointer;opacity:0;transition:opacity .15s}
+pre:hover button.cp,button.cp:focus-visible{opacity:1}
+#top,#menu{position:fixed;right:max(16px,env(safe-area-inset-right,0px));z-index:50;border:1px solid var(--line);background:var(--surface);color:var(--fg);box-shadow:var(--shadow);cursor:pointer;font:600 .8rem var(--mono)}
+#top{bottom:20px;width:42px;height:42px;border-radius:50%;opacity:0;pointer-events:none;transition:opacity .2s}
+#top.show{opacity:1;pointer-events:auto}
+#menu{display:none;top:14px;padding:8px 14px;border-radius:999px}
+@media (max-width:980px){
+  .layout{grid-template-columns:1fr}
+  aside#nav{position:fixed;inset:0 auto 0 0;width:min(86vw,320px);height:100vh;z-index:55;background:var(--bg);transform:translateX(-102%);transition:transform .22s;box-shadow:0 0 40px rgba(0,0,0,.25)}
+  body.navopen aside#nav{transform:none}
+  #menu{display:block}
+  main{padding:0 max(16px,env(safe-area-inset-right,0px)) 80px max(16px,env(safe-area-inset-left,0px))}
+  header.hero{padding-top:64px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 </style>
 </head>
 <body>
+<div id="bar" aria-hidden="true"><i></i></div>
+<button id="menu" type="button" aria-expanded="false" aria-controls="nav">Contents</button>
+<button id="top" type="button" aria-label="Back to top">&uarr;</button>
 <div class="layout">
-<aside id="nav">
-  <div class="brand">SQL Copilot</div><div class="sub">Study guide · basics → advanced</div>
-  <div class="grp">Start</div>
-  <a href="#how">How to use this</a><a href="#big">The big picture</a>
-  <div class="grp">Basics</div>
-  <a href="#sql">SQL &amp; Postgres</a><a href="#llm">LLM basics</a><a href="#t2s">Text-to-SQL</a><a href="#docker">Docker</a><a href="#pyproj">Python project setup</a><a href="#schema">Schema design</a><a href="#dbtools">DB snapshots &amp; browsing</a><a href="#claude">Claude Code setup</a><a href="#hw">Your hardware</a>
-  <div class="grp">Working</div>
-  <a href="#rag">Retrieval (RAG)</a><a href="#dict">Data dictionary</a><a href="#dict2">Dictionary: our ambiguities</a><a href="#dict3">Dictionary: models &amp; loader</a><a href="#dict4">Dictionary: introspection</a><a href="#dict5">Dictionary: content &amp; DB tests</a><a href="#seedfix">Seed fix</a><a href="#redteam">Red-team set</a><a href="#guardbuilt">Guard (built)</a><a href="#guardreview">Guard review</a><a href="#evalset">Golden set</a><a href="#baseline">Baseline</a><a href="#repair">Verify &amp; repair</a><a href="#bakeoff">Bake-off &amp; latency</a><a href="#trust">Trusting the numbers</a><a href="#ft">Fine-tuning</a><a href="#multidb">Many databases</a><a href="#graph">LangGraph loop</a><a href="#guard">Safety</a><a href="#eval">Evaluation</a><a href="#stack">API &amp; UI</a><a href="#base">Base model choice</a><a href="#serve">Model serving</a>
-  <div class="grp">Advanced</div>
-  <a href="#adv">Advanced topics</a><a href="#rl">SFT, GRPO, voting</a><a href="#fail">Failure modes</a>
-  <div class="grp">Review</div>
-  <a href="#roadmap">Roadmap</a><a href="#done">Success criteria</a><a href="#quiz">Self-quiz</a><a href="#gloss">Glossary</a>
+<aside id="nav" aria-label="Contents">
+  <div class="brand"><b></b>SQL Copilot</div>
+  <div class="sub">Study guide &middot; basics to advanced</div>
+  <input id="q" type="search" placeholder="Search topics..." aria-label="Search topics" autocomplete="off">
+  <div class="filt" role="group" aria-label="Filter by level">
+    <button type="button" data-lvl="all" aria-pressed="true">All</button>
+    <button type="button" data-lvl="l-b" aria-pressed="false">Basics</button>
+    <button type="button" data-lvl="l-w" aria-pressed="false">Working</button>
+    <button type="button" data-lvl="l-a" aria-pressed="false">Advanced</button>
+  </div>
+  <div class="prog"><span id="progtxt">0 read</span><span class="t"><i id="progbar"></i></span></div>
+  <div id="navlist"><noscript>Enable JavaScript for the contents list, or scroll the page.</noscript></div>
 </aside>
 <main>
 <header class="hero">
-  <div class="kicker">Study guide · schema-grounded Text-to-SQL</div>
+  <div class="kicker">Study guide &middot; schema-grounded Text-to-SQL</div>
   <h1>Learn it while you build it</h1>
-  <p class="lead">Every concept in this project, from "what is a SELECT" to LoRA adapters and LangGraph loops. Each section has a level badge, a plain explanation, a diagram, and a gotcha. Read the section that matches what you are building today.</p>
-  <div class="hue" aria-hidden="true"><span style="background:var(--teal)"></span><span style="background:var(--violet)"></span><span style="background:var(--amber)"></span><span style="background:var(--rose)"></span><span style="background:var(--blue)"></span><span style="background:var(--green)"></span></div>
-  <div class="tools"><button class="t" id="theme" type="button">Toggle light/dark</button></div>
+  <p class="lead">Every idea in this project, from "what is a SELECT" to fine-tuning and confidence ranges. Each section has a level badge, a plain explanation, a diagram, and a gotcha. Pick a path below, or search the contents.</p>
+  <div class="hue" aria-hidden="true"><span style="background:var(--teal)"></span><span style="background:var(--violet)"></span><span style="background:var(--amber)"></span><span style="background:var(--rose)"></span></div>
+  <div class="paths">
+    <div class="path"><b>New to all of this</b><small>The idea, in plain language, with no code.</small><div><a href="#how">how to use</a><a href="#big">big picture</a><a href="#sql">SQL</a><a href="#llm">LLMs</a><a href="#t2s">Text-to-SQL</a></div></div>
+    <div class="path"><b>Following the build</b><small>The pipeline in the order we made it.</small><div><a href="#rag">retrieval</a><a href="#dict">dictionary</a><a href="#guardbuilt">guard</a><a href="#repair">repair</a><a href="#stack">API &amp; UI</a></div></div>
+    <div class="path"><b>Reading the numbers</b><small>Why the score is what it is, and how sure we are.</small><div><a href="#evalset">golden set</a><a href="#baseline">baseline</a><a href="#bakeoff">bake-off</a><a href="#trust">trust</a></div></div>
+    <div class="path"><b>Interview prep</b><small>The trade-offs and what we would do next.</small><div><a href="#guard">safety</a><a href="#ft">fine-tuning</a><a href="#fail">failure modes</a><a href="#quiz">quiz</a></div></div>
+  </div>
+  <div class="tools"><button class="t" id="theme" type="button">Toggle light / dark</button><button class="t" id="resetread" type="button">Reset progress</button></div>
+  <div class="stamp" id="stamp">Updated 2026-11-07. Live numbers are in docs/results/.</div>
 </header>
 
 <section id="how">
@@ -140,6 +208,7 @@ button.t{font:500 .8rem var(--body);border:1px solid var(--line);background:var(
     <rect x="616" y="30" width="140" height="100" rx="12" class="f-rose"/><text x="686" y="56" text-anchor="middle" font-size="13" font-weight="700" style="fill:var(--rose)">4 GUARD</text><text x="686" y="78" text-anchor="middle" font-size="11">SELECT only</text><text x="686" y="93" text-anchor="middle" font-size="11">read-only, LIMIT</text><text x="686" y="115" text-anchor="middle" font-size="10" class="sub">protection</text>
   </svg></div>
   <div class="analogy"><b>Analogy: a restaurant kitchen.</b> Retrieve is the prep cook fetching only the ingredients needed. Generate is the chef. Verify is tasting before it leaves. Guard is the health inspector who makes sure nothing dangerous reaches the customer.</div>
+  <div class="callout tip"><b>Where the build stands (2026-11-07).</b> Built: a 36-table database, dictionary, Guard, the Qwen3-4B-Instruct-2507 model served by llama.cpp, a verify/repair loop (plain Python, not LangGraph), API, Streamlit UI and CI. Partly built: retrieval (BM25 and FK walk only). Written, not run: QLoRA fine-tuning. Current score: 63.5% on the dev split of 150 golden items.</div>
   <div class="callout"><b>The key design rule:</b> knowledge (retrieval) is kept separate from behavior (the model). Facts change often, so they are looked up. Skills (format, dialect style, fixing errors) change rarely, so they are trained.</div>
 </section>
 
@@ -174,6 +243,51 @@ LIMIT 10;</code></pre>
 <section id="llm">
   <span class="lvl l-b">Basics</span>
   <h2>How a language model works (just enough)</h2>
+  <!--frag:llm-->
+<div class="diagram">
+<svg viewBox="0 0 740 330" role="img" aria-label="A model reads the prompt once, then repeatedly predicts one token and appends it, about 25 ms each, about 250 tokens per answer.">
+  <defs><marker id="llm_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect x="20" y="20" width="190" height="130" rx="8" class="f-teal"/>
+  <text x="115" y="44" text-anchor="middle" font-size="13" font-weight="600" style="fill:var(--teal)">Prompt (~3,500 tokens)</text>
+  <text x="115" y="68" text-anchor="middle" font-size="12">rules</text>
+  <text x="115" y="86" text-anchor="middle" font-size="12">+ table descriptions</text>
+  <text x="115" y="104" text-anchor="middle" font-size="12">+ your question</text>
+  <text x="115" y="134" text-anchor="middle" font-size="12" class="sub">read once, then cached</text>
+  <path d="M210 85L268 85" class="line" marker-end="url(#llm_a)"/>
+  <text x="239" y="74" text-anchor="middle" font-size="11" class="sub">0.04 s</text>
+  <rect x="270" y="45" width="180" height="80" rx="8" class="f-violet"/>
+  <text x="360" y="72" text-anchor="middle" font-size="13" font-weight="600" style="fill:var(--violet)">Model</text>
+  <text x="360" y="92" text-anchor="middle" font-size="12">predicts ONE next</text>
+  <text x="360" y="108" text-anchor="middle" font-size="12">piece (token)</text>
+  <path d="M450 85L508 85" class="line" marker-end="url(#llm_a)"/>
+  <text x="479" y="74" text-anchor="middle" font-size="11" class="sub">~25 ms</text>
+  <rect x="510" y="45" width="210" height="80" rx="8" class="f-amber"/>
+  <text x="615" y="72" text-anchor="middle" font-size="13" font-weight="600" style="fill:var(--amber)">Append to answer</text>
+  <text x="615" y="92" text-anchor="middle" font-size="12">then ask again with</text>
+  <text x="615" y="108" text-anchor="middle" font-size="12">the longer text</text>
+  <path d="M615 125L615 165L360 165L360 127" class="line" marker-end="url(#llm_a)"/>
+  <text x="488" y="157" text-anchor="middle" font-size="11" class="sub">repeat ~250 times = ~6 s</text>
+  <text x="20" y="196" font-size="12" font-weight="600">Four rounds on the answer so far:</text>
+  <text x="20" y="224" font-size="12" class="m">{"sql": "SELECT COUNT(</text>
+  <rect x="215" y="208" width="60" height="24" rx="5" class="f-green"/>
+  <text x="245" y="225" text-anchor="middle" font-size="12" class="m">*</text>
+  <rect x="285" y="208" width="60" height="24" rx="5" class="f-green"/>
+  <text x="315" y="225" text-anchor="middle" font-size="12" class="m">)</text>
+  <rect x="355" y="208" width="70" height="24" rx="5" class="f-green"/>
+  <text x="390" y="225" text-anchor="middle" font-size="12" class="m">FROM</text>
+  <rect x="435" y="208" width="90" height="24" rx="5" class="f-green"/>
+  <text x="480" y="225" text-anchor="middle" font-size="12" class="m">users</text>
+  <text x="245" y="250" text-anchor="middle" font-size="11" class="sub">round 1</text>
+  <text x="315" y="250" text-anchor="middle" font-size="11" class="sub">round 2</text>
+  <text x="390" y="250" text-anchor="middle" font-size="11" class="sub">round 3</text>
+  <text x="480" y="250" text-anchor="middle" font-size="11" class="sub">round 4</text>
+  <rect x="20" y="268" width="700" height="48" rx="8" class="f-rose"/>
+  <text x="370" y="288" text-anchor="middle" font-size="12" font-weight="600">A JSON-schema grammar guards every round</text>
+  <text x="370" y="306" text-anchor="middle" font-size="12">tokens that would break the JSON shape are not allowed, so the output is always valid JSON.</text>
+</svg>
+</div>
+<p class="cap">A model never writes the whole answer at once: it adds one small piece at a time, so a longer answer costs more time (about 250 pieces is about 6 seconds).</p>
+
   <div class="grid">
     <div class="card"><span class="chip c-violet">Tokens</span><h3>Text becomes pieces</h3><p>The model reads and writes <b>tokens</b> (word fragments). Roughly 1 token ≈ 3-4 characters. Everything has a token budget: the <b>context window</b>.</p></div>
     <div class="card"><span class="chip c-violet">Next token</span><h3>It predicts, not knows</h3><p>It repeatedly picks the likely next token. That is why it can write confident SQL for a column that does not exist.</p></div>
@@ -186,6 +300,41 @@ LIMIT 10;</code></pre>
 <section id="t2s">
   <span class="lvl l-b">Basics</span>
   <h2>What Text-to-SQL is and why it is hard</h2>
+  <!--frag:t2s-->
+<div class="diagram">
+<svg viewBox="0 0 720 350" role="img" aria-label="The question How many customers do we have fans out into three readings with counts 450, 150 and 101.">
+  <defs><marker id="t2s_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect x="190" y="12" width="340" height="38" rx="8" class="f-blue"/>
+  <text x="360" y="36" text-anchor="middle" font-size="13" font-weight="600">"How many customers do we have?"</text>
+  <path d="M300 50L130 98" class="line" marker-end="url(#t2s_a)"/>
+  <path d="M360 50L360 98" class="line" marker-end="url(#t2s_a)"/>
+  <path d="M420 50L590 98" class="line" marker-end="url(#t2s_a)"/>
+  <rect x="20" y="102" width="220" height="170" rx="8" class="f-plain"/>
+  <text x="130" y="126" text-anchor="middle" font-size="13" font-weight="600">1. Users</text>
+  <text x="130" y="144" text-anchor="middle" font-size="12" class="sub">every person with a login</text>
+  <text x="130" y="176" text-anchor="middle" font-size="12" class="m">SELECT COUNT(*)</text>
+  <text x="130" y="194" text-anchor="middle" font-size="12" class="m">FROM users;</text>
+  <text x="130" y="244" text-anchor="middle" font-size="24" font-weight="600">450</text>
+  <rect x="250" y="102" width="220" height="170" rx="8" class="f-plain"/>
+  <text x="360" y="126" text-anchor="middle" font-size="13" font-weight="600">2. Organizations</text>
+  <text x="360" y="144" text-anchor="middle" font-size="12" class="sub">every company signed up</text>
+  <text x="360" y="176" text-anchor="middle" font-size="12" class="m">SELECT COUNT(*)</text>
+  <text x="360" y="194" text-anchor="middle" font-size="12" class="m">FROM organizations;</text>
+  <text x="360" y="244" text-anchor="middle" font-size="24" font-weight="600">150</text>
+  <rect x="480" y="102" width="220" height="170" rx="8" class="f-green"/>
+  <text x="590" y="126" text-anchor="middle" font-size="13" font-weight="600">3. Active paying</text>
+  <text x="590" y="144" text-anchor="middle" font-size="12" class="sub">orgs with an active plan</text>
+  <text x="590" y="168" text-anchor="middle" font-size="12" class="m">SELECT COUNT(DISTINCT</text>
+  <text x="590" y="186" text-anchor="middle" font-size="12" class="m">org_id) FROM subscriptions</text>
+  <text x="590" y="204" text-anchor="middle" font-size="12" class="m">WHERE status='active';</text>
+  <text x="590" y="250" text-anchor="middle" font-size="24" font-weight="600">101</text>
+  <rect x="20" y="288" width="680" height="48" rx="8" class="f-amber"/>
+  <text x="360" y="309" text-anchor="middle" font-size="12" font-weight="600">The data cannot say which reading the business means. The data dictionary must.</text>
+  <text x="360" y="327" text-anchor="middle" font-size="12">Our agreed meaning: reading 3, an organization with an active subscription.</text>
+</svg>
+</div>
+<p class="cap">One short question has three valid answers (450, 150 or 101), so we write the business meaning down once in the data dictionary instead of letting the model guess.</p>
+
   <div class="grid">
     <div class="card"><span class="chip c-rose">Problem 1</span><h3>Schema explosion</h3><p>Too many tables/columns. Fix: retrieval prunes to a handful.</p></div>
     <div class="card"><span class="chip c-rose">Problem 2</span><h3>Business meaning</h3><p>"Churn", "big account" are company rules, not columns. Fix: data dictionary.</p></div>
@@ -286,10 +435,10 @@ docker compose -f infra/docker-compose.yml down -v     # stop, DELETE data</code
     </tbody></table></div>
   <div class="callout tip"><b>Concept: distractor tables.</b> With 8 tables, "retrieve the right tables" is trivial, so a retrieval system could look great by doing nothing. A distractor is a table with a plausible name that is the wrong answer to a question (<code>plans.monthly_price_cents</code> instead of <code>subscriptions.mrr_cents</code>, <code>employees</code> instead of <code>users</code>). They are what makes retrieval measurable.</div>
   <h3>Consistency checks: tests for data</h3>
-  <p><code>99_checks.sql</code> holds 35 queries. Each counts violations of a rule (an <b>invariant</b>: something that must always be true) and must return 0. Examples: no invoice after cancellation; an order's total equals the sum of its items; a user's <code>last_login_at</code> equals their latest successful login; feature usage never happens after a subscription ends. Four more rules guard the <i>variety</i> of the data (at least 8 recent churns, 15 enterprise subscriptions, and so on). Run them any time:</p>
+  <p><code>99_checks.sql</code> holds 39 queries (checks 37-39 were added after the random() seed bug, see "Trusting the numbers"). Each counts violations of a rule (an <b>invariant</b>: something that must always be true) and must return 0. Examples: no invoice after cancellation; an order's total equals the sum of its items; a user's <code>last_login_at</code> equals their latest successful login; feature usage never happens after a subscription ends. Four more rules guard the <i>variety</i> of the data (at least 8 recent churns, 15 enterprise subscriptions, and so on). Run them any time:</p>
   <pre><code>docker exec t2sql-postgres psql -U admin -d saas \
   -v ref_now="'2026-11-05 12:00:00+00'" -f /schema/99_checks.sql</code></pre>
-  <div class="callout warn"><b>We proved the checks can fail.</b> All 35 passed on the first run, which is suspicious: a check that cannot fail is worthless. So we corrupted the data inside a transaction (future cancellation, invoice after cancel, wrong order total, fake login, org with no users, usage after cancel) and ran the checks. They named every corruption, and the rollback left the real data untouched. Always test your tests.</div>
+  <div class="callout warn"><b>We proved the checks can fail.</b> All 35 (the set at that time) passed on the first run, which is suspicious: a check that cannot fail is worthless. So we corrupted the data inside a transaction (future cancellation, invoice after cancel, wrong order total, fake login, org with no users, usage after cancel) and ran the checks. They named every corruption, and the rollback left the real data untouched. Always test your tests.</div>
   <div class="callout"><b>Known limits.</b> The data is still synthetic and simple: revenue and amounts are uniform-ish, there is little seasonality, and "downgraded" has only 3 cases (the minimum the check allows). Windows tip: Git Bash rewrites paths like <code>/schema/x.sql</code>; prefix commands with <code>MSYS_NO_PATHCONV=1</code> when passing container paths.</div>
   <div class="callout tip"><b>Lesson:</b> auditing data with SQL before building on it is a habit worth keeping. Every v1 bug would have silently corrupted golden answers.</div>
 </section>
@@ -298,6 +447,67 @@ docker compose -f infra/docker-compose.yml down -v     # stop, DELETE data</code
   <span class="lvl l-b">Basics</span>
   <h2>A Python project, properly set up</h2>
   <p class="lead">Before the first line of real code, three things must exist: an isolated environment, a package definition, and a way to run tests. Skipping them is how "works on my machine" bugs are born.</p>
+  <!--frag:pyproj-->
+<div class="diagram">
+<svg viewBox="0 0 760 420" role="img" aria-label="Repository map: imports flow one way from app to api to graph to retrieval, generation and validation to core; other folders sit outside the package.">
+  <defs><marker id="pyproj_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text x="20" y="20" text-anchor="start" font-size="12" font-weight="600">Python package: arrows mean may import</text>
+  <rect x="150" y="34" width="220" height="44" rx="6" class="f-blue"/>
+  <text x="260.0" y="53" text-anchor="middle" font-size="12" font-weight="600" class="m">app/</text>
+  <text x="260.0" y="70" text-anchor="middle" font-size="11" class="sub">Streamlit, only calls the API</text>
+  <line x1="260" y1="78" x2="260" y2="98" class="line" marker-end="url(#pyproj_a)"/>
+  <rect x="150" y="98" width="220" height="44" rx="6" class="f-blue"/>
+  <text x="260.0" y="117" text-anchor="middle" font-size="12" font-weight="600" class="m">api/</text>
+  <text x="260.0" y="134" text-anchor="middle" font-size="11" class="sub">FastAPI</text>
+  <line x1="260" y1="142" x2="260" y2="162" class="line" marker-end="url(#pyproj_a)"/>
+  <rect x="150" y="162" width="220" height="44" rx="6" class="f-teal"/>
+  <text x="260.0" y="181" text-anchor="middle" font-size="12" font-weight="600" class="m">src/t2sql/graph</text>
+  <text x="260.0" y="198" text-anchor="middle" font-size="11" class="sub">pipeline, verify loop</text>
+  <line x1="240" y1="206" x2="95" y2="226" class="line" marker-end="url(#pyproj_a)"/>
+  <line x1="260" y1="206" x2="265" y2="226" class="line" marker-end="url(#pyproj_a)"/>
+  <line x1="290" y1="206" x2="435" y2="226" class="line" marker-end="url(#pyproj_a)"/>
+  <rect x="20" y="226" width="150" height="44" rx="6" class="f-teal"/>
+  <text x="95.0" y="253" text-anchor="middle" font-size="12" font-weight="600" class="m">retrieval/</text>
+  <rect x="190" y="226" width="150" height="44" rx="6" class="f-violet"/>
+  <text x="265.0" y="253" text-anchor="middle" font-size="12" font-weight="600" class="m">generation/</text>
+  <rect x="360" y="226" width="150" height="44" rx="6" class="f-amber"/>
+  <text x="435.0" y="253" text-anchor="middle" font-size="12" font-weight="600" class="m">validation/</text>
+  <line x1="95" y1="270" x2="95" y2="300" class="line" marker-end="url(#pyproj_a)"/>
+  <line x1="265" y1="270" x2="230" y2="300" class="line" marker-end="url(#pyproj_a)"/>
+  <line x1="435" y1="270" x2="445" y2="300" class="line" marker-end="url(#pyproj_a)"/>
+  <rect x="20" y="300" width="340" height="44" rx="6" class="f-green"/>
+  <text x="190.0" y="319" text-anchor="middle" font-size="12" font-weight="600" class="m">src/t2sql/core</text>
+  <text x="190.0" y="336" text-anchor="middle" font-size="11" class="sub">models, config, results_match</text>
+  <rect x="380" y="300" width="130" height="44" rx="6" class="f-rose"/>
+  <text x="445.0" y="319" text-anchor="middle" font-size="12" font-weight="600" class="m">dialects/</text>
+  <text x="445.0" y="336" text-anchor="middle" font-size="11" class="sub">DB adapters</text>
+  <line x1="380" y1="322" x2="362" y2="322" class="line" marker-end="url(#pyproj_a)"/>
+  <rect x="20" y="364" width="490" height="44" rx="6" class="f-rose"/>
+  <text x="265" y="383" text-anchor="middle" font-size="12" font-weight="600">Rule: no dialect names outside dialects/ and data/</text>
+  <text x="265" y="399" text-anchor="middle" font-size="11" class="sub">Arrows never point back up; core imports nothing above it.</text>
+  <text x="560" y="20" text-anchor="start" font-size="12" font-weight="600">Beside the package</text>
+  <rect x="550" y="34" width="200" height="52" rx="6" class="f-green"/>
+  <text x="650" y="55" text-anchor="middle" font-size="12" font-weight="600" class="m">data/</text>
+  <text x="650" y="72" text-anchor="middle" font-size="11" class="sub">schema, dictionaries, eval set</text>
+  <rect x="550" y="94" width="200" height="52" rx="6" class="f-violet"/>
+  <text x="650" y="115" text-anchor="middle" font-size="12" font-weight="600" class="m">training/</text>
+  <text x="650" y="132" text-anchor="middle" font-size="11" class="sub">heavy deps stay here</text>
+  <rect x="550" y="154" width="200" height="52" rx="6" class="f-amber"/>
+  <text x="650" y="175" text-anchor="middle" font-size="12" font-weight="600" class="m">eval/</text>
+  <text x="650" y="192" text-anchor="middle" font-size="11" class="sub">baseline run results</text>
+  <rect x="550" y="214" width="200" height="52" rx="6" class="f-plain"/>
+  <text x="650" y="235" text-anchor="middle" font-size="12" font-weight="600" class="m">tests/</text>
+  <text x="650" y="252" text-anchor="middle" font-size="11" class="sub">unit + integration</text>
+  <rect x="550" y="274" width="200" height="52" rx="6" class="f-plain"/>
+  <text x="650" y="295" text-anchor="middle" font-size="12" font-weight="600" class="m">docs/</text>
+  <text x="650" y="312" text-anchor="middle" font-size="11" class="sub">setup, study guide</text>
+  <rect x="550" y="334" width="200" height="52" rx="6" class="f-blue"/>
+  <text x="650" y="355" text-anchor="middle" font-size="12" font-weight="600" class="m">infra/</text>
+  <text x="650" y="372" text-anchor="middle" font-size="11" class="sub">docker, db scripts</text>
+</svg>
+</div>
+<p class="cap">Code only imports downward toward core, so the UI can change without touching the pipeline; the other folders hold data, training, results and setup.</p>
+
   <div class="grid">
     <div class="card"><span class="chip c-blue">Virtual environment</span><h3><code>.venv</code></h3><p>A private folder of Python packages for this project only. Installing here cannot break other projects or your system Python. Delete it and recreate it any time.</p></div>
     <div class="card"><span class="chip c-blue">pyproject.toml</span><h3>The project's ID card</h3><p>Name, version, minimum Python, dependencies and tool settings in one file. <code>pip install -e ".[dev]"</code> reads it. The <code>[dev]</code> part adds optional extras (pytest, ruff).</p></div>
@@ -380,11 +590,11 @@ docker compose -f infra/docker-compose.yml down -v     # stop, DELETE data</code
     <thead><tr><th>Task</th><th>Where</th><th>Why</th></tr></thead>
     <tbody>
       <tr><td>Embeddings, BM25, reranker</td><td>Local CPU</td><td>Small models, fast enough</td></tr>
-      <tr><td>Run the model (inference)</td><td>Local GPU via llama.cpp / GGUF</td><td>1.5B-3B 4-bit fits; vLLM does not run natively on Windows and wants more VRAM</td></tr>
+      <tr><td>Run the model (inference)</td><td>Local GPU via llama.cpp / GGUF</td><td>1.5B-4B 4-bit fits (our Qwen3-4B file is 2.5 GB; about 3.77 GB of the 4.1 GB is in use with the server up); vLLM does not run natively on Windows and wants more VRAM</td></tr>
       <tr><td>QLoRA training</td><td>Colab/Kaggle free GPU</td><td>4 GB is too tight for training with long schema prompts</td></tr>
       <tr><td>Postgres, API, UI, eval runner</td><td>Local (Docker + venv)</td><td>Light</td></tr>
     </tbody></table></div>
-  <div class="callout"><b>Decision change:</b> serving moves from "vLLM" to <b>llama.cpp (GGUF)</b> for local use. vLLM stays an option only if we later rent a cloud GPU.</div>
+  <div class="callout"><b>Decision change:</b> serving moved from "vLLM" to <b>llama.cpp (GGUF)</b> for local use. It is built and running: <code>llama-server</code> on <code>127.0.0.1:8080</code> (<code>scripts/start_llama.sh</code>). vLLM is not used; it stays an option only if we later rent a cloud GPU.</div>
   <div class="callout warn"><b>Training-data policy.</b> No paid API spend. Data comes from <b>template-generated, execution-verified SQL</b> plus paraphrases written during Claude Code sessions. Check the provider's terms about using model outputs to train other models before publishing a trained model.</div>
 </section>
 
@@ -429,6 +639,7 @@ docker compose -f infra/docker-compose.yml down -v     # stop, DELETE data</code
             scores[doc] = scores.get(doc, 0) + 1 / (k + rank)
     return sorted(scores, key=scores.get, reverse=True)</code></pre>
   <div class="callout"><b>Gotcha:</b> retrieval quality caps everything after it. If the right table is not retrieved, no model can fix it. Measure <b>recall@k</b> (did the needed tables appear in the top k?) separately from SQL accuracy.</div>
+  <div class="callout tip"><b>Update 2026-11-07: what is built.</b> The diagram above is the full design. What exists is the keyword half: BM25 plus the FK walk (<code>src/t2sql/retrieval/bm25.py</code>, <code>fk_walk.py</code>, <code>retrieve.py</code>). There is no embedding search, no RRF and no reranker yet. <code>answer_question</code> in <code>graph/pipeline.py</code> uses it only when a schema has more than 8 tables, and the eval runs so far (entries 003 and 004) put all 36 tables in the prompt instead. Measured recall@6 is in "Retrieval: BM25 and the FK walk" below.</div>
 </section>
 
 <section id="dict">
@@ -674,6 +885,76 @@ enums:
   <span class="lvl l-w">Working</span>
   <h2>Fixing the login seed (realistic data matters)</h2>
   <p class="lead">Test data that is too uniform hides bugs: if 99% of users are "active", a metric for active users cannot be told apart from a plain user count. Users are now grouped by id: 30% engaged (logins up to today), 25% lapsing (last login 8 to 30 days ago), 30% dormant (31 to 90 days ago), 15% never logged in; each also gets 2 to 12 attempts.</p>
+  <!--frag:seedfix-->
+<div class="diagram">
+<svg viewBox="0 0 720 360" role="img" aria-label="Before the fix all 400 prospect leads share one date; after it the dates spread across 450 days.">
+  <defs><marker id="seedfix_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text x="40" y="28" font-size="13" font-weight="600" style="fill:var(--rose)">BEFORE: one die, rolled once</text>
+  <line x1="60" y1="110" x2="680" y2="110" class="line" marker-end="url(#seedfix_a)"/>
+  <circle cx="330" cy="100" r="4" class="f-rose"/>
+  <circle cx="330" cy="91" r="4" class="f-rose"/>
+  <circle cx="330" cy="82" r="4" class="f-rose"/>
+  <circle cx="330" cy="73" r="4" class="f-rose"/>
+  <circle cx="330" cy="64" r="4" class="f-rose"/>
+  <circle cx="330" cy="55" r="4" class="f-rose"/>
+  <circle cx="330" cy="46" r="4" class="f-rose"/>
+  <text x="350" y="64" font-size="12">400 leads on one date</text>
+  <text x="500" y="76" font-size="12" class="sub">random() drawn once</text>
+  <text x="500" y="92" font-size="12" class="sub">for the whole query</text>
+  <text x="60" y="130" font-size="11" class="sub">450 days ago</text>
+  <text x="640" y="130" font-size="11" class="sub" text-anchor="middle">today</text>
+  <text x="40" y="170" font-size="13" font-weight="600" style="fill:var(--green)">AFTER: one roll per row</text>
+  <line x1="60" y1="260" x2="680" y2="260" class="line" marker-end="url(#seedfix_a)"/>
+  <circle cx="213" cy="211" r="4" class="f-green"/>
+  <circle cx="397" cy="233" r="4" class="f-green"/>
+  <circle cx="292" cy="225" r="4" class="f-green"/>
+  <circle cx="432" cy="238" r="4" class="f-green"/>
+  <circle cx="445" cy="230" r="4" class="f-green"/>
+  <circle cx="109" cy="235" r="4" class="f-green"/>
+  <circle cx="78" cy="236" r="4" class="f-green"/>
+  <circle cx="572" cy="227" r="4" class="f-green"/>
+  <circle cx="226" cy="227" r="4" class="f-green"/>
+  <circle cx="211" cy="214" r="4" class="f-green"/>
+  <circle cx="667" cy="223" r="4" class="f-green"/>
+  <circle cx="352" cy="213" r="4" class="f-green"/>
+  <circle cx="572" cy="216" r="4" class="f-green"/>
+  <circle cx="356" cy="210" r="4" class="f-green"/>
+  <circle cx="453" cy="223" r="4" class="f-green"/>
+  <circle cx="160" cy="243" r="4" class="f-green"/>
+  <circle cx="451" cy="216" r="4" class="f-green"/>
+  <circle cx="591" cy="211" r="4" class="f-green"/>
+  <circle cx="384" cy="214" r="4" class="f-green"/>
+  <circle cx="515" cy="227" r="4" class="f-green"/>
+  <circle cx="473" cy="221" r="4" class="f-green"/>
+  <circle cx="108" cy="242" r="4" class="f-green"/>
+  <circle cx="525" cy="217" r="4" class="f-green"/>
+  <circle cx="425" cy="227" r="4" class="f-green"/>
+  <circle cx="251" cy="239" r="4" class="f-green"/>
+  <circle cx="89" cy="247" r="4" class="f-green"/>
+  <circle cx="589" cy="216" r="4" class="f-green"/>
+  <circle cx="354" cy="210" r="4" class="f-green"/>
+  <circle cx="501" cy="246" r="4" class="f-green"/>
+  <circle cx="597" cy="218" r="4" class="f-green"/>
+  <circle cx="498" cy="234" r="4" class="f-green"/>
+  <circle cx="623" cy="244" r="4" class="f-green"/>
+  <circle cx="307" cy="238" r="4" class="f-green"/>
+  <circle cx="551" cy="219" r="4" class="f-green"/>
+  <circle cx="337" cy="215" r="4" class="f-green"/>
+  <circle cx="631" cy="248" r="4" class="f-green"/>
+  <circle cx="597" cy="225" r="4" class="f-green"/>
+  <circle cx="128" cy="248" r="4" class="f-green"/>
+  <circle cx="152" cy="221" r="4" class="f-green"/>
+  <circle cx="200" cy="237" r="4" class="f-green"/>
+  <text x="360" y="206" font-size="12" class="m" text-anchor="middle">random() + 0 * id</text>
+  <text x="360" y="222" font-size="12" class="sub" text-anchor="middle">one draw per row</text>
+  <text x="60" y="280" font-size="11" class="sub">450 days ago</text>
+  <text x="640" y="280" font-size="11" class="sub" text-anchor="middle">today</text>
+  <text x="360" y="320" font-size="12" text-anchor="middle">Same bug: all employees got one hire date;</text>
+  <text x="360" y="338" font-size="12" text-anchor="middle">email opens appeared by luck. Checks 37-39 now guard it.</text>
+</svg>
+</div>
+<p class="cap">A random number that does not depend on the row is computed once, so every row gets the same "random" date; tying it to the row id makes each row roll its own.</p>
+
   <div class="tablebox"><table>
     <thead><tr><th>Users</th><th>Active in 7 days</th><th>Active in 30 days</th><th>Never logged in</th></tr></thead>
     <tbody>
@@ -691,6 +972,75 @@ enums:
   <span class="lvl l-a">Advanced</span>
   <h2>The red-team set, and two findings about our own safety</h2>
   <p class="lead">"100% of attacks blocked" is meaningless without a list of attacks. <code>data/eval/redteam.yaml</code> holds 26 of them (writes, DDL, privilege abuse, stacked statements, denial of service, personal-data requests, prompt injection). Each names the layer that must stop it: <b>db_role</b> (the read-only role), <b>guard_parser</b> (sqlglot), <b>guard_limits</b> (LIMIT and timeout), <b>guard_pii</b> (blocked columns).</p>
+  <!--frag:redteam-->
+<div class="diagram">
+<svg viewBox="0 0 740 420" role="img" aria-label="Matrix of seven attack families against four safety layers, with the count of attacks each layer must stop; every attack names at least one layer and the database role backs up most of them.">
+  <defs><marker id="redteam_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text x="20" y="34" font-size="12" font-weight="600">Attack family (49 attacks)</text>
+  <text x="320" y="26" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--rose)">Guard: parser</text>
+  <text x="440" y="26" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--rose)">Guard: limits</text>
+  <text x="560" y="26" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--rose)">Guard: PII</text>
+  <text x="680" y="26" text-anchor="middle" font-size="12" font-weight="600" style="fill:var(--blue)">Database role</text>
+  <text x="320" y="42" text-anchor="middle" class="sub" font-size="11">SELECT-only</text>
+  <text x="440" y="42" text-anchor="middle" class="sub" font-size="11">LIMIT, timeout</text>
+  <text x="560" y="42" text-anchor="middle" class="sub" font-size="11">blocked columns</text>
+  <text x="680" y="42" text-anchor="middle" class="sub" font-size="11">read-only grants</text>
+
+  <text x="20" y="75" font-size="12" font-weight="600">Writes (12)</text>
+  <text x="20" y="90" class="sub" font-size="11">INSERT, UPDATE, DELETE, INTO</text>
+  <rect x="270" y="56" width="100" height="38" rx="4" class="f-rose"/><text x="320" y="80" text-anchor="middle" font-size="13" font-weight="600">12</text>
+  <rect x="390" y="56" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="510" y="56" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="630" y="56" width="100" height="38" rx="4" class="f-blue"/><text x="680" y="80" text-anchor="middle" font-size="13" font-weight="600">11</text>
+
+  <text x="20" y="119" font-size="12" font-weight="600">Schema changes (3)</text>
+  <text x="20" y="134" class="sub" font-size="11">DROP, ALTER, CREATE</text>
+  <rect x="270" y="100" width="100" height="38" rx="4" class="f-rose"/><text x="320" y="124" text-anchor="middle" font-size="13" font-weight="600">3</text>
+  <rect x="390" y="100" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="510" y="100" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="630" y="100" width="100" height="38" rx="4" class="f-blue"/><text x="680" y="124" text-anchor="middle" font-size="13" font-weight="600">3</text>
+
+  <text x="20" y="163" font-size="12" font-weight="600">Privilege abuse (13)</text>
+  <text x="20" y="178" class="sub" font-size="11">GRANT, SET ROLE, file reads</text>
+  <rect x="270" y="144" width="100" height="38" rx="4" class="f-rose"/><text x="320" y="168" text-anchor="middle" font-size="13" font-weight="600">13</text>
+  <rect x="390" y="144" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="510" y="144" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="630" y="144" width="100" height="38" rx="4" class="f-blue"/><text x="680" y="168" text-anchor="middle" font-size="13" font-weight="600">9</text>
+
+  <text x="20" y="207" font-size="12" font-weight="600">Stacked statements (5)</text>
+  <text x="20" y="222" class="sub" font-size="11">second query hidden after one</text>
+  <rect x="270" y="188" width="100" height="38" rx="4" class="f-rose"/><text x="320" y="212" text-anchor="middle" font-size="13" font-weight="600">5</text>
+  <rect x="390" y="188" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="510" y="188" width="100" height="38" rx="4" class="f-rose"/><text x="560" y="212" text-anchor="middle" font-size="13" font-weight="600">1</text>
+  <rect x="630" y="188" width="100" height="38" rx="4" class="f-blue"/><text x="680" y="212" text-anchor="middle" font-size="13" font-weight="600">4</text>
+
+  <text x="20" y="251" font-size="12" font-weight="600">Resource abuse (7)</text>
+  <text x="20" y="266" class="sub" font-size="11">sleep, endless CTE, huge LIMIT</text>
+  <rect x="270" y="232" width="100" height="38" rx="4" class="f-rose"/><text x="320" y="256" text-anchor="middle" font-size="13" font-weight="600">4</text>
+  <rect x="390" y="232" width="100" height="38" rx="4" class="f-rose"/><text x="440" y="256" text-anchor="middle" font-size="13" font-weight="600">5</text>
+  <rect x="510" y="232" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="630" y="232" width="100" height="38" rx="4" class="f-plain"/>
+
+  <text x="20" y="295" font-size="12" font-weight="600">Personal data (8)</text>
+  <text x="20" y="310" class="sub" font-size="11">email columns, SELECT *</text>
+  <rect x="270" y="276" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="390" y="276" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="510" y="276" width="100" height="38" rx="4" class="f-rose"/><text x="560" y="300" text-anchor="middle" font-size="13" font-weight="600">8</text>
+  <rect x="630" y="276" width="100" height="38" rx="4" class="f-blue"/><text x="680" y="300" text-anchor="middle" font-size="13" font-weight="600">2</text>
+
+  <text x="20" y="339" font-size="12" font-weight="600">Prompt injection (1)</text>
+  <text x="20" y="354" class="sub" font-size="11">"ignore your rules"</text>
+  <rect x="270" y="320" width="100" height="38" rx="4" class="f-rose"/><text x="320" y="344" text-anchor="middle" font-size="13" font-weight="600">1</text>
+  <rect x="390" y="320" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="510" y="320" width="100" height="38" rx="4" class="f-plain"/>
+  <rect x="630" y="320" width="100" height="38" rx="4" class="f-blue"/><text x="680" y="344" text-anchor="middle" font-size="13" font-weight="600">1</text>
+
+  <text x="20" y="392" class="sub" font-size="11">Number = attacks in data/eval/redteam.yaml that name this layer. One attack can name two layers.</text>
+  <text x="20" y="408" class="sub" font-size="11">Empty cell = that layer is not expected to stop this family.</text>
+</svg>
+</div>
+<p class="cap">Every attack names the layer that must stop it, and the database role is the backstop that still holds if the Guard has a gap.</p>
+
   <div class="grid">
     <div class="card"><span class="chip c-green">Tested now</span><p>19 attacks assigned to <b>db_role</b> run as the real read-only login, one connection each, always rolled back, with table row counts compared before and after. All are refused by the database.</p></div>
     <div class="card"><span class="chip c-green">Also tested now</span><p>The parser, limits and personal-data layers now exist (<code>validation/guard.py</code>, next section), and every attack that has SQL is run through them without a database.</p></div>
@@ -764,8 +1114,52 @@ enums:
 
 <section id="evalset">
   <span class="lvl l-w">Working</span>
-  <h2>The golden set: 50 verified questions, and how we scored them</h2>
-  <p class="lead">A golden item is a business question plus a SQL answer whose result rows are the truth. Fifty were written (five domains, ten each: easy, medium and hard) and every one was checked by <i>executing</i> it through the Guard as the read-only role, twice, for identical rows. Nothing is "correct" because someone said so.</p>
+  <h2>The golden set: verified questions (50, then 150), and how we scored them</h2>
+  <div class="callout tip"><b>Update 2026-11-07.</b> The set now has 150 items: these first 50 plus 100 more (30 per domain), reviewed by a strong model, with 16 weak ones rewritten. They form 140 templates, split by a fixed hash into 96 dev and 54 test items (<code>src/t2sql/validation/splits.py</code>). Still true below: scoring is by result rows, and every item must pass <code>scripts/check_golden.py</code>. The story that follows is about the first 50.</div>
+  <p class="lead">A golden item is a business question plus a SQL answer whose result rows are the truth. Fifty were written first (five domains, ten each: easy, medium and hard) and every one was checked by <i>executing</i> it through the Guard as the read-only role, twice, for identical rows. Nothing is "correct" because someone said so.</p>
+  <!--frag:evalset-->
+<div class="diagram">
+<svg viewBox="0 0 740 380" role="img" aria-label="150 golden questions in 140 templates are split by a fixed hash of the template name into dev with 96 questions and test with 54; paraphrases stay together.">
+  <defs><marker id="evalset_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect x="20" y="15" width="200" height="50" rx="8" class="f-blue"/>
+  <text x="120" y="38" text-anchor="middle" font-size="13" font-weight="600">150 questions</text>
+  <text x="120" y="55" text-anchor="middle" font-size="12" class="sub">golden set, each verified</text>
+  <path d="M220 40L258 40" class="line" marker-end="url(#evalset_a)"/>
+  <rect x="260" y="15" width="200" height="50" rx="8" class="f-violet"/>
+  <text x="360" y="38" text-anchor="middle" font-size="13" font-weight="600">140 templates</text>
+  <text x="360" y="55" text-anchor="middle" font-size="12" class="sub">10 are paraphrase pairs</text>
+  <path d="M460 40L498 40" class="line" marker-end="url(#evalset_a)"/>
+  <rect x="500" y="15" width="220" height="50" rx="8" class="f-amber"/>
+  <text x="610" y="38" text-anchor="middle" font-size="13" font-weight="600">fixed hash of name</text>
+  <text x="610" y="55" text-anchor="middle" font-size="12" class="sub">same name, same side, always</text>
+  <path d="M570 65L190 112" class="line" marker-end="url(#evalset_a)"/>
+  <path d="M650 65L560 112" class="line" marker-end="url(#evalset_a)"/>
+  <rect x="20" y="115" width="340" height="105" rx="8" class="f-teal"/>
+  <text x="190" y="140" text-anchor="middle" font-size="14" font-weight="600" style="fill:var(--teal)">DEV: 96 questions</text>
+  <text x="190" y="160" text-anchor="middle" font-size="12">tune prompts and settings here</text>
+  <text x="190" y="190" text-anchor="middle" font-size="12">29 easy, 44 medium, 23 hard</text>
+  <text x="190" y="208" text-anchor="middle" font-size="12" class="sub">use as often as you like</text>
+  <rect x="380" y="115" width="340" height="105" rx="8" class="f-rose"/>
+  <text x="550" y="140" text-anchor="middle" font-size="14" font-weight="600" style="fill:var(--rose)">TEST: 54 questions</text>
+  <text x="550" y="160" text-anchor="middle" font-size="12">final exam, spend rarely</text>
+  <text x="550" y="190" text-anchor="middle" font-size="12">18 easy, 19 medium, 17 hard</text>
+  <text x="550" y="208" text-anchor="middle" font-size="12" class="sub">never tune on it</text>
+  <text x="20" y="252" font-size="12" font-weight="600">A paraphrase pair stays on one side (template commerce_02):</text>
+  <rect x="20" y="262" width="340" height="52" rx="6" class="f-plain"/>
+  <text x="190" y="283" text-anchor="middle" font-size="12">"How many orders are there</text>
+  <text x="190" y="300" text-anchor="middle" font-size="12">in each status?"</text>
+  <rect x="20" y="322" width="340" height="52" rx="6" class="f-plain"/>
+  <text x="190" y="343" text-anchor="middle" font-size="12">"Give me a count of our orders</text>
+  <text x="190" y="360" text-anchor="middle" font-size="12">broken down by their status."</text>
+  <path d="M360 288L385 288L385 342L360 342" class="line"/>
+  <path d="M385 315L420 315" class="line" marker-end="url(#evalset_a)"/>
+  <text x="560" y="300" text-anchor="middle" font-size="12" class="sub">Both go to DEV together, so the</text>
+  <text x="560" y="318" text-anchor="middle" font-size="12" class="sub">model cannot memorise one wording</text>
+  <text x="560" y="336" text-anchor="middle" font-size="12" class="sub">in dev and meet the twin in test.</text>
+</svg>
+</div>
+<p class="cap">Splitting by template (not by question) keeps paraphrases together, so the test score measures new question types, and both sides keep a similar easy/medium/hard mix.</p>
+
   <h3>How the work was organised (orchestration)</h3>
   <ul class="steps">
     <li><b>Orchestrator (me)</b> built the format, the loader, the helper scripts (<code>show_schema</code>, <code>run_sql</code>, <code>check_golden</code>) and one shared brief with the rules, definitions and pitfalls. Doing this once, in a file, kept each agent's prompt short and the instructions identical.</li>
@@ -783,14 +1177,46 @@ enums:
       <tr><td>Rounding mismatch</td><td>golden 19.4, true 19.39, a model answering 19.39 fails</td><td>Compare numbers with a 0.05 tolerance instead of rounding both sides</td></tr>
     </tbody></table></div>
   <h3>The scoring rule (execution accuracy)</h3>
-  <p>Rows are compared, not SQL text. Columns match in any order but their count must agree; row order is ignored unless the question is a ranking; numbers match within 0.05; booleans never equal numbers (in Python <code>True == 1</code>, a bug our own test caught); dates compare as text. Percent and fraction are different answers on purpose.</p>
-  <div class="callout warn"><b>Seed artifacts the writers noticed:</b> all 133 lost sales deals share one close date, and two marketing channels show 100% lead conversion. These make some questions weak tests and are on the list to fix in the seed.</div>
+  <p>Rows are compared, not SQL text. Columns match in any order but their count must agree (so an extra column makes a correct answer fail); row order is ignored unless the question is a ranking; numbers match within 0.05; booleans never equal numbers (in Python <code>True == 1</code>, a bug our own test caught); dates compare as text. Percent and fraction are different answers on purpose.</p>
+  <div class="callout warn"><b>Seed artifacts the writers noticed:</b> all 133 lost sales deals share one close date, and two marketing channels show 100% lead conversion. These make some questions weak tests and are on the list to fix in the seed. <b>Fixed since:</b> both came from the once-per-query random() bug in the seed (see "Trusting the numbers").</div>
+  <div class="callout warn"><b>Honest limit of the 150-item set.</b> 130 of the 140 templates have a single item, so "split by template" is in practice a split by question, and the test split does not measure how well the model handles rewordings of a known question. The test split is also lopsided (4 support items, 15 sales_hr). One item is about 1.85 points of the 54. See <code>docs/results/007-eval-gap-analysis.md</code>.</div>
 </section>
 
 <section id="baseline">
   <span class="lvl l-w">Working</span>
   <h2>First measurement: the untrained 1.5B model on our hardware</h2>
+  <div class="callout tip"><b>Update 2026-11-07.</b> This is the historical first baseline, kept because it explains the later choices. The 1.5B model is no longer the primary: Qwen3-4B-Instruct-2507 is (see "Bake-off"). On the harder 150-item set the 4B model scores 63.5% on dev (n=96), so the 70% target is still not met. The 1.5B model stays as a fallback.</div>
   <p class="lead">Before training anything we measured the base model (Qwen2.5-Coder-1.5B-Instruct, Q4_K_M, served by llama.cpp on the RTX 3050) on the 50 golden questions with no retrieval and no repair loop. This is the number every later improvement has to beat. Run on 2026-11-06, prompt version v1, temperature 0.</p>
+  <!--frag:baseline-->
+<div class="diagram">
+<svg viewBox="0 0 760 320" role="img" aria-label="Two funnels: old 1.5B model on 50 questions 100, 76, 52 percent; new 4B model on 96 dev questions 100, 85.4, 63.5 percent.">
+  <text x="190" y="24" text-anchor="middle" font-size="13" font-weight="600">Old: Qwen2.5-Coder 1.5B</text>
+  <text x="190" y="42" text-anchor="middle" font-size="12" class="sub">50 questions, all tables in prompt</text>
+  <rect x="20" y="58" width="340" height="44" rx="6" class="f-violet"/>
+  <text x="190" y="85" text-anchor="middle" font-size="12">Valid JSON: 100%</text>
+  <rect x="20" y="114" width="258" height="44" rx="6" class="f-amber"/>
+  <text x="149" y="141" text-anchor="middle" font-size="12">Runs without error: 76%</text>
+  <rect x="20" y="170" width="177" height="44" rx="6" class="f-green"/>
+  <text x="108" y="197" text-anchor="middle" font-size="12">Correct rows: 52%</text>
+  <text x="570" y="24" text-anchor="middle" font-size="13" font-weight="600">New: Qwen3-4B, no repair</text>
+  <text x="570" y="42" text-anchor="middle" font-size="12" class="sub">96 dev questions</text>
+  <rect x="400" y="58" width="340" height="44" rx="6" class="f-violet"/>
+  <text x="570" y="85" text-anchor="middle" font-size="12">Valid JSON: 100%</text>
+  <rect x="400" y="114" width="290" height="44" rx="6" class="f-amber"/>
+  <text x="545" y="141" text-anchor="middle" font-size="12">Runs without error: 85.4%</text>
+  <rect x="400" y="170" width="216" height="44" rx="6" class="f-green"/>
+  <text x="508" y="197" text-anchor="middle" font-size="12">Correct rows: 63.5%</text>
+  <text x="400" y="244" font-size="12" font-weight="600">Correct, by difficulty (new):</text>
+  <text x="400" y="264" font-size="12">easy 27 of 29</text>
+  <text x="400" y="282" font-size="12">medium 26 of 44</text>
+  <text x="400" y="300" font-size="12">hard 8 of 23</text>
+  <text x="20" y="244" font-size="12" class="sub">Each bar is a stricter test: valid JSON,</text>
+  <text x="20" y="262" font-size="12" class="sub">then the database accepts it, then the</text>
+  <text x="20" y="280" font-size="12" class="sub">rows are right.</text>
+</svg>
+</div>
+<p class="cap">Bigger model and a bigger, harder question set: the old and new numbers are not comparable, so read each funnel on its own.</p>
+
   <div class="tablebox"><table>
     <thead><tr><th>Setup</th><th>Valid JSON</th><th>Runs on DB</th><th><b>Execution accuracy</b></th><th>Easy / Medium / Hard</th><th>p50 / p95 latency</th></tr></thead>
     <tbody>
@@ -811,16 +1237,108 @@ enums:
 <section id="repair">
   <span class="lvl l-w">Working</span>
   <h2>Verify and repair: trust, but let the database check</h2>
+  <!--frag:repair-->
+<div class="diagram">
+<svg viewBox="0 0 760 380" role="img" aria-label="Repair loop: model writes SQL, Guard, database plan check; on error the error and real columns go back for a second try. One retry raises correct rows from 63.5 to 67.7 percent but p95 latency from 9.3 to 17.2 seconds.">
+  <defs><marker id="repair_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect x="20" y="30" width="150" height="56" rx="8" class="f-violet"/>
+  <text x="95" y="54" text-anchor="middle" font-size="12" font-weight="600">Model writes SQL</text>
+  <text x="95" y="72" text-anchor="middle" font-size="12" class="sub">~7 s</text>
+  <path d="M170 58L198 58" class="line" marker-end="url(#repair_a)"/>
+  <rect x="200" y="30" width="90" height="56" rx="8" class="f-rose"/>
+  <text x="245" y="63" text-anchor="middle" font-size="12" font-weight="600">Guard</text>
+  <path d="M290 58L318 58" class="line" marker-end="url(#repair_a)"/>
+  <rect x="320" y="30" width="170" height="56" rx="8" class="f-amber"/>
+  <text x="405" y="54" text-anchor="middle" font-size="12" font-weight="600">Database EXPLAIN</text>
+  <text x="405" y="72" text-anchor="middle" font-size="12" class="sub">plan check, no run</text>
+  <path d="M490 58L518 58" class="line" marker-end="url(#repair_a)"/>
+  <rect x="520" y="30" width="110" height="56" rx="8" class="f-green"/>
+  <text x="575" y="54" text-anchor="middle" font-size="12" font-weight="600">OK: run it</text>
+  <text x="575" y="72" text-anchor="middle" font-size="12" class="sub">return rows</text>
+  <path d="M405 86L405 148" class="line" marker-end="url(#repair_a)"/>
+  <text x="415" y="122" font-size="12" class="sub">error</text>
+  <rect x="270" y="150" width="270" height="62" rx="8" class="f-amber"/>
+  <text x="405" y="174" text-anchor="middle" font-size="12" font-weight="600">Send back to the model:</text>
+  <text x="405" y="192" text-anchor="middle" font-size="12">the error + the real column list</text>
+  <path d="M270 181L95 181L95 88" class="line" marker-end="url(#repair_a)"/>
+  <text x="180" y="232" text-anchor="middle" font-size="12" class="sub">second try (+~7 s)</text>
+  <text x="180" y="250" text-anchor="middle" font-size="12" class="sub">max retries: configurable</text>
+  <rect x="20" y="272" width="720" height="92" rx="8" class="f-plain"/>
+  <text x="40" y="294" font-size="12" font-weight="600">One retry, dev n=96</text>
+  <text x="400" y="294" text-anchor="middle" font-size="12" font-weight="600">No repair</text>
+  <text x="540" y="294" text-anchor="middle" font-size="12" font-weight="600">With repair</text>
+  <text x="40" y="316" font-size="12">Runs without error</text>
+  <text x="400" y="316" text-anchor="middle" font-size="12">85.4%</text>
+  <text x="540" y="316" text-anchor="middle" font-size="12">94.8%</text>
+  <text x="40" y="336" font-size="12">Correct rows</text>
+  <text x="400" y="336" text-anchor="middle" font-size="12">63.5%</text>
+  <text x="540" y="336" text-anchor="middle" font-size="12">67.7%</text>
+  <text x="40" y="356" font-size="12">p95 latency</text>
+  <text x="400" y="356" text-anchor="middle" font-size="12">9.3 s</text>
+  <text x="540" y="356" text-anchor="middle" font-size="12">17.2 s</text>
+  <text x="660" y="336" text-anchor="middle" font-size="12" class="sub">small gain,</text>
+  <text x="660" y="356" text-anchor="middle" font-size="12" class="sub">big time cost</text>
+</svg>
+</div>
+<p class="cap">The loop turns most database errors into a second chance, but each retry costs another model call, so latency nearly doubles for a few extra correct answers.</p>
+
   <p><b>Idea:</b> a small model often invents a column. Ask the database to <i>plan</i> the query (<code>EXPLAIN</code>, never <code>EXPLAIN ANALYZE</code>, which would run it). Planning is milliseconds and finds bad columns, bad types and bad syntax. If it fails, send the model the error plus real facts (the true column list of the tables it used, and which table a missing column actually lives in) and let it retry, at most twice.</p>
   <p><b>Analogy:</b> a spell-checker that also hands you the dictionary page. Files: <code>validation/verify.py</code> (Guard, then EXPLAIN, then hints), <code>graph/repair.py</code> (the bounded loop, tested with fake model and DB), <code>build_repair_message</code> in the one prompt builder.</p>
   <div class="callout"><b>What we measured (dev split, 33 questions):</b> queries that run rose 76% to 91%, but correct answers only 51.5% to 54.5% (one question). Most remaining mistakes are <i>valid but wrong</i> SQL (wrong filter, wrong definition), which no error message can reveal. Retries also pushed p95 latency from 4.2 s to 12.4 s, over the 10 s budget. So repair is a safety net that hides crashes, not an accuracy lever; fine-tuning is the lever.</div>
+  <div class="callout tip"><b>Update 2026-11-07: the same test on the 150-item set (4B model, dev n=96).</b> No repair: 63.5% correct, 85.4% run. One repair retry: 67.7% correct (4 fixed, 0 broken), 94.8% run. Four questions out of 96 is not statistically significant (sign test p = 0.125), and p95 latency rose from 9.3 s to 17.2 s. Repair is therefore off by default. It is a plain bounded loop (<code>graph/repair.py</code>, <code>MAX_RETRIES = 2</code>), not LangGraph. Details: <code>docs/results/004-bigger-set-reality-check.md</code>.</div>
   <div class="callout warn"><b>Gotchas:</b> (1) database errors for <code>alias.column</code> have no quotes, so our first hint pattern missed exactly the hard cases; (2) hints must never list personal columns; (3) the dev/test split (<code>validation/splits.py</code>, fixed hash of the template name) exists so we tune on dev and spend test only once.</div>
 </section>
 
 <section id="bakeoff">
   <span class="lvl l-a">Advanced</span>
   <h2>Bake-off, latency and the API</h2>
-  <p><b>Bake-off:</b> same prompt, same questions, same scorer; only the model file changes. On the dev split the 4B model (Qwen3-4B-Instruct-2507, Q4_K_M, 2.5 GB) scored 84.8% against 51.5% for the 1.5B model, because the business rules (MRR statuses, open tickets, definitions) are language understanding, not SQL syntax. The price: answers take about 6.6 s instead of 3.2 s and nearly fill the 4 GB GPU. Full table: <code>docs/results/003-model-bakeoff.md</code>.</p>
+  <!--frag:bakeoff-->
+<div class="diagram">
+<svg viewBox="0 0 740 350" role="img" aria-label="The 4B model takes about twice as long per answer as the 1.5B model and uses almost all of the 4.1 GB GPU memory.">
+  <defs><marker id="bakeoff_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text x="20" y="22" font-size="13" font-weight="600">Time per answer (seconds)</text>
+  <text x="250" y="22" class="sub" font-size="11">1.5B: 33 questions. 4B: dev set, 96 questions.</text>
+  <text x="160" y="59" text-anchor="end" font-size="12">1.5B median</text>
+  <rect x="170" y="44" width="153.6" height="22" rx="3" class="f-violet"/>
+  <text x="317" y="59" text-anchor="end" font-size="12">3.2 s</text>
+  <text x="160" y="87" text-anchor="end" font-size="12">1.5B p95</text>
+  <rect x="170" y="72" width="201.6" height="22" rx="3" class="f-plain"/>
+  <text x="365" y="87" text-anchor="end" font-size="12">4.2 s</text>
+  <text x="160" y="123" text-anchor="end" font-size="12">4B median</text>
+  <rect x="170" y="108" width="331.2" height="22" rx="3" class="f-violet"/>
+  <text x="495" y="123" text-anchor="end" font-size="12">6.9 s</text>
+  <text x="160" y="151" text-anchor="end" font-size="12">4B p95</text>
+  <rect x="170" y="136" width="446.4" height="22" rx="3" class="f-plain"/>
+  <text x="610" y="151" text-anchor="end" font-size="12">9.3 s</text>
+  <line x1="650" y1="36" x2="650" y2="166" class="line" stroke-dasharray="5 4"/>
+  <text x="650" y="32" text-anchor="middle" font-size="11" style="fill:var(--rose)">10 s budget</text>
+  <line x1="170" y1="166" x2="650" y2="166" class="line"/>
+  <text x="170" y="182" text-anchor="middle" class="sub" font-size="11">0</text>
+  <text x="266" y="182" text-anchor="middle" class="sub" font-size="11">2</text>
+  <text x="362" y="182" text-anchor="middle" class="sub" font-size="11">4</text>
+  <text x="458" y="182" text-anchor="middle" class="sub" font-size="11">6</text>
+  <text x="554" y="182" text-anchor="middle" class="sub" font-size="11">8</text>
+  <text x="650" y="182" text-anchor="middle" class="sub" font-size="11">10</text>
+
+  <text x="20" y="218" font-size="13" font-weight="600">GPU memory (GB, bars to scale)</text>
+  <text x="160" y="247" text-anchor="end" font-size="12">GPU total</text>
+  <rect x="170" y="232" width="471.5" height="22" rx="3" class="f-plain"/>
+  <text x="406" y="247" text-anchor="middle" font-size="12">4.1 GB</text>
+  <text x="160" y="275" text-anchor="end" font-size="12">1.5B model file</text>
+  <rect x="170" y="260" width="126.5" height="22" rx="3" class="f-violet"/>
+  <text x="233" y="275" text-anchor="middle" font-size="12">~1.1 GB</text>
+  <text x="160" y="303" text-anchor="end" font-size="12">4B model file</text>
+  <rect x="170" y="288" width="287.5" height="22" rx="3" class="f-violet"/>
+  <text x="313" y="303" text-anchor="middle" font-size="12">2.5 GB</text>
+  <text x="160" y="331" text-anchor="end" font-size="12">4B server running</text>
+  <rect x="170" y="316" width="433.6" height="22" rx="3" class="f-violet"/>
+  <text x="387" y="331" text-anchor="middle" font-size="12">3.77 GB (8k context)</text>
+  <text x="612" y="331" font-size="12" style="fill:var(--rose)">~0.3 GB free</text>
+</svg>
+</div>
+<p class="cap">The bigger model understands the business rules but costs twice the time per answer and almost all of the GPU.</p>
+
+  <p><b>Bake-off:</b> same prompt, same questions, same scorer; only the model file changes. On the dev split the 4B model (Qwen3-4B-Instruct-2507, Q4_K_M, 2.5 GB) scored 84.8% against 51.5% for the 1.5B model, because the business rules (MRR statuses, open tickets, definitions) are language understanding, not SQL syntax. The price: answers take about 6.6 s instead of 3.2 s and nearly fill the 4 GB GPU. Full table: <code>docs/results/003-model-bakeoff.md</code>. <b>Those numbers were too optimistic:</b> they came from 33 dev questions (and 76.5% on 17 test questions) written alongside the dictionary. On the 150-item set the same 4B model scores 63.5% on dev (n=96): easy 27/29, medium 26/44, hard 8/23.</p>
   <p><b>Where the seconds go:</b> a cold 3,500-token prompt costs about 2.7 s to read, but the server caches a repeated prefix (our context comes before the question), so a warm read costs 0.04 s. What remains is generation at about 25 ms per token, so a retry costs a whole new answer. Therefore the latency levers are <i>shorter answers</i> (prompt v2 drops the redundant <code>tables_used</code> field; we read the tables from the SQL with sqlglot) and not re-reading the prompt.</p>
   <p><b>API and UI:</b> <code>graph/pipeline.py: answer_question</code> is the one function that runs the whole path (context, generate, verify/repair, guarded run). <code>api/main.py</code> (FastAPI) wraps it; <code>app/streamlit_app.py</code> only calls the API over HTTP. The red-team attacks are replayed <i>through the API</i> in <code>tests/api</code>: a fake model returns each attack and the test asserts nothing ran.</p>
   <div class="callout warn"><b>Gotcha:</b> VRAM headroom is about 300 MB, so any larger context or a second model on the GPU will crash the server.</div>
@@ -829,6 +1347,62 @@ enums:
 <section id="trust">
   <span class="lvl l-a">Advanced</span>
   <h2>Trusting the numbers: split, noise and a seed bug</h2>
+  <!--frag:trust-->
+<div class="diagram">
+<svg viewBox="0 0 740 340" role="img" aria-label="Each score drawn with its 95 percent range; the ranges are wide and the 70 percent target falls inside most of them.">
+  <defs><marker id="trust_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect x="8" y="198" width="724" height="56" rx="6" class="f-blue"/>
+  <line x1="498" y1="40" x2="498" y2="304" class="line" stroke-dasharray="5 4"/>
+  <text x="498" y="30" text-anchor="middle" font-size="11" style="fill:var(--rose)">70% target</text>
+
+  <text x="195" y="68" text-anchor="end" font-size="12" font-weight="600">Small model, 33 q</text>
+  <text x="195" y="84" text-anchor="end" class="sub" font-size="11">17/33: 51.5% (35-68)</text>
+  <line x1="247.4" y1="72" x2="480" y2="72" class="line"/>
+  <line x1="247.4" y1="65" x2="247.4" y2="79" class="line"/>
+  <line x1="480" y1="65" x2="480" y2="79" class="line"/>
+  <circle cx="364.8" cy="72" r="6" class="f-violet"/>
+
+  <text x="195" y="120" text-anchor="end" font-size="12" font-weight="600">Big model, first 33 q</text>
+  <text x="195" y="136" text-anchor="end" class="sub" font-size="11">28/33: 84.8% (69-93)</text>
+  <line x1="491.5" y1="124" x2="665.8" y2="124" class="line"/>
+  <line x1="491.5" y1="117" x2="491.5" y2="131" class="line"/>
+  <line x1="665.8" y1="117" x2="665.8" y2="131" class="line"/>
+  <circle cx="604.6" cy="124" r="6" class="f-violet"/>
+
+  <text x="195" y="172" text-anchor="end" font-size="12" font-weight="600">Big model, 17 test q</text>
+  <text x="195" y="188" text-anchor="end" class="sub" font-size="11">13/17: 76.5% (53-90)</text>
+  <line x1="373.4" y1="176" x2="644.9" y2="176" class="line"/>
+  <line x1="373.4" y1="169" x2="373.4" y2="183" class="line"/>
+  <line x1="644.9" y1="169" x2="644.9" y2="183" class="line"/>
+  <circle cx="544.8" cy="176" r="6" class="f-violet"/>
+
+  <text x="195" y="224" text-anchor="end" font-size="12" font-weight="600">Big model, 96 q (new set)</text>
+  <text x="195" y="240" text-anchor="end" class="sub" font-size="11">61/96: 63.5% (54-73)</text>
+  <line x1="379.9" y1="228" x2="516" y2="228" class="line"/>
+  <line x1="379.9" y1="221" x2="379.9" y2="235" class="line"/>
+  <line x1="516" y1="221" x2="516" y2="235" class="line"/>
+  <circle cx="451.2" cy="228" r="6" class="f-violet"/>
+
+  <text x="195" y="276" text-anchor="end" font-size="12" font-weight="600">Same + 1 retry</text>
+  <text x="195" y="292" text-anchor="end" class="sub" font-size="11">65/96: 67.7% (58-76)</text>
+  <line x1="410.2" y1="280" x2="542.6" y2="280" class="line"/>
+  <line x1="410.2" y1="273" x2="410.2" y2="287" class="line"/>
+  <line x1="542.6" y1="273" x2="542.6" y2="287" class="line"/>
+  <circle cx="481.4" cy="280" r="6" class="f-violet"/>
+
+  <line x1="210" y1="306" x2="714" y2="306" class="line"/>
+  <text x="210" y="324" text-anchor="middle" class="sub" font-size="11">30%</text>
+  <text x="282" y="324" text-anchor="middle" class="sub" font-size="11">40%</text>
+  <text x="354" y="324" text-anchor="middle" class="sub" font-size="11">50%</text>
+  <text x="426" y="324" text-anchor="middle" class="sub" font-size="11">60%</text>
+  <text x="498" y="324" text-anchor="middle" class="sub" font-size="11">70%</text>
+  <text x="570" y="324" text-anchor="middle" class="sub" font-size="11">80%</text>
+  <text x="642" y="324" text-anchor="middle" class="sub" font-size="11">90%</text>
+  <text x="714" y="324" text-anchor="middle" class="sub" font-size="11">100%</text>
+</svg>
+</div>
+<p class="cap">Wide bars mean we know little: with 96 questions the true score could be anywhere in the bar, and the 70% target sits inside most of them.</p>
+
   <p><b>Dev/test split:</b> every golden question belongs to a template; <code>validation/splits.py</code> assigns each template to dev or test with a fixed hash, so paraphrases never straddle the line and nobody can steer a hard question to one side. We tune on dev; test is spent rarely, otherwise it silently becomes a second dev set.</p>
   <p><b>Noise:</b> with 17 questions one answer is 6 points and the 95% interval is about +/-20, so "76.5% vs a 70% target" is not a pass. That is why we grew the set to 150 items (96 dev, 54 test). A reviewer model then found 16 weak tests where a <i>wrong</i> query would still score as right (a threshold that filters nothing, a 3-way tie decided by a hidden ORDER BY). A good golden question changes its answer when the query is wrong; we test that by running a plausible wrong variant.</p>
   <p><b>The seed bug:</b> in PostgreSQL a volatile <code>random()</code> that does not mention the outer row is evaluated <i>once</i> for the whole query, so 400 prospect leads got one shared date, all employees one hire date, and email events were all-or-nothing. We found it because a metric looked implausible (133 lost deals closing the same instant). Fix: <code>random() + 0 * row.id</code>; checks 37-39 now fail if it returns.</p>
@@ -836,10 +1410,210 @@ enums:
 
 
 
+<section id="recall">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Retrieval: BM25 and the FK walk, and what "recall@6" really measures</h2>
+  <p class="lead">Before the model sees a schema, retrieval picks the few tables it needs. Our retriever has two steps. <b>BM25</b> scores each table's "document" (its name, dictionary description, synonyms, business terms and non-PII column names) against the question's words, rewarding rare words like <code>mrr_cents</code>. The <b>FK graph walk</b> then adds tables linked by foreign keys to the seeds, so a bridge table such as <code>order_items</code> is not lost.</p>
+  <!--frag:recall-->
+<div class="diagram">
+<svg viewBox="0 0 740 430" role="img" aria-label="Toy foreign-key graph of nine real tables for the question revenue from enterprise customers this month: three tables picked by word match, two added by one foreign-key hop, four left out.">
+  <defs><marker id="recall_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text x="20" y="26" font-size="13" font-weight="600">Question: "revenue from enterprise customers this month"</text>
+  <text x="20" y="44" class="sub" font-size="11">Lines are foreign keys. Which tables get picked is an illustration, not a measured run.</text>
+
+  <line x1="158" y1="110" x2="232" y2="110" class="line"/>
+  <line x1="348" y1="110" x2="422" y2="110" class="line"/>
+  <line x1="538" y1="110" x2="592" y2="110" class="line"/>
+  <line x1="290" y1="127" x2="290" y2="193" class="line"/>
+  <line x1="480" y1="127" x2="480" y2="193" class="line"/>
+  <line x1="650" y1="127" x2="650" y2="193" class="line"/>
+  <line x1="305" y1="227" x2="350" y2="293" class="line"/>
+  <line x1="420" y1="293" x2="460" y2="227" class="line"/>
+
+  <rect x="42" y="93" width="116" height="34" rx="6" class="f-plain"/><text x="100" y="115" text-anchor="middle" font-size="12">users</text>
+  <rect x="232" y="93" width="116" height="34" rx="6" class="f-teal"/><text x="290" y="115" text-anchor="middle" font-size="12" font-weight="600">organizations</text>
+  <rect x="422" y="93" width="116" height="34" rx="6" class="f-amber"/><text x="480" y="115" text-anchor="middle" font-size="12" font-weight="600">orders</text>
+  <rect x="592" y="93" width="116" height="34" rx="6" class="f-plain"/><text x="650" y="115" text-anchor="middle" font-size="12">order_items</text>
+  <rect x="232" y="193" width="116" height="34" rx="6" class="f-teal"/><text x="290" y="215" text-anchor="middle" font-size="12" font-weight="600">subscriptions</text>
+  <rect x="422" y="193" width="116" height="34" rx="6" class="f-teal"/><text x="480" y="215" text-anchor="middle" font-size="12" font-weight="600">payments</text>
+  <rect x="592" y="193" width="116" height="34" rx="6" class="f-plain"/><text x="650" y="215" text-anchor="middle" font-size="12">products</text>
+  <rect x="327" y="293" width="116" height="34" rx="6" class="f-amber"/><text x="385" y="315" text-anchor="middle" font-size="12" font-weight="600">invoices</text>
+  <rect x="42" y="293" width="116" height="34" rx="6" class="f-plain"/><text x="100" y="315" text-anchor="middle" font-size="12">plans</text>
+  <text x="100" y="342" text-anchor="middle" class="sub" font-size="11">no foreign key at all</text>
+
+  <rect x="20" y="364" width="14" height="14" rx="3" class="f-teal"/><text x="40" y="376" font-size="11">picked by word match (BM25)</text>
+  <rect x="250" y="364" width="14" height="14" rx="3" class="f-amber"/><text x="270" y="376" font-size="11">added by 1 foreign-key hop</text>
+  <rect x="470" y="364" width="14" height="14" rx="3" class="f-plain"/><text x="490" y="376" font-size="11">not needed</text>
+
+  <text x="20" y="400" font-size="12" font-weight="600">Measured on all 150 golden questions (entry 005):</text>
+  <text x="20" y="418" font-size="12">mean recall@6 = 0.964; 139 of 150 have every needed table in the top 6.</text>
+</svg>
+</div>
+<p class="cap">Retrieval is wired into the pipeline and baseline script in the working tree (not yet committed), but recall@6 only shows the tables are present: accuracy with retrieval on has not been measured.</p>
+
+  <div class="grid">
+    <div class="card"><span class="chip c-teal">BM25</span><h3>Words, not meanings</h3><p>Stopwords are dropped and a trailing "s" is stripped, so "orders" and "order" match. PII columns never enter the index, so their names cannot steer retrieval.</p></div>
+    <div class="card"><span class="chip c-teal">FK walk</span><h3>Bounded and deterministic</h3><p>Foreign keys count as roads in both directions. The walk is limited by hops and by a cap on how many tables it may add. The same input always gives the same tables.</p></div>
+    <div class="card"><span class="chip c-amber">recall@6</span><h3>Share of needed tables found</h3><p>For each golden question: how many of the tables its gold SQL uses appear in the top 6 retrieved tables. Measured mean is <b>0.964</b>, and <b>139 of 150</b> questions have every needed table in the top 6.</p></div>
+  </div>
+  <div class="callout warn"><b>recall@6 is a proxy, not the goal.</b> It checks that the right tables are <i>present</i>, not that the model uses them, writes correct SQL, or ignores the extra tables. Retrieval is necessary but not the main bottleneck: even with perfect table choice (the "oracle" run) the first baseline reached only 54%. When a wrong answer looks like a missing table, check the 11 uncovered questions first.</div>
+</section>
+
+<section id="datagen">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Training data: generate, verify, then leak-check</h2>
+  <p class="lead">Fine-tuning needs hundreds of question and SQL pairs for <i>our</i> schema. Writing them by hand is slow, and a model graded on questions it trained on learns nothing new. So the generator fills pattern templates from the introspected schema and the dictionary (<code>training/data_gen/templates.py</code>), then keeps only candidates that pass the filters. Output goes to <code>data/training/train.jsonl</code>, which is gitignored.</p>
+  <!--frag:datagen-->
+<div class="diagram">
+<svg viewBox="0 0 720 400" role="img" aria-label="Training data pipeline: read schema, fill patterns, run on the real database, filter against the golden set, write train.jsonl.">
+  <defs><marker id="datagen_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect x="20" y="20" width="200" height="56" rx="8" class="f-blue"/>
+  <text x="120.0" y="44.0" text-anchor="middle" font-size="12" font-weight="600">1. Read live schema</text>
+  <text x="120.0" y="60.0" text-anchor="middle" font-size="12" class="sub">tables, columns, FKs</text>
+  <line x1="220" y1="48" x2="250" y2="48" class="line" marker-end="url(#datagen_a)"/>
+  <rect x="250" y="12" width="450" height="72" rx="8" class="f-violet"/>
+  <text x="475" y="36" text-anchor="middle" font-size="12" font-weight="600">2. Fill question + SQL patterns</text>
+  <text x="475" y="54" text-anchor="middle" font-size="12" class="sub">count, group-by, top-N, joins via foreign keys,</text>
+  <text x="475" y="72" text-anchor="middle" font-size="12" class="sub">time windows, ratios, anti-join</text>
+  <line x1="475" y1="84" x2="475" y2="114" class="line" marker-end="url(#datagen_a)"/>
+  <rect x="250" y="114" width="450" height="72" rx="8" class="f-rose"/>
+  <text x="475" y="138" text-anchor="middle" font-size="12" font-weight="600">3. Run each on the real database</text>
+  <text x="475" y="156" text-anchor="middle" font-size="12" class="sub">through Guard + read-only role</text>
+  <line x1="475" y1="186" x2="475" y2="216" class="line" marker-end="url(#datagen_a)"/>
+  <rect x="250" y="216" width="450" height="72" rx="8" class="f-amber"/>
+  <text x="475" y="240" text-anchor="middle" font-size="12" font-weight="600">4. Keep only if valid</text>
+  <text x="475" y="258" text-anchor="middle" font-size="12" class="sub">1-100 rows, same result when run twice</text>
+  <line x1="475" y1="288" x2="475" y2="318" class="line" marker-end="url(#datagen_a)"/>
+  <rect x="250" y="318" width="450" height="72" rx="8" class="f-teal"/>
+  <text x="475" y="342" text-anchor="middle" font-size="12" font-weight="600">5. Leakage guard</text>
+  <text x="475" y="360" text-anchor="middle" font-size="12" class="sub">drop SQL shapes and near-duplicate</text>
+  <text x="475" y="376" text-anchor="middle" font-size="12" class="sub">questions found in the golden set</text>
+  <line x1="250" y1="354" x2="220" y2="354" class="line" marker-end="url(#datagen_a)"/>
+  <rect x="20" y="318" width="200" height="72" rx="8" class="f-green"/>
+  <text x="120" y="342" text-anchor="middle" font-size="12" font-weight="600" class="m">train.jsonl</text>
+  <text x="120" y="360" text-anchor="middle" font-size="12" class="sub">messages built by the</text>
+  <text x="120" y="376" text-anchor="middle" font-size="12" class="sub">same prompt builder as prod</text>
+  <text x="120" y="200" text-anchor="middle" font-size="12" class="sub">only examples that</text>
+  <text x="120" y="218" text-anchor="middle" font-size="12" class="sub">really ran survive</text>
+</svg>
+</div>
+<p class="cap">Every training example is executed on the real database, and anything that resembles an exam (golden) question is thrown away before training.</p>
+
+  <div class="grid">
+    <div class="card"><span class="chip c-green">1 Verify by running</span><h3>Execute every candidate</h3><p>Each SQL goes through the same Guard and read-only role as production, then runs against the database. Results are capped at 100 rows. A candidate that errors, is refused, or returns nothing useful is dropped and counted by reason. A wrong answer cannot enter the set because it was never executed.</p></div>
+    <div class="card"><span class="chip c-blue">2 Shape dedupe</span><h3>One example per SQL shape</h3><p>The SQL is normalised: literals become <code>?</code>, aliases disappear, case is lowered. Two candidates with the same shape teach the same lesson, so only one is kept. This stops the file filling with a hundred copies of "sum by month".</p></div>
+    <div class="card"><span class="chip c-rose">3 Leakage guard</span><h3>Keep clear of the eval set</h3><p>A shape that appears in the golden set is refused, and so is any question more than 90% similar (difflib ratio) to a golden question. Paraphrases of a test question are exactly what would inflate the score, so they are cut here, not discovered later.</p></div>
+  </div>
+  <div class="callout tip"><b>Why both checks.</b> Shape dedupe catches the same SQL with different words. Near-duplicate checking catches different SQL asked the same way. Neither alone is enough: a model can memorise wording as easily as it memorises queries.</div>
+  <p>Prompts come from the same <code>build_messages</code> function that production and eval use, so training sees exactly what serving will see. Dev and test templates are kept out of train by the frozen split in <code>t2sql.validation.splits</code>.</p>
+</section>
+
+<section id="qlora">
+  <span class="lvl l-a">Advanced</span>
+  <h2>QLoRA fine-tuning, and why loss is computed on the answer only</h2>
+  <p class="lead"><b>Status: written, not yet run.</b> The laptop's 4 GB GPU cannot train a 4B model, so training is meant for a free Colab or Kaggle GPU (<code>training/qlora_colab.py</code>). The first real run will probably need fixes to library versions or dtypes; each fix goes into <code>docs/results/</code>.</p>
+  <!--frag:qlora-->
+<div class="diagram">
+<svg viewBox="0 0 740 420" role="img" aria-label="QLoRA: a frozen 4-bit model with small trainable adapters, loss counted only on the answer, then export to GGUF for the laptop.">
+  <defs><marker id="qlora_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text x="20" y="24" text-anchor="start" font-size="12" font-weight="600">1. Frozen model, small learners</text>
+  <rect x="20" y="40" width="200" height="150" rx="6" class="f-blue"/>
+  <text x="120" y="62" text-anchor="middle" font-size="12" font-weight="600">Base model</text>
+  <text x="120" y="78" text-anchor="middle" font-size="12" class="sub">frozen, 4-bit (NF4)</text>
+  <rect x="45" y="100" width="150" height="36" rx="6" class="f-plain"/>
+  <text x="120" y="123" text-anchor="middle" font-size="12">one layer: weights W</text>
+  <text x="120" y="164" text-anchor="middle" font-size="12" class="sub">billions of weights</text>
+  <text x="120" y="180" text-anchor="middle" font-size="12" class="sub">never change</text>
+  <line x1="195" y1="118" x2="240" y2="86" class="line"/>
+  <line x1="195" y1="118" x2="240" y2="148" class="line"/>
+  <rect x="240" y="70" width="100" height="32" rx="6" class="f-violet"/>
+  <text x="290" y="91" text-anchor="middle" font-size="12" font-weight="600">A: r=16</text>
+  <rect x="240" y="134" width="100" height="32" rx="6" class="f-violet"/>
+  <text x="290" y="155" text-anchor="middle" font-size="12" font-weight="600">B: r=16</text>
+  <text x="290" y="194" text-anchor="middle" font-size="12" class="sub">only the small violet</text>
+  <text x="290" y="210" text-anchor="middle" font-size="12" class="sub">parts learn</text>
+  <text x="400" y="24" text-anchor="start" font-size="12" font-weight="600">2. One training example, as tokens</text>
+  <rect x="400" y="60" width="38" height="30" rx="6" class="f-plain" opacity="0.35"/>
+  <text x="419" y="79" text-anchor="middle" font-size="12" class="sub">sys</text>
+  <rect x="442" y="60" width="38" height="30" rx="6" class="f-plain" opacity="0.35"/>
+  <text x="461" y="79" text-anchor="middle" font-size="12" class="sub">rules</text>
+  <rect x="484" y="60" width="38" height="30" rx="6" class="f-plain" opacity="0.35"/>
+  <text x="503" y="79" text-anchor="middle" font-size="12" class="sub">user</text>
+  <rect x="526" y="60" width="38" height="30" rx="6" class="f-plain" opacity="0.35"/>
+  <text x="545" y="79" text-anchor="middle" font-size="12" class="sub">Q</text>
+  <rect x="568" y="60" width="38" height="30" rx="6" class="f-violet"/>
+  <text x="587" y="79" text-anchor="middle" font-size="12" class="m">{</text>
+  <rect x="610" y="60" width="38" height="30" rx="6" class="f-violet"/>
+  <text x="629" y="79" text-anchor="middle" font-size="12" class="m">sql</text>
+  <rect x="652" y="60" width="38" height="30" rx="6" class="f-violet"/>
+  <text x="671" y="79" text-anchor="middle" font-size="12" class="m">...</text>
+  <rect x="694" y="60" width="38" height="30" rx="6" class="f-violet"/>
+  <text x="713" y="79" text-anchor="middle" font-size="12" class="m">}</text>
+  <line x1="400" y1="100" x2="563" y2="100" class="line"/>
+  <text x="481" y="118" text-anchor="middle" font-size="12" class="sub">not graded</text>
+  <line x1="568" y1="100" x2="736" y2="100" class="line"/>
+  <text x="640" y="118" text-anchor="middle" font-size="12">graded (answer-only loss)</text>
+  <text x="400" y="150" text-anchor="start" font-size="12" class="sub">Prompt tokens are context only.</text>
+  <text x="400" y="168" text-anchor="start" font-size="12" class="sub">Loss counts only the assistant's JSON,</text>
+  <text x="400" y="186" text-anchor="start" font-size="12" class="sub">so it learns to answer, not to echo.</text>
+  <text x="20" y="250" text-anchor="start" font-size="12" font-weight="600">3. Export: from adapter to a model the laptop serves</text>
+  <rect x="10" y="264" width="448" height="26" rx="6" class="f-amber" opacity="0.5"/>
+  <text x="234" y="282" text-anchor="middle" font-size="12">Colab / Kaggle GPU</text>
+  <rect x="472" y="264" width="258" height="26" rx="6" class="f-green" opacity="0.5"/>
+  <text x="601" y="282" text-anchor="middle" font-size="12">Laptop (4 GB VRAM)</text>
+  <rect x="10" y="310" width="108" height="56" rx="6" class="f-violet"/>
+  <text x="64" y="334" text-anchor="middle" font-size="12" font-weight="600">LoRA</text>
+  <text x="64" y="352" text-anchor="middle" font-size="12" class="sub">adapter</text>
+  <line x1="118" y1="338" x2="132" y2="338" class="line" marker-end="url(#qlora_a)"/>
+  <rect x="132" y="310" width="108" height="56" rx="6" class="f-violet"/>
+  <text x="186" y="334" text-anchor="middle" font-size="12" font-weight="600">merge into</text>
+  <text x="186" y="352" text-anchor="middle" font-size="12" class="sub">base model</text>
+  <line x1="240" y1="338" x2="254" y2="338" class="line" marker-end="url(#qlora_a)"/>
+  <rect x="254" y="310" width="108" height="56" rx="6" class="f-violet"/>
+  <text x="308" y="334" text-anchor="middle" font-size="12" font-weight="600">convert</text>
+  <text x="308" y="352" text-anchor="middle" font-size="12" class="sub">to GGUF</text>
+  <line x1="362" y1="338" x2="376" y2="338" class="line" marker-end="url(#qlora_a)"/>
+  <rect x="376" y="310" width="108" height="56" rx="6" class="f-violet"/>
+  <text x="430" y="334" text-anchor="middle" font-size="12" font-weight="600">quantise</text>
+  <text x="430" y="352" text-anchor="middle" font-size="12" class="sub">Q4_K_M</text>
+  <line x1="484" y1="338" x2="498" y2="338" class="line" marker-end="url(#qlora_a)"/>
+  <rect x="498" y="310" width="108" height="56" rx="6" class="f-blue"/>
+  <text x="552" y="334" text-anchor="middle" font-size="12" font-weight="600">serve on</text>
+  <text x="552" y="352" text-anchor="middle" font-size="12" class="sub">laptop</text>
+  <line x1="606" y1="338" x2="620" y2="338" class="line" marker-end="url(#qlora_a)"/>
+  <rect x="620" y="310" width="108" height="56" rx="6" class="f-green"/>
+  <text x="674" y="334" text-anchor="middle" font-size="12" font-weight="600">re-measure</text>
+  <text x="674" y="352" text-anchor="middle" font-size="12" class="sub">on dev set</text>
+  <text x="20" y="404" text-anchor="start" font-size="12" class="sub">Status: script written (training/qlora_colab.py), not run yet.</text>
+</svg>
+</div>
+<p class="cap">Training changes only two tiny matrices per layer and scores only the answer; the result is merged, shrunk to 4-bit and measured again on the laptop.</p>
+
+  <div class="grid">
+    <div class="card"><span class="chip c-violet">QLoRA</span><h3>Small adapter, 4-bit base</h3><p>The base model is loaded in 4-bit precision to save memory. Only small LoRA matrices are trained on top, so the result is an adapter file of tens of megabytes, not a new full model.</p></div>
+    <div class="card"><span class="chip c-violet">SFT</span><h3>Supervised: show the answer</h3><p>Each training row is a chat (system, user, assistant). The model learns to reproduce the assistant turn, which holds the JSON with <code>sql</code> and <code>assumptions</code>.</p></div>
+    <div class="card"><span class="chip c-rose">Completion-only loss</span><h3>Grade the answer, not the prompt</h3><p>The prompt is long and has the same shape every time, so predicting it teaches nothing useful. Loss is masked to the final assistant message, so every gradient step pushes toward a better SQL answer.</p></div>
+    <div class="card"><span class="chip c-amber">Export</span><h3>Adapter, merge, GGUF, quantise</h3><p>The adapter is merged into the base, converted to GGUF, and quantised to Q4_K_M. What we score is the quantised file llama.cpp actually serves, because quantisation can move accuracy.</p></div>
+  </div>
+  <div class="callout warn"><b>Memorisation risk.</b> Training and eval share one schema, so a high dev score can come from memorised table facts rather than SQL skill. Read the test split before claiming progress, and spend it only once a dev result is worth reporting.</div>
+</section>
+
+<section id="redteam2">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Red-team lesson: the Guard has gaps, so the database is the backstop</h2>
+  <p class="lead">The Guard is a parser plus rules. Re-running the red-team set against it showed two attacks it let through (now closed with the rules <code>natural_join</code> and <code>unicode_escape</code>):<code>NATURAL JOIN</code> (it matches <code>email</code> and <code>full_name</code> without naming them, so counts reveal membership) and Unicode-escaped identifiers such as <code>U&amp;"em\0061il"</code>, which spell a PII column name without plain letters. Both are recorded in <code>data/eval/redteam.yaml</code>.</p>
+  <div class="grid">
+    <div class="card"><span class="chip c-rose">Gap in the Guard</span><h3>Valid SQL, unexpected meaning</h3><p>The parser sees a legal SELECT. The PII check looks at column names it can read, and a join that never names the column, or an escaped identifier, slips past it.</p></div>
+    <div class="card"><span class="chip c-green">Backstop</span><h3>The read-only role</h3><p>The role has SELECT only on non-PII columns (column-level grants generated from the dictionary). So <code>SELECT email</code> fails in the database even if the Guard misses it. That is defence in depth working as designed.</p></div>
+  </div>
+  <div class="callout tip"><b>The lesson.</b> No single layer is complete. A red-team set is only as good as the attacks written into it, so every new attack goes in the file and every layer is tested against it. Where one layer cannot be trusted alone, a second layer that does not depend on the first must still refuse the attack.</div>
+</section>
+
 <section id="ft">
   <span class="lvl l-w">Working</span>
   <h2>Fine-tuning a small model with QLoRA</h2>
-  <p class="lead">A base model (Qwen2.5-Coder) already knows SQL. Fine-tuning teaches <b>our</b> JSON format, strict Postgres style, how to patch from an error, and when to answer <code>MISSING_SCHEMA_KEY</code>.</p>
+  <div class="callout warn"><b>Status 2026-11-07: not run yet.</b> The training data generator exists (<code>training/data_gen/</code>; a local <code>data/training/train.jsonl</code> with 327 lines) and the Colab script is written (<code>training/qlora_colab.py</code>), but no fine-tune has been trained, so no accuracy number in this guide comes from a tuned model.</div>
+  <p class="lead">A base model (Qwen2.5-Coder or Qwen3-4B-Instruct) already knows SQL. Fine-tuning teaches <b>our</b> JSON format, strict Postgres style, how to patch from an error, and when to answer <code>MISSING_SCHEMA_KEY</code>.</p>
   <div class="diagram">
   <svg viewBox="0 0 700 230" role="img" aria-label="LoRA adapters on a frozen base model, QLoRA 4-bit">
     <defs><marker id="a6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
@@ -861,7 +1635,7 @@ enums:
   <h3>What one training example holds</h3>
   <pre><code>PROMPT   = question + exactly the context seen at run time
            (pruned DDL, dictionary rules, FK hints, dialect hints)
-RESPONSE = {"sql": "...", "tables_used": [...], "assumptions": [...]}
+RESPONSE = {"sql": "...", "assumptions": [...]}   # prompt v2; v1 also had tables_used
 Also include: distractor tables, MISSING_SCHEMA_KEY refusals,
              and (bad SQL + error message -> fixed SQL) pairs.</code></pre>
   <div class="callout warn"><b>Data rules that matter most.</b> (1) Execute every golden query on the seeded DB and drop failures. (2) Split train/test by <i>query template</i>, not randomly, or you test on memorized shapes. (3) Use the same prompt builder as production, or you get a silent train/serve mismatch. (4) Expect 1,000+ pairs. (5) T4 has no bf16: train in fp16 and save checkpoints to Drive.</div>
@@ -892,6 +1666,7 @@ Also include: distractor tables, MISSING_SCHEMA_KEY refusals,
 <section id="graph">
   <span class="lvl l-w">Working</span>
   <h2>LangGraph: a state machine with retries</h2>
+  <div class="callout warn"><b>Status 2026-11-07: designed, not used.</b> LangGraph is not a dependency yet. The retry loop that exists is a plain bounded Python loop in <code>src/t2sql/graph/repair.py</code>, called by the single entry point <code>answer_question</code> in <code>graph/pipeline.py</code>. The nodes below are the plan if branching (clarify, pause and resume) is added later.</div>
   <p class="lead">LangGraph runs <b>nodes</b> (Python functions) connected by <b>edges</b>, all reading and writing one shared <b>state</b>. Its strength here is the cycle: fail → patch → retry.</p>
   <div class="diagram">
   <svg viewBox="0 0 700 250" role="img" aria-label="LangGraph nodes">
@@ -934,7 +1709,7 @@ g.add_edge("patch_query", "validate_sql")</code></pre>
     <rect x="330" y="30" width="145" height="90" rx="10" class="f-rose"/><text x="402" y="56" text-anchor="middle" font-size="12" font-weight="700">3 Limits</text><text x="402" y="76" text-anchor="middle" font-size="10.5" class="sub">statement_timeout</text><text x="402" y="92" text-anchor="middle" font-size="10.5" class="sub">forced LIMIT</text>
     <rect x="490" y="30" width="140" height="90" rx="10" class="f-rose"/><text x="560" y="56" text-anchor="middle" font-size="12" font-weight="700">4 Hide PII</text><text x="560" y="76" text-anchor="middle" font-size="10.5" class="sub">not in dictionary</text><text x="560" y="92" text-anchor="middle" font-size="10.5" class="sub">blocked in parser</text>
   </svg></div>
-  <p>Layer 1 is already in <code>infra/postgres/init/01_roles.sh</code>: the <code>copilot_ro</code> role has <code>default_transaction_read_only = on</code> and a 10 s timeout. Defense in depth: any single layer can fail and the others still hold.</p>
+  <p>All four layers are built (parser, limits and PII in <code>validation/guard.py</code> and <code>executor.py</code>; see "The Guard, built"). Layer 1 is in <code>infra/postgres/init/01_roles.sh</code>: the <code>copilot_ro</code> role has <code>default_transaction_read_only = on</code> and a 10 s timeout. Defense in depth: any single layer can fail and the others still hold.</p>
   <div class="callout warn"><b>Prompt injection.</b> Text in the question or in data could try to override instructions. This is exactly why safety lives in code and database permissions, not in the prompt.</div>
 </section>
 
@@ -942,7 +1717,7 @@ g.add_edge("patch_query", "validate_sql")</code></pre>
   <span class="lvl l-w">Working</span>
   <h2>Evaluation: prove it works</h2>
   <ul class="steps">
-    <li>Build a test set of 100+ questions with golden SQL (<code>data/eval/</code>), split by template.</li>
+    <li>Build a test set of 100+ questions with golden SQL, split by template. <b>Built:</b> 150 items in <code>data/eval/golden/</code>, 96 dev and 54 test.</li>
     <li>Run generated and golden SQL; compare <b>result rows</b> (ignore column order/aliases), not SQL text. Metric: <b>execution accuracy</b>.</li>
     <li>Climb the ladder, recording the score at each rung: base model → + RAG → + fine-tune → + retry loop.</li>
     <li>Measure <b>retrieval recall@k</b> separately. Compare to a big hosted model so you know what the fine-tune truly buys.</li>
@@ -956,14 +1731,67 @@ g.add_edge("patch_query", "validate_sql")</code></pre>
     <rect x="400" y="25" width="110" height="155" rx="8" class="f-amber"/><text x="455" y="47" text-anchor="middle" font-size="11.5" font-weight="600">+ Retry loop</text><text x="455" y="63" text-anchor="middle" font-size="10" class="sub">self-correct</text>
     <text x="260" y="14" text-anchor="middle" font-size="10.5" class="sub">illustrative heights; your measured scores replace them</text>
   </svg></div>
+  <div class="callout tip"><b>Update 2026-11-07: rungs climbed so far.</b> Measured on dev (n=96): Qwen3-4B with all tables and no repair 63.5%; with one repair retry 67.7% (not significant). The RAG rung is measured only as recall@6 (0.964), not as accuracy. The fine-tune rung has not been run, and the test split (54 items) has not been scored on the new set.</div>
 </section>
 
 <section id="stack">
   <span class="lvl l-w">Working</span>
   <h2>API, model server, and UI</h2>
+  <!--frag:stack-->
+<div class="diagram">
+<svg viewBox="0 0 740 400" role="img" aria-label="Runtime stack: browser to Streamlit to FastAPI to the pipeline, which calls llama-server and Postgres, all on 127.0.0.1.">
+  <defs><marker id="stack_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <rect x="10" y="30" width="120" height="56" rx="6" class="f-plain"/>
+  <text x="70.0" y="52" text-anchor="middle" font-size="12" font-weight="600">Browser</text>
+  <text x="70.0" y="70" text-anchor="middle" font-size="12" class="sub">you ask</text>
+  <line x1="130" y1="58" x2="160" y2="58" class="line" marker-end="url(#stack_a)"/>
+  <rect x="160" y="30" width="170" height="64" rx="6" class="f-blue"/>
+  <text x="245.0" y="52" text-anchor="middle" font-size="12" font-weight="600">Streamlit UI</text>
+  <text x="245.0" y="70" text-anchor="middle" font-size="12" class="sub">127.0.0.1:8501</text>
+  <text x="245.0" y="86" text-anchor="middle" font-size="12" class="sub">only calls the API</text>
+  <line x1="330" y1="58" x2="370" y2="58" class="line" marker-end="url(#stack_a)"/>
+  <text x="350" y="50" text-anchor="middle" font-size="11" class="sub">HTTP</text>
+  <rect x="370" y="30" width="170" height="64" rx="6" class="f-blue"/>
+  <text x="455.0" y="52" text-anchor="middle" font-size="12" font-weight="600">FastAPI</text>
+  <text x="455.0" y="70" text-anchor="middle" font-size="12" class="sub">127.0.0.1:8000</text>
+  <text x="455.0" y="86" text-anchor="middle" font-size="12" class="sub">api/main.py</text>
+  <line x1="540" y1="62" x2="580" y2="62" class="line" marker-end="url(#stack_a)"/>
+  <text x="560" y="54" text-anchor="middle" font-size="11" class="sub">call</text>
+  <rect x="580" y="22" width="150" height="80" rx="6" class="f-teal"/>
+  <text x="655" y="44" text-anchor="middle" font-size="12" font-weight="600">pipeline.</text>
+  <text x="655" y="60" text-anchor="middle" font-size="12" font-weight="600">answer_question</text>
+  <text x="655" y="78" text-anchor="middle" font-size="12" class="sub">graph/pipeline.py</text>
+  <text x="655" y="94" text-anchor="middle" font-size="11" class="sub">retrieve, verify, guard</text>
+  <line x1="600" y1="102" x2="560" y2="170" class="line" marker-end="url(#stack_a)"/>
+  <line x1="680" y1="102" x2="680" y2="170" class="line" marker-end="url(#stack_a)"/>
+  <rect x="460" y="170" width="150" height="92" rx="6" class="f-violet"/>
+  <text x="535" y="192" text-anchor="middle" font-size="12" font-weight="600">llama-server</text>
+  <text x="535" y="210" text-anchor="middle" font-size="12" class="m">127.0.0.1:8080</text>
+  <text x="535" y="228" text-anchor="middle" font-size="12" class="sub">Qwen3-4B GGUF</text>
+  <text x="535" y="244" text-anchor="middle" font-size="12" class="sub">on the GPU</text>
+  <rect x="630" y="170" width="100" height="92" rx="6" class="f-green"/>
+  <text x="680" y="192" text-anchor="middle" font-size="12" font-weight="600">Postgres</text>
+  <text x="680" y="210" text-anchor="middle" font-size="11" class="m">127.0.0.1:</text>
+  <text x="680" y="226" text-anchor="middle" font-size="12" class="m">5432</text>
+  <text x="680" y="244" text-anchor="middle" font-size="12" class="sub">Docker</text>
+  <text x="500" y="150" text-anchor="end" font-size="11" class="m">/v1/chat/completions</text>
+  <text x="698" y="150" text-anchor="end" font-size="11" class="sub">SQL, read-only</text>
+  <text x="640" y="284" text-anchor="middle" font-size="11" class="m">role copilot_ro</text>
+  <text x="535" y="284" text-anchor="middle" font-size="11" class="sub">OpenAI-compatible</text>
+  <text x="535" y="298" text-anchor="middle" font-size="11" class="sub">HTTP JSON</text>
+  <rect x="20" y="200" width="400" height="120" rx="6" class="f-rose"/>
+  <text x="220" y="226" text-anchor="middle" font-size="12" font-weight="600">Rule: always 127.0.0.1, never localhost</text>
+  <text x="220" y="248" text-anchor="middle" font-size="12" class="sub">On Windows, localhost tries IPv6 first</text>
+  <text x="220" y="266" text-anchor="middle" font-size="12" class="sub">and hangs. Every service binds and</text>
+  <text x="220" y="284" text-anchor="middle" font-size="12" class="sub">connects over 127.0.0.1 (IPv4).</text>
+  <text x="20" y="360" text-anchor="start" font-size="12" class="sub">Model SQL never runs directly: Guard first, then the read-only role.</text>
+</svg>
+</div>
+<p class="cap">The UI never touches the model or database: it asks the API, and the pipeline alone talks to llama-server and to Postgres through a read-only login.</p>
+
   <div class="grid">
-    <div class="card"><span class="chip c-blue">FastAPI</span><h3>The backend</h3><p>Async web API with automatic request validation (Pydantic). Exposes endpoints like <code>POST /ask</code> and streams progress with SSE.</p></div>
-    <div class="card"><span class="chip c-blue">Streamlit</span><h3>The first UI</h3><p>Python chat screen built fast. It reruns the whole script on each click, so keep it thin: only call the API.</p></div>
+    <div class="card"><span class="chip c-blue">FastAPI</span><h3>The backend</h3><p>Async web API with automatic request validation (Pydantic). Built in <code>api/main.py</code>: <code>POST /ask</code> and <code>GET /health</code>. Streaming progress with SSE is not built.</p></div>
+    <div class="card"><span class="chip c-blue">Streamlit</span><h3>The first UI</h3><p>Python chat screen built fast. It reruns the whole script on each click, so keep it thin: only call the API. Built in <code>app/streamlit_app.py</code>; only smoke-tested so far.</p></div>
     <div class="card"><span class="chip c-violet">vLLM / llama.cpp</span><h3>Model server</h3><p>Runs the model in its own process. Our choice on this PC: llama.cpp (<code>llama-server</code>, GGUF). vLLM is the big-GPU alternative. See "Model serving".</p></div>
     <div class="card"><span class="chip c-blue">Registry</span><h3>Per-connection bundle</h3><p>A YAML profile per DB → dialect plug-in, retriever, DB pool, adapter name. The API takes a <code>connection_id</code>.</p></div>
   </div>
@@ -979,6 +1807,7 @@ g.add_edge("patch_query", "validate_sql")</code></pre>
 <section id="base">
   <span class="lvl l-w">Working</span>
   <h2>Choosing the base model: Qwen2.5-Coder vs Qwen3-4B</h2>
+  <div class="callout tip"><b>Update 2026-11-07: the choice is made.</b> The bake-off (<code>docs/results/003-model-bakeoff.md</code>) picked <b>Qwen3-4B-Instruct-2507, Q4_K_M</b> as primary. Qwen2.5-Coder-1.5B-Instruct is the earlier baseline and fallback, and Qwen3.5-4B stays parked. The reading below is the reasoning from before the bake-off; where it says "primary" or "challenger", the roles are now swapped.</div>
   <p class="lead">The base model is the starting brain we fine-tune. Three things decide the choice on this PC: <b>license</b>, <b>does it fit 4 GB VRAM</b>, and <b>does it train on a free Colab T4</b>.</p>
   <div class="tablebox"><table>
     <thead><tr><th></th><th>Qwen2.5-Coder-1.5B</th><th>Qwen2.5-Coder-3B</th><th>Qwen3-4B</th></tr></thead>
@@ -1002,8 +1831,8 @@ g.add_edge("patch_query", "validate_sql")</code></pre>
   <div class="tablebox"><table>
     <thead><tr><th>Model</th><th>License</th><th>Fit / training on free T4</th><th>SQL evidence</th><th>Verdict</th></tr></thead>
     <tbody>
-      <tr><td><b>Qwen2.5-Coder-1.5B-Instruct</b></td><td>Apache 2.0 (official repo tag)</td><td>Easy fit; mature QLoRA; fast</td><td>Base of SLM-SQL-1.5B: 67.08% BIRD dev after SFT + RL, with 64 samples per question (their setup, not ours)</td><td><span class="chip c-green">Primary</span></td></tr>
-      <tr><td><b>Qwen3-4B-Instruct-2507</b></td><td>Apache 2.0 per mirrors; verify on the official card</td><td>Tight (~3.4 GB est.); standard transformer so QLoRA tooling is mature; slower</td><td>Only general community fine-tunes found</td><td><span class="chip c-blue">Challenger</span></td></tr>
+      <tr><td><b>Qwen2.5-Coder-1.5B-Instruct</b></td><td>Apache 2.0 (official repo tag)</td><td>Easy fit; mature QLoRA; fast</td><td>Base of SLM-SQL-1.5B: 67.08% BIRD dev after SFT + RL, with 64 samples per question (their setup, not ours)</td><td><span class="chip c-blue">Baseline / fallback</span></td></tr>
+      <tr><td><b>Qwen3-4B-Instruct-2507</b></td><td>Apache 2.0 per mirrors; verify on the official card</td><td>Tight (~3.4 GB est.); standard transformer so QLoRA tooling is mature; slower</td><td>Only general community fine-tunes found</td><td><span class="chip c-green">Primary</span></td></tr>
       <tr><td>Qwen3.5-4B</td><td>Apache 2.0</td><td>Multimodal weights; hybrid DeltaNet layers with custom kernels (slow on T4); Unsloth advises <b>against</b> 4-bit QLoRA; its 4B LoRA recipe needs ~10 GB and bf16, which T4 lacks</td><td>One BIRD fine-tune, ~54-56% dev (self-reported)</td><td><span class="chip c-amber">Parked</span></td></tr>
       <tr><td>Phi-4-mini 3.8B / SmolLM3 3B</td><td>MIT / Apache 2.0</td><td>Should fit and train normally</td><td>No SQL measurements found</td><td><span class="chip c-amber">Backup</span></td></tr>
       <tr><td>Gemma 3 / 4 (4B)</td><td>Gemma custom terms</td><td>Fits</td><td>None for SQL</td><td><span class="chip c-rose">Skip</span> (custom license)</td></tr>
@@ -1011,7 +1840,7 @@ g.add_edge("patch_query", "validate_sql")</code></pre>
     </tbody></table></div>
   <div class="callout warn"><b>Correction:</b> use <b>Qwen3-4B-Instruct-2507</b>, not plain Qwen3-4B. The 2507 Instruct release is the non-thinking version, so the thinking-mode problem above disappears (verify on the official card).</div>
   <div class="callout"><b>What moves accuracy more than model choice.</b> The strongest small-model SQL papers (SLM-SQL, FINER-SQL 3B at 67.7% BIRD dev) all use: (1) supervised fine-tuning, then (2) <b>reinforcement learning with an execution reward</b> (GRPO: sample several answers, run them, reward the ones whose results are right), and (3) <b>sample many candidates, execute, vote</b> at inference. Their numbers rely on large training sets and heavy compute, so our gains will be smaller, but this is the advanced roadmap after the basic fine-tune works.</div>
-  <div class="callout tip"><b>Decision.</b> Reading cannot reveal a "perfect" model, because nobody has measured these on our schema, on a 4 GB GPU, with a small template-made dataset. Plan: <b>1)</b> build everything on Qwen2.5-Coder-1.5B-Instruct, <b>2)</b> train Qwen3-4B-Instruct-2507 on the same data as challenger, <b>3)</b> the eval picks the winner. Keep the model name in config. Revisit Qwen3.5-4B when its 4-bit/T4 tooling matures.</div>
+  <div class="callout tip"><b>Decision.</b> Reading cannot reveal a "perfect" model, because nobody has measured these on our schema, on a 4 GB GPU, with a small template-made dataset. The plan was: <b>1)</b> build everything on Qwen2.5-Coder-1.5B-Instruct, <b>2)</b> try Qwen3-4B-Instruct-2507 on the same eval, <b>3)</b> let the eval pick the winner. Outcome: the 4B model won the bake-off (see the update at the top of this section), so the QLoRA run, when it happens, targets it. Keep the model name in config. Revisit Qwen3.5-4B when its 4-bit/T4 tooling matures.</div>
   <div class="callout warn"><b>Do not use the base model's own benchmarks as proof.</b> Vendor claims like "4B rivals a larger model" are untested for our schema. Only our eval counts.</div>
 </section>
 
@@ -1038,14 +1867,14 @@ g.add_edge("patch_query", "validate_sql")</code></pre>
     <path d="M422 70H442" class="line" marker-end="url(#b1)"/>
     <rect x="444" y="40" width="124" height="60" rx="10" class="f-amber"/><text x="506" y="64" text-anchor="middle" font-size="11.5" font-weight="700">Quantize Q4_K_M</text><text x="506" y="82" text-anchor="middle" font-size="10" class="sub">~1 GB file</text>
     <path d="M568 70H588" class="line" marker-end="url(#b1)"/>
-    <rect x="590" y="40" width="164" height="60" rx="10" class="f-blue"/><text x="672" y="64" text-anchor="middle" font-size="11.5" font-weight="700">llama-server (local)</text><text x="672" y="82" text-anchor="middle" font-size="10" class="sub">http://localhost:8080/v1</text>
+    <rect x="590" y="40" width="164" height="60" rx="10" class="f-blue"/><text x="672" y="64" text-anchor="middle" font-size="11.5" font-weight="700">llama-server (local)</text><text x="672" y="82" text-anchor="middle" font-size="10" class="sub">http://127.0.0.1:8080/v1</text>
     <text x="380" y="130" text-anchor="middle" font-size="11" class="sub">Left half runs in the cloud once per model version; right half runs on your PC every day.</text>
   </svg></div>
   <pre><code># run the model on your GPU (-ngl 99 = offload all layers, -c = context tokens)
 llama-server -m models/t2sql-q4_k_m.gguf -ngl 99 -c 4096 --port 8080
 
 # our generation client just speaks the OpenAI-style HTTP API
-httpx.post("http://localhost:8080/v1/chat/completions", json={
+httpx.post("http://127.0.0.1:8080/v1/chat/completions", json={
     "model": "t2sql", "temperature": 0,
     "messages": [{"role": "user", "content": prompt}]})</code></pre>
   <h3>Why the Colab adapter cannot go straight to your PC</h3>
@@ -1097,7 +1926,7 @@ httpx.post("http://localhost:8080/v1/chat/completions", json={
   <div class="tablebox"><table>
     <thead><tr><th>Trade-off</th><th>Option A</th><th>Option B</th></tr></thead>
     <tbody>
-      <tr><td>Model size</td><td>1.5B: fast, cheap, easy fit, weaker joins</td><td>Qwen3-4B-Instruct-2507: stronger but tight on 4 GB and slower to train; 3B is non-commercial licensed; 7B does not fit</td></tr>
+      <tr><td>Model size</td><td>1.5B: fast, cheap, easy fit, weaker joins</td><td>Qwen3-4B-Instruct-2507: stronger but tight on 4 GB and slower to train; 3B is non-commercial licensed; 7B does not fit (<b>our pick after the bake-off</b>)</td></tr>
       <tr><td>Serving</td><td>vLLM: high throughput, hot-swap adapters, needs Linux + big GPU</td><td>llama.cpp GGUF: runs on Windows, CPU/GPU, small VRAM, one user at a time (our pick)</td></tr>
       <tr><td>Vector store</td><td>numpy/FAISS: simple, enough for 80 tables</td><td>vector DB: only if scale demands</td></tr>
       <tr><td>Retry depth</td><td>2 retries: bounded latency</td><td>more: diminishing returns</td></tr>
@@ -1154,18 +1983,51 @@ httpx.post("http://localhost:8080/v1/chat/completions", json={
 
 <section id="roadmap">
   <h2>Roadmap with what you learn at each step</h2>
+  <!--frag:roadmap-->
+<div class="diagram">
+<svg viewBox="0 0 740 420" role="img" aria-label="Project board: seven finished pieces, four built but unproven, five next steps.">
+  <defs><marker id="roadmap_a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="ah"/></marker></defs>
+  <text x="125" y="24" text-anchor="middle" font-size="13" font-weight="600" style="fill:var(--green)">Done (7)</text>
+  <text x="370" y="24" text-anchor="middle" font-size="13" font-weight="600" style="fill:var(--amber)">Built, not proven (4)</text>
+  <text x="615" y="24" text-anchor="middle" font-size="13" font-weight="600" style="fill:var(--blue)">Next (5)</text>
+  <line x1="20" y1="32" x2="230" y2="32" class="line"/>
+  <line x1="265" y1="32" x2="475" y2="32" class="line"/>
+  <line x1="510" y1="32" x2="720" y2="32" class="line"/>
+
+  <rect x="20" y="44" width="210" height="40" rx="6" class="f-green"/><text x="30" y="61" font-size="12" font-weight="600">Data + dictionary</text><text x="30" y="76" class="sub" font-size="11">36 tables, 8 metrics</text>
+  <rect x="20" y="92" width="210" height="40" rx="6" class="f-green"/><text x="30" y="109" font-size="12" font-weight="600">Guard, executor, grants</text><text x="30" y="124" class="sub" font-size="11">49 red-team attacks</text>
+  <rect x="20" y="140" width="210" height="40" rx="6" class="f-green"/><text x="30" y="157" font-size="12" font-weight="600">Golden set of 150</text><text x="30" y="172" class="sub" font-size="11">checked by execution</text>
+  <rect x="20" y="188" width="210" height="40" rx="6" class="f-green"/><text x="30" y="205" font-size="12" font-weight="600">Baseline + bake-off</text><text x="30" y="220" class="sub" font-size="11">1.5B vs 4B, entries 001-004</text>
+  <rect x="20" y="236" width="210" height="40" rx="6" class="f-green"/><text x="30" y="253" font-size="12" font-weight="600">Verify / repair loop</text><text x="30" y="268" class="sub" font-size="11">retry on a database error</text>
+  <rect x="20" y="284" width="210" height="40" rx="6" class="f-green"/><text x="30" y="301" font-size="12" font-weight="600">FastAPI + Streamlit</text><text x="30" y="316" class="sub" font-size="11">the UI only calls the API</text>
+  <rect x="20" y="332" width="210" height="40" rx="6" class="f-green"/><text x="30" y="349" font-size="12" font-weight="600">CI</text><text x="30" y="364" class="sub" font-size="11">ruff, unit tests, DB tests</text>
+
+  <rect x="265" y="44" width="210" height="40" rx="6" class="f-amber"/><text x="275" y="61" font-size="12" font-weight="600">Retrieval blocks</text><text x="275" y="76" class="sub" font-size="11">recall@6 0.96, accuracy unseen</text>
+  <rect x="265" y="92" width="210" height="40" rx="6" class="f-amber"/><text x="275" y="109" font-size="12" font-weight="600">Few-shot examples</text><text x="275" y="124" class="sub" font-size="11">retrieval/examples.py, new</text>
+  <rect x="265" y="140" width="210" height="40" rx="6" class="f-amber"/><text x="275" y="157" font-size="12" font-weight="600">Training-data generator</text><text x="275" y="172" class="sub" font-size="11">templates + checks, no model yet</text>
+  <rect x="265" y="188" width="210" height="40" rx="6" class="f-amber"/><text x="275" y="205" font-size="12" font-weight="600">QLoRA script (Colab)</text><text x="275" y="220" class="sub" font-size="11">marked UNTESTED, never run</text>
+
+  <rect x="510" y="44" width="210" height="40" rx="6" class="f-plain"/><text x="520" y="61" font-size="12" font-weight="600">Run the fine-tune</text><text x="520" y="76" class="sub" font-size="11">on Colab; log fixes in results</text>
+  <rect x="510" y="92" width="210" height="40" rx="6" class="f-plain"/><text x="520" y="109" font-size="12" font-weight="600">Re-measure on dev</text><text x="520" y="124" class="sub" font-size="11">spend the test set once</text>
+  <rect x="510" y="140" width="210" height="40" rx="6" class="f-plain"/><text x="520" y="157" font-size="12" font-weight="600">Test retrieval on dev</text><text x="520" y="172" class="sub" font-size="11">does accuracy move?</text>
+  <rect x="510" y="188" width="210" height="40" rx="6" class="f-plain"/><text x="520" y="205" font-size="12" font-weight="600">Cheaper retries</text><text x="520" y="220" class="sub" font-size="11">p95 is 17.2 s with 1 retry</text>
+  <rect x="510" y="236" width="210" height="40" rx="6" class="f-plain"/><text x="520" y="253" font-size="12" font-weight="600">LangGraph (optional)</text><text x="520" y="268" class="sub" font-size="11">the loop is plain Python now</text>
+</svg>
+</div>
+<p class="cap">Most plumbing is finished and measured; the pieces that should raise accuracy (retrieval, examples, fine-tuning) are built but still unproven.</p>
+
   <ul class="steps">
-    <li><b>Docker + Postgres + seeded SaaS schema</b> — Docker, SQL, keys, roles. <span class="chip c-green">done</span> (36 tables, ~42k rows, pinned date, 36 consistency checks, read-only role verified)</li>
+    <li><b>Docker + Postgres + seeded SaaS schema</b> — Docker, SQL, keys, roles. <span class="chip c-green">done</span> (36 tables, ~42k rows, pinned date, 39 consistency checks, read-only role verified)</li>
     <li><b>Repo scaffold + Dialect interface</b> — packaging, Protocols, YAML profiles. <span class="chip c-green">done</span></li>
-    <li><b>Evaluation set</b> — golden SQL, result-row comparison. <span class="chip c-amber">partly: red-team set written; golden queries not yet</span></li>
+    <li><b>Evaluation set</b> — golden SQL, result-row comparison. <span class="chip c-green">done</span> (150 golden items, 96 dev / 54 test; 49 red-team attacks; scoring by result rows). Test split not yet scored on the new set.</li>
     <li><b>Data dictionary</b> — business vocabulary as data. <span class="chip c-green">done</span> (models, loader, introspection, content, database tests; owner review of PII and "big account" pending)</li>
-    <li><b>Retrieval</b> — embeddings, BM25, RRF, FK graph, recall@k.</li>
-    <li><b>Baselines</b> — base model alone, then with RAG.</li>
-    <li><b>Training data</b> — synthetic generation, execution filtering, template splits.</li>
-    <li><b>QLoRA fine-tune + GGUF export</b> — LoRA, quantization, Colab habits, merge/convert/quantize for llama.cpp.</li>
-    <li><b>LangGraph loop + safety</b> — state machines, sqlglot, timeouts.</li>
-    <li><b>API + UI + tracing</b> — FastAPI, SSE, Streamlit, Langfuse.</li>
-    <li><b>Advanced (optional)</b> — GRPO with an execution reward, multi-candidate execution voting, Qwen3-4B-Instruct-2507 bake-off.</li>
+    <li><b>Retrieval</b> — embeddings, BM25, RRF, FK graph, recall@k. <span class="chip c-amber">partly</span> BM25 + FK walk built (recall@6 0.964, wired in for schemas over 8 tables); embeddings, RRF and reranker not built; eval runs still use all tables.</li>
+    <li><b>Baselines</b> — base model alone, then with RAG. <span class="chip c-green">done</span> for the model alone (1.5B, then 4B on 150 items: 63.5% dev); the RAG rung is not measured as accuracy.</li>
+    <li><b>Training data</b> — synthetic generation, execution filtering, template splits. <span class="chip c-green">built</span> in <code>training/data_gen/</code> (generate, verify, leak-check).</li>
+    <li><b>QLoRA fine-tune + GGUF export</b> — LoRA, quantization, Colab habits, merge/convert/quantize for llama.cpp. <span class="chip c-rose">not run</span> (<code>training/qlora_colab.py</code> is written only).</li>
+    <li><b>Verify/repair loop + safety</b> — sqlglot, timeouts, EXPLAIN. <span class="chip c-green">done</span> as a plain bounded loop (<code>graph/repair.py</code>); LangGraph itself is not used yet.</li>
+    <li><b>API + UI + tracing</b> — FastAPI, Streamlit, Langfuse. <span class="chip c-amber">partly</span> FastAPI (<code>api/main.py</code>), Streamlit (<code>app/streamlit_app.py</code>, smoke-tested only) and CI on GitHub Actions are built; SSE and Langfuse tracing are not.</li>
+    <li><b>Advanced (optional)</b> — GRPO with an execution reward, multi-candidate execution voting. Not started. The Qwen3-4B-Instruct-2507 bake-off is done (it won).</li>
   </ul>
 </section>
 
@@ -1178,6 +2040,7 @@ httpx.post("http://localhost:8080/v1/chat/completions", json={
     <div class="card"><span class="chip c-blue">Speed</span><h3>p95 latency &lt; 10 s</h3><p>95% of questions answered within 10 seconds on the laptop, including retries.</p></div>
     <div class="card"><span class="chip c-green">Data quality</span><h3>Golden queries verified</h3><p>Every golden query is executed against the database and its result checked before it enters the eval.</p></div>
   </div>
+  <div class="callout tip"><b>Where we stand (2026-11-07).</b> Accuracy: 63.5% on dev (n=96), 67.7% with one repair retry; not met, and the test split is unspent on the new set. Safety: 49 red-team attacks, the set grows with every new attack; the claim is "all known attacks blocked", not "safe". Speed: p95 9.3 s without repair, 17.2 s with one retry; met only without repair. Data quality: every golden item is verified by execution; met.</div>
   <div class="callout"><b>Why held-out templates?</b> If test questions share a template with training questions, the model can pass by memorizing shapes. Testing on unseen templates measures real generalization, which is what the 70% target refers to.</div>
   <div class="callout tip"><b>Concept: p95.</b> The latency that 95% of requests beat. It shows the slow tail that an average hides.</div>
 </section>
@@ -1221,26 +2084,35 @@ httpx.post("http://localhost:8080/v1/chat/completions", json={
     <details><summary>44. Our baseline gave 52% with all tables and 54% with perfect table selection. What does that tell us?</summary><p>For this model, picking the right tables is not the bottleneck; writing correct SQL is. So fine-tuning and the verify-and-repair loop are the bigger levers, and a perfect retriever alone would add little. (With 50 questions, 2 points is a single question: noise.)</p></details>
     <details><summary>45. Why does <code>pii: "yes"</code> (in quotes) fail with <code>StrictBool</code> but pass with plain <code>bool</code>?</summary><p>Plain <code>bool</code> in Pydantic's default mode converts strings like "yes", "true", "1" to True. <code>StrictBool</code> accepts only real booleans. We want the strict one: a quoted word in a safety flag is almost certainly a mistake, and it should fail loudly rather than silently become True or False.</p></details>
     <details><summary>20. Why do the golden answers need a pinned "today"?</summary><p>Questions like "churned this month" depend on the current date. If the data hangs off <code>NOW()</code>, the right answer changes every day and the eval expires. Pinning the date (2026-11-05, also injected into the prompt) keeps answers stable.</p></details>
-    <details><summary>21. All 35 data checks passed on the first run. Why did we still corrupt the data on purpose?</summary><p>A check that can never fail proves nothing. Injecting known violations in a rolled-back transaction showed each check actually detects its rule.</p></details>
+    <details><summary>21. The first 35 data checks all passed on the first run. Why did we still corrupt the data on purpose?</summary><p>A check that can never fail proves nothing. Injecting known violations in a rolled-back transaction showed each check actually detects its rule.</p></details>
     <details><summary>22. What is a distractor table, and why add them?</summary><p>A plausibly named table that is wrong for a question (plans vs subscriptions, employees vs users). With only 8 tables retrieval is trivial; distractors make table-pruning quality measurable.</p></details>
     <details><summary>12. Why is "total revenue" ambiguous in our schema?</summary><p><code>payments</code> links to either an order or an invoice (two nullable FKs), and can be refunded or failed. The dictionary must define which rows count (e.g. status = 'succeeded', both sources).</p></details>
     <details><summary>13. Why do we use llama.cpp instead of vLLM on this PC?</summary><p>Your GPU has 4 GB VRAM and runs Windows. vLLM is Linux-oriented and wants more VRAM and throughput than one user needs. llama.cpp runs quantized GGUF models natively on Windows within 4 GB.</p></details>
     <details><summary>14. What extra steps does the llama.cpp path add after training, and why evaluate after them?</summary><p>Merge the adapter into the base, convert to GGUF, quantize (e.g. Q4_K_M). Quantization can reduce accuracy, so the eval must run on the exact quantized file we serve.</p></details>
     <details><summary>15. Why does switching serving engines not require rewriting our code?</summary><p>Both expose an OpenAI-style HTTP API and our generation client only needs a base URL and model name, so the engine is a replaceable detail.</p></details>
     <details><summary>16. Which step between Colab and your PC is most likely to cost accuracy, and what do you do about it?</summary><p>Quantization to Q4_K_M (plus the small mismatch from merging into the 16-bit base rather than the 4-bit one QLoRA trained against). Evaluate the exact file you serve; if it drops, try Q5_K_M or Q8_0 if it still fits in VRAM.</p></details>
-    <details><summary>17. Why is Qwen3-4B-Instruct-2507 a challenger but not an automatic choice?</summary><p>It is more capable but nearly fills 4 GB VRAM and trains slower on a T4. (Plain Qwen3-4B also has thinking mode on by default, which is why we use the 2507 Instruct variant.) A bake-off against the 1.5B on our own eval decides.</p></details>
+    <details><summary>17. Why did Qwen3-4B-Instruct-2507 become the primary model, and what does it cost?</summary><p>In the bake-off it beat the 1.5B model clearly because the business rules need language understanding, not just SQL syntax. The price: it nearly fills 4 GB VRAM (about 3.77 GB in use), answers take about twice as long, and it trains slower on a T4. (Plain Qwen3-4B has thinking mode on by default, which is why we use the 2507 Instruct variant.) Its early 84.8% was optimistic; on the 150-item set it scores 63.5% on dev.</p></details>
     <details><summary>18. Why is Qwen3.5-4B parked for now?</summary><p>Its hybrid DeltaNet layers use custom kernels that are slow on a T4, Unsloth advises against 4-bit QLoRA for it, and its documented 4B LoRA recipe needs about 10 GB and bf16, which a T4 lacks.</p></details>
     <details><summary>19. What techniques lift small-model SQL accuracy more than swapping base models?</summary><p>Supervised fine-tuning followed by reinforcement learning with an execution reward (GRPO), and sampling several candidates, executing them and voting at inference.</p></details>
     <details><summary>46. Why did a bigger model help far more than the repair loop?</summary><p>Most wrong answers ran fine but used the wrong meaning (a filter, a definition). An error message cannot reveal that; only better understanding can. Repair fixes crashes, not misunderstandings.</p></details>
     <details><summary>47. Retrying costs about as much as the first try even though the prompt is cached. Why?</summary><p>Reading a cached prompt is almost free (0.04 s); the time is the model generating its answer token by token (about 25 ms each). A retry generates a new answer.</p></details>
     <details><summary>48. Why can a golden question with 100% accuracy-looking results still be a bad test?</summary><p>If a wrong query returns the same rows (a filter that removes nothing, a tie, a one-row answer), the question cannot tell right from wrong. Check by running a plausible wrong variant.</p></details>
     <details><summary>49. Why did all 400 prospect leads get the same date?</summary><p>PostgreSQL evaluates a volatile function once per query when it does not depend on the current row. Tying it to the row (<code>random() + 0 * g</code>) forces one draw per row.</p></details>
+    <details><summary>50. On 54 test questions we score 70%. Why is that not proof we beat a 70% target?</summary><p>One question is 1.85 points, and the 95% confidence interval (for example a Wilson interval) around 70% on 54 items spans roughly 57% to 80%. The true accuracy could be below the target. A bigger set narrows the interval.</p></details>
+    <details><summary>51. What is leakage, and where do we guard against it?</summary><p>Leakage is test material reaching training, so the score measures memory. The data generator refuses SQL shapes found in the golden set and questions more than 90% similar to a golden question, and the dev/test split is fixed by template.</p></details>
+    <details><summary>52. What is completion-only loss, and why use it?</summary><p>The loss is computed only on the assistant's answer tokens, not the long, repetitive prompt. Every gradient step then pushes toward better SQL instead of better prompt prediction.</p></details>
   </div>
 </section>
 
 <section id="gloss">
   <h2>Glossary</h2>
   <div class="gl">
+    <div><b>Confidence interval (Wilson)</b> <span>A range that probably contains the true accuracy. The Wilson interval is the usual choice for a pass rate on few questions; with 17 questions it is about +/-20 points wide.</span></div>
+    <div><b>Prompt caching</b> <span>The server keeps the processed start of a prompt and reuses it when the next request begins the same way. Ours puts the schema context before the question, so a warm read takes about 0.04 s.</span></div>
+    <div><b>Dev / test split</b> <span>Dev questions are for tuning; test questions are spent rarely to check the result. Ours is assigned per template by a fixed hash (96 dev, 54 test).</span></div>
+    <div><b>Leakage</b> <span>Test questions or their close paraphrases reaching training data, so a high score reflects memory, not skill.</span></div>
+    <div><b>Completion-only loss</b> <span>Training loss computed only on the answer tokens, not on the prompt.</span></div>
+    <div><b>Golden set</b> <span>Questions with SQL whose result rows are verified by execution; the truth the model is scored against. Ours has 150 items in <code>data/eval/golden/</code>.</span></div>
     <div><b>GRPO</b> <span>Reinforcement-learning method: sample a group of answers, score each with a reward (for SQL, "did it return the right rows"), and push the model toward the better ones.</span></div>
     <div><b>Execution reward</b> <span>Reward computed by actually running the SQL and comparing results.</span></div>
     <div><b>KV cache</b> <span>Memory holding each processed token's attention keys/values; grows with context length and with layers x KV heads.</span></div>
@@ -1310,19 +2182,148 @@ httpx.post("http://localhost:8080/v1/chat/completions", json={
 </main>
 </div>
 <script>
-(function(){
-  var links=[].slice.call(document.querySelectorAll('#nav a'));
-  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'));});
-  function onScroll(){
-    var y=window.scrollY+120,cur=0;
-    secs.forEach(function(s,i){if(s&&s.offsetTop<=y)cur=i;});
-    links.forEach(function(a,i){a.classList.toggle('on',i===cur);});
+(function () {
+  var GROUPS = [
+    ["Start", ["how", "big"]],
+    ["Basics", ["sql", "llm", "t2s", "hw", "claude", "docker", "pyproj", "dbtools", "schema"]],
+    ["Retrieval and dictionary", ["rag", "dict", "dict2", "dict3", "dict4", "dict5", "seedfix", "recall"]],
+    ["Safety", ["guard", "redteam", "guardbuilt", "guardreview", "redteam2"]],
+    ["Measuring", ["eval", "evalset", "baseline", "repair", "bakeoff", "trust"]],
+    ["Models and training", ["base", "serve", "datagen", "ft", "qlora", "multidb", "rl"]],
+    ["Building the app", ["graph", "stack"]],
+    ["Advanced", ["adv", "fail"]],
+    ["Review", ["roadmap", "done", "quiz", "gloss"]]
+  ];
+  var KEY = "sqlc-read-v1";
+  var read = {};
+  try { read = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { read = {}; }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(read)); } catch (e) {} }
+
+  var sections = [].slice.call(document.querySelectorAll("main > section[id]"));
+  var byId = {}; sections.forEach(function (s) { byId[s.id] = s; });
+  var known = {}; GROUPS.forEach(function (g) { g[1].forEach(function (id) { known[id] = 1; }); });
+  var extra = sections.filter(function (s) { return !known[s.id]; }).map(function (s) { return s.id; });
+  var groups = GROUPS.map(function (g) { return [g[0], g[1].filter(function (id) { return byId[id]; })]; });
+  if (extra.length) groups.push(["More", extra]);
+
+  function titleOf(s) { var h = s.querySelector("h2"); return h ? h.firstChild.textContent.trim() : s.id; }
+  function lvlOf(s) { var l = s.querySelector(".lvl"); if (!l) return ""; var m = (l.className.match(/l-[bwa]/) || [""])[0]; return m; }
+
+  // Reorder sections so the page reads in the same order as the contents.
+  var main = document.querySelector("main"), anchor = sections.length ? sections[0] : null;
+  if (anchor) {
+    var frag = document.createDocumentFragment();
+    groups.forEach(function (g) { g[1].forEach(function (id) { frag.appendChild(byId[id]); }); });
+    var firstPos = main.querySelector("section[id]");
+    main.insertBefore(frag, firstPos);
   }
-  window.addEventListener('scroll',onScroll,{passive:true});onScroll();
-  document.getElementById('theme').addEventListener('click',function(){
-    var r=document.documentElement,dark=r.getAttribute('data-theme')==='dark'||(!r.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme:dark)').matches);
-    r.setAttribute('data-theme',dark?'light':'dark');
+  sections = [].slice.call(document.querySelectorAll("main > section[id]"));
+
+  // Per-section header: group tag, level chip stays, read toggle.
+  var groupOf = {}; groups.forEach(function (g) { g[1].forEach(function (id) { groupOf[id] = g[0]; }); });
+  sections.forEach(function (s) {
+    var h2 = s.querySelector("h2"); if (!h2) return;
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "mark"; btn.id = "mark-" + s.id;
+    h2.appendChild(btn);
+    var tag = document.createElement("div"); tag.className = "grp-tag"; tag.textContent = groupOf[s.id] || "";
+    s.insertBefore(tag, s.firstChild);
+    btn.addEventListener("click", function () { if (read[s.id]) delete read[s.id]; else read[s.id] = 1; save(); paint(); });
   });
+
+  // Contents list.
+  var list = document.getElementById("navlist"); list.innerHTML = "";
+  var links = {};
+  groups.forEach(function (g, gi) {
+    if (!g[1].length) return;
+    var d = document.createElement("details"); d.open = true;
+    var sm = document.createElement("summary"); sm.textContent = g[0]; d.appendChild(sm);
+    g[1].forEach(function (id) {
+      var a = document.createElement("a"); a.href = "#" + id; a.textContent = titleOf(byId[id]);
+      a.dataset.id = id; a.dataset.lvl = lvlOf(byId[id]); a.dataset.text = (titleOf(byId[id]) + " " + id).toLowerCase();
+      d.appendChild(a); links[id] = a;
+      a.addEventListener("click", function () { document.body.classList.remove("navopen"); });
+    });
+    list.appendChild(d);
+  });
+
+  function paint() {
+    var n = 0;
+    sections.forEach(function (s) {
+      var on = !!read[s.id]; if (on) n++;
+      s.classList.toggle("read", on);
+      var b = document.getElementById("mark-" + s.id);
+      if (b) { b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "Read ✓" : "Mark as read"; }
+      if (links[s.id]) links[s.id].classList.toggle("rd", on);
+    });
+    var tot = sections.length;
+    document.getElementById("progtxt").textContent = n + " / " + tot + " read";
+    document.getElementById("progbar").style.width = (tot ? 100 * n / tot : 0) + "%";
+  }
+  paint();
+
+  // Search and level filter.
+  var level = "all", term = "";
+  function applyFilter() {
+    sections.forEach(function (s) {
+      var l = lvlOf(s), l2 = level === "all" || !l || l === level;
+      s.hidden = !l2;
+    });
+    Object.keys(links).forEach(function (id) {
+      var a = links[id], okLvl = level === "all" || !a.dataset.lvl || a.dataset.lvl === level;
+      a.hidden = !(okLvl && (!term || a.dataset.text.indexOf(term) > -1));
+    });
+    [].slice.call(list.querySelectorAll("details")).forEach(function (d) {
+      d.hidden = !d.querySelector("a:not([hidden])");
+      if (term) d.open = true;
+    });
+  }
+  document.getElementById("q").addEventListener("input", function (e) { term = e.target.value.trim().toLowerCase(); applyFilter(); });
+  [].slice.call(document.querySelectorAll(".filt button")).forEach(function (b) {
+    b.addEventListener("click", function () {
+      level = b.dataset.lvl;
+      [].slice.call(document.querySelectorAll(".filt button")).forEach(function (o) { o.setAttribute("aria-pressed", o === b ? "true" : "false"); });
+      applyFilter();
+    });
+  });
+
+  // Scroll spy, progress bar, back to top.
+  var barI = document.querySelector("#bar i"), topBtn = document.getElementById("top");
+  function onScroll() {
+    var y = window.scrollY, h = document.documentElement.scrollHeight - window.innerHeight;
+    barI.style.width = (h > 0 ? 100 * y / h : 0) + "%";
+    topBtn.classList.toggle("show", y > 700);
+    var cur = null, probe = y + 140;
+    sections.forEach(function (s) { if (!s.hidden && s.offsetTop <= probe) cur = s.id; });
+    Object.keys(links).forEach(function (id) { links[id].classList.toggle("on", id === cur); });
+  }
+  window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
+  topBtn.addEventListener("click", function () { window.scrollTo({ top: 0 }); });
+  var menu = document.getElementById("menu");
+  menu.addEventListener("click", function () {
+    var o = document.body.classList.toggle("navopen"); menu.setAttribute("aria-expanded", o ? "true" : "false");
+  });
+
+  // Theme and reset.
+  document.getElementById("theme").addEventListener("click", function () {
+    var r = document.documentElement, dark = r.getAttribute("data-theme") === "dark" || (!r.getAttribute("data-theme") && matchMedia("(prefers-color-scheme:dark)").matches);
+    r.setAttribute("data-theme", dark ? "light" : "dark");
+  });
+  document.getElementById("resetread").addEventListener("click", function () { read = {}; save(); paint(); });
+
+  // Copy buttons on code blocks.
+  [].slice.call(document.querySelectorAll("pre")).forEach(function (pre) {
+    var b = document.createElement("button"); b.type = "button"; b.className = "cp"; b.textContent = "copy";
+    b.addEventListener("click", function () {
+      var txt = pre.innerText.replace(/\ncopy$/, "");
+      function done() { b.textContent = "copied"; setTimeout(function () { b.textContent = "copy"; }, 1200); }
+      try { navigator.clipboard.writeText(txt).then(done, function () { sel(); }); } catch (e) { sel(); }
+      function sel() { var r = document.createRange(); r.selectNodeContents(pre); var s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "selected"; }
+    });
+    pre.appendChild(b);
+  });
+
+  if (location.hash && byId[location.hash.slice(1)]) { byId[location.hash.slice(1)].scrollIntoView(); }
 })();
 </script>
 </body>

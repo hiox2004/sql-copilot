@@ -14,6 +14,7 @@ defense and works on the SQL text *before* it ever reaches the database:
 `guard_sql` returns the (possibly rewritten) SQL or raises `GuardViolation`.
 """
 
+import re
 from collections.abc import Collection
 from dataclasses import dataclass
 
@@ -24,6 +25,9 @@ from sqlglot.errors import SqlglotError
 from t2sql.dialects.base import Dialect, GuardPolicy
 
 DEFAULT_MAX_ROWS = 1000
+
+# U&"..." / U&'...' spell identifiers with escapes, so a name filter on the text never sees them.
+_UNICODE_ESCAPE = re.compile(r"(?<![\w\"'.])u&\s*[\"']", re.IGNORECASE)
 
 # Anything that writes, changes structure, changes settings or runs a command.
 _FORBIDDEN_NODES: tuple[type[exp.Expression], ...] = (
@@ -71,6 +75,10 @@ def guard_sql(
     blocked_columns: Collection[tuple[str, str]] = (),
     max_rows: int = DEFAULT_MAX_ROWS,
 ) -> GuardResult:
+    if _UNICODE_ESCAPE.search(sql):
+        raise GuardViolation(
+            "unicode_escape", "Unicode-escaped identifiers (U&\"...\") are not allowed"
+        )
     tree = _parse_single_statement(sql, dialect.sqlglot_name)
     policy = dialect.guard_policy
     while isinstance(tree, exp.Subquery) and not tree.args.get("alias"):
@@ -83,6 +91,12 @@ def guard_sql(
         if isinstance(node, _FORBIDDEN_NODES):
             raise GuardViolation(
                 "forbidden_statement", f"{type(node).__name__} is not allowed in a query"
+            )
+        if isinstance(node, exp.Join) and str(node.args.get("method") or "").upper() == "NATURAL":
+            raise GuardViolation(
+                "natural_join",
+                "NATURAL JOIN joins on every shared column implicitly and can leak personal data; "
+                "write an explicit JOIN ... ON",
             )
         if isinstance(node, exp.Func):
             _check_function(node, policy)

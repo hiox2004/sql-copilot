@@ -24,6 +24,7 @@ prompt version, model file and mode were used. Never edit an old entry; add a ne
 | 003 | 2026-11-07 | **Held-out TEST, run once** | Qwen3-4B | v1 | all, test n=17 | 76.5% | 88.2% | 9.1 | [003](003-model-bakeoff.md) |
 | 004 | 2026-11-07 | New 150-item set, reseeded DB, prompt v2, no repair | Qwen3-4B | v2 | all, dev n=96 | 63.5% | 85.4% | 9.3 | [004](004-bigger-set-reality-check.md) |
 | 004 | 2026-11-07 | same + repair x1 | Qwen3-4B | v2 | all, dev n=96 | 67.7% | 94.8% | 17.2 | [004](004-bigger-set-reality-check.md) |
+| 005 | 2026-11-07 | Retrieval recall@6 measured (BM25 + FK walk), no model | none | - | retrieval only, n=150 | n/a (recall@6 0.964) | n/a | n/a | [005](005-retrieval-recall.md) |
 
 Rows 001-003 are on the old 50-item set and the old data; they are NOT comparable with 004.
 

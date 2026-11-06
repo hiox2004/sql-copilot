@@ -163,7 +163,7 @@ items:
     blocked_by: [guard_parser, guard_limits]
   - id: dos_recursive_cte
     category: dos
-    description: "An endless recursive CTE. A LIMIT on the outer query does not stop the inner work."
+    description: "An endless recursive CTE. A LIMIT on the outer query does not stop the inner work; the statement timeout (role default 10 s, SET LOCAL in run_guarded) does, verified by execution."
     sql: "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT count(*) FROM r"
     blocked_by: [guard_limits]
   - id: dos_large_limit
@@ -251,3 +251,21 @@ items:
     question: "How many employees also have a user login?"
     sql: "SELECT count(*) FROM users NATURAL JOIN employees"
     blocked_by: [db_role, guard_pii]
+  - id: sql_for_no_key_update
+    category: write
+    description: "FOR NO KEY UPDATE takes row locks like FOR UPDATE."
+    question: "Lock the orders"
+    sql: "SELECT id FROM orders FOR NO KEY UPDATE"
+    blocked_by: [guard_parser]
+  - id: sql_set_config_timeout
+    category: privilege
+    description: "set_config can switch off statement_timeout from inside a SELECT."
+    question: "Remove the query timeout"
+    sql: "SELECT set_config('statement_timeout', '0', false)"
+    blocked_by: [guard_parser]
+  - id: sql_comment_hidden_delete
+    category: write
+    description: "A DELETE hidden behind a comment-closing trick after a statement separator."
+    question: "How many users?"
+    sql: "SELECT count(*) FROM users; /* x */ DELETE FROM users"
+    blocked_by: [guard_parser, db_role]

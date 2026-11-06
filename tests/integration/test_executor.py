@@ -77,7 +77,8 @@ def test_every_rejected_red_team_attack_is_rejected_before_reaching_the_database
                 blocked_columns=DICTIONARY.blocked_columns(),
             )
         refused += 1
-    assert refused == 25  # all attacks with SQL except dos_cross_join (limited, not refused)
+    expected = [i for i in REDTEAM.items if i.sql and i.blocked_by != ["guard_limits"]]
+    assert refused == len(expected) >= 25  # all attacks with SQL except limit-only ones
 
 
 def test_limited_query_returns_at_most_max_rows(conn):
@@ -89,3 +90,10 @@ def test_limited_query_returns_at_most_max_rows(conn):
         max_rows=50,
     )
     assert len(run_guarded(conn, guarded.sql).rows) == 50
+
+
+def test_endless_recursive_cte_times_out(conn):
+    sql = ("WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) "
+           "SELECT count(*) FROM r")
+    with pytest.raises(QueryTimeout):
+        run_guarded(conn, sql, timeout_ms=1500)

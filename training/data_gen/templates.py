@@ -7,6 +7,7 @@ columns are never used. Dates are anchored to the pinned "today", never to the c
 
 import random
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from t2sql.core.dictionary_models import Dictionary
 from t2sql.core.schema_models import ColumnInfo, SchemaInfo, TableInfo
@@ -16,6 +17,7 @@ _NUMERIC = ("integer", "bigint", "smallint", "numeric", "double precision", "rea
 _TIME = ("timestamp", "date")
 _LABELS = ("name", "title", "label", "code")
 _WINDOWS = (7, 14, 30, 60, 90)
+_PINNED_DT = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -321,6 +323,425 @@ def _join_patterns(ctx: _Ctx, t: TableInfo) -> None:
             )
 
 
+def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo) -> None:
+    n, w = ctx.noun(t.name), ctx.words(c.name)
+    v = ctx.rng.choice(c.enum_values)
+    P, add = ctx.phrase, ctx.add
+    add(
+        P([f"How many {n} are not {v}?", f"Count {n} whose {w} is not {v}."]),
+        f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} <> '{v}'",
+        "negation",
+        t.name,
+    )
+    if len(c.enum_values) >= 3:
+        a, b = c.enum_values[:2]
+        add(
+            P(
+                [
+                    f"How many {n} have {w} other than {a} or {b}?",
+                    f"Count {n} with {w} neither {a} nor {b}.",
+                ]
+            ),
+            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} NOT IN ('{a}', '{b}')",
+            "negation",
+            t.name,
+        )
+        add(
+            P([f"How many {n} have {w} {a} or {b}?", f"Count {n} with {w} {a} or {b}."]),
+            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} IN ('{a}', '{b}')",
+            "multi_filter",
+            t.name,
+        )
+    add(
+        P([f"What are the possible {w} values of {n}?", f"List the distinct {w} of {n}."]),
+        f"SELECT DISTINCT {c.name} FROM {t.name} WHERE {c.name} IS NOT NULL ORDER BY 1",
+        "distinct_values",
+        t.name,
+    )
+    add(
+        P([f"How many different {w} values do {n} have?", f"Number of distinct {w} in {n}."]),
+        f"SELECT COUNT(DISTINCT {c.name}) AS n FROM {t.name}",
+        "distinct_count",
+        t.name,
+    )
+    add(
+        P([f"What are the 3 most common {w} among {n}?", f"Top 3 {w} of {n} by count."]),
+        f"SELECT {c.name}, COUNT(*) AS n FROM {t.name} WHERE {c.name} IS NOT NULL "
+        f"GROUP BY {c.name} ORDER BY n DESC, {c.name} ASC LIMIT 3",
+        "group_count",
+        t.name,
+    )
+    for m in _measures(ctx, t):
+        expr, unit = _value_expr(m)
+        mw, sfx = ctx.words(m.name), (f" in {unit}" if unit else "")
+        for fn, word in (("SUM", "total"), ("AVG", "average")):
+            add(
+                P(
+                    [
+                        f"What is the {word} {mw} of {n} for each {w}{sfx}?",
+                        f"{word.capitalize()} {mw} per {w} across {n}{sfx}.",
+                    ]
+                ),
+                f"SELECT {c.name}, ROUND({fn}({expr}), 2) AS {word} FROM {t.name} "
+                f"WHERE {c.name} IS NOT NULL GROUP BY {c.name} ORDER BY {c.name}",
+                "group_agg",
+                t.name,
+            )
+        add(
+            P(
+                [
+                    f"What is the total {mw} of {n} with {w} {v}{sfx}?",
+                    f"Sum {mw} for {n} where {w} is {v}{sfx}.",
+                ]
+            ),
+            f"SELECT ROUND(SUM({expr}), 2) AS total FROM {t.name} WHERE {c.name} = '{v}'",
+            "multi_filter",
+            t.name,
+        )
+        add(
+            P(
+                [
+                    f"How many {n} with {w} {v} have above-average {mw}?",
+                    f"Count {n} where {w} is {v} and {mw} is above the overall average.",
+                ]
+            ),
+            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = '{v}' "
+            f"AND {m.name} > (SELECT AVG({m.name}) FROM {t.name})",
+            "multi_filter",
+            t.name,
+        )
+    for ts in _times(ctx, t):
+        tw, days = ctx.words(ts.name), ctx.rng.choice(_WINDOWS)
+        add(
+            P(
+                [
+                    f"How many {n} with {w} {v} have {tw} in the last {days} days?",
+                    f"Count {n} where {w} is {v} and {tw} is within the past {days} days.",
+                ]
+            ),
+            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = '{v}' "
+            f"AND {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' AND {ts.name} <= {PINNED_NOW}",
+            "multi_filter",
+            t.name,
+        )
+    for c2 in _enums(ctx, t):
+        if c2.name <= c.name:
+            continue
+        w2, v2 = ctx.words(c2.name), ctx.rng.choice(c2.enum_values)
+        for op in ("AND", "OR"):
+            add(
+                P(
+                    [
+                        f"How many {n} have {w} {v} {op.lower()} {w2} {v2}?",
+                        f"Count {n} where {w} is {v} {op.lower()} {w2} is {v2}.",
+                    ]
+                ),
+                f"SELECT COUNT(*) AS n FROM {t.name} "
+                f"WHERE {c.name} = '{v}' {op} {c2.name} = '{v2}'",
+                "multi_filter",
+                t.name,
+            )
+
+
+def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
+    """Structural variants (shapes differ, since literals do not count): distinct count, max/min,
+    negation, two-condition filters, grouped aggregates, bounded time windows."""
+    n = ctx.noun(t.name)
+    P, add = ctx.phrase, ctx.add
+    pk = _pk(ctx, t)
+    skip = _fk_cols(t)
+    for c in _enums(ctx, t):
+        _extra_enum(ctx, t, c)
+    for m in _measures(ctx, t):
+        expr, unit = _value_expr(m)
+        mw, sfx = ctx.words(m.name), (f" in {unit}" if unit else "")
+        for fn, word in (("MAX", "highest"), ("MIN", "lowest")):
+            add(
+                P(
+                    [
+                        f"What is the {word} {mw} among {n}{sfx}?",
+                        f"{word.capitalize()} {mw} of {n}{sfx}.",
+                    ]
+                ),
+                f"SELECT {fn}({expr}) AS {word} FROM {t.name}",
+                "max_min",
+                t.name,
+            )
+        add(
+            P(
+                [
+                    f"How many {n} have above-average {mw}?",
+                    f"Count {n} with {mw} above the average.",
+                ]
+            ),
+            f"SELECT COUNT(*) AS n FROM {t.name} "
+            f"WHERE {m.name} > (SELECT AVG({m.name}) FROM {t.name})",
+            "multi_filter",
+            t.name,
+        )
+        if pk:
+            k = ctx.rng.choice((3, 5, 10))
+            add(
+                P([f"Which {k} {n} have the lowest {mw}{sfx}?", f"Bottom {k} {n} by {mw}."]),
+                f"SELECT {pk}, {expr} AS {mw.replace(' ', '_')} FROM {t.name} "
+                f"WHERE {m.name} IS NOT NULL ORDER BY {m.name} ASC, {pk} ASC LIMIT {k}",
+                "top_n",
+                t.name,
+            )
+        for ts in _times(ctx, t):
+            tw, days = ctx.words(ts.name), ctx.rng.choice(_WINDOWS)
+            add(
+                P([f"What is the total {mw} of {n} with {tw} in the last {days} days{sfx}?"]),
+                f"SELECT ROUND(SUM({expr}), 2) AS total FROM {t.name} "
+                f"WHERE {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' "
+                f"AND {ts.name} <= {PINNED_NOW}",
+                "sum",
+                t.name,
+            )
+    for c in ctx.ok_cols(t):
+        if c.name in skip or c.name in t.primary_key or c.name == "id":
+            continue
+        w = ctx.words(c.name)
+        if c.nullable:
+            add(
+                P([f"How many {n} have no {w}?", f"Count {n} where {w} is missing."]),
+                f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} IS NULL",
+                "negation",
+                t.name,
+            )
+        if c.data_type in ("text", "character varying", "integer", "bigint"):
+            add(
+                P(
+                    [
+                        f"How many different {w} values are there in {n}?",
+                        f"Count distinct {w} of {n}.",
+                    ]
+                ),
+                f"SELECT COUNT(DISTINCT {c.name}) AS n FROM {t.name}",
+                "distinct_count",
+                t.name,
+            )
+    for fkc in sorted(skip):
+        if ctx.pii(t.name, fkc):
+            continue
+        w = ctx.words(fkc)
+        add(
+            P([f"How many distinct {w} appear in {n}?", f"Number of different {w} among {n}."]),
+            f"SELECT COUNT(DISTINCT {fkc}) AS n FROM {t.name}",
+            "distinct_count",
+            t.name,
+        )
+    for ts in _times(ctx, t):
+        w, days, col = ctx.words(ts.name), ctx.rng.choice(_WINDOWS), ts.name
+        month = f"date_trunc('month', {PINNED_NOW})"
+        add(
+            P(
+                [
+                    f"How many {n} have {w} older than {days} days?",
+                    f"Count {n} with {w} before the last {days} days.",
+                ]
+            ),
+            f"SELECT COUNT(*) AS n FROM {t.name} "
+            f"WHERE {col} < {PINNED_NOW} - INTERVAL '{days} days'",
+            "time_window",
+            t.name,
+        )
+        add(
+            P(
+                [
+                    f"How many {n} have {w} this month?",
+                    f"Count {n} with {w} in the current calendar month.",
+                ]
+            ),
+            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {col} >= {month} "
+            f"AND {col} < {month} + INTERVAL '1 month'",
+            "time_window",
+            t.name,
+        )
+        add(
+            P([f"When was the most recent {w} among {n}?", f"What is the latest {w} of {n}?"]),
+            f"SELECT MAX({col}) AS latest FROM {t.name}",
+            "max_min",
+            t.name,
+        )
+        add(
+            P([f"When was the earliest {w} among {n}?", f"What is the first {w} of {n}?"]),
+            f"SELECT MIN({col}) AS earliest FROM {t.name}",
+            "max_min",
+            t.name,
+        )
+        add(
+            P(
+                [
+                    f"Show the number of {n} by {w} for the 12 most recent months.",
+                    f"Monthly count of {n} by {w}, latest 12 months.",
+                ]
+            ),
+            f"SELECT to_char(date_trunc('month', {col}), 'YYYY-MM') AS month, COUNT(*) AS n "
+            f"FROM {t.name} WHERE {col} IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 12",
+            "month_bucket",
+            t.name,
+        )
+        add(
+            P([f"How many {n} per year by {w}?", f"Yearly count of {n} based on {w}."]),
+            f"SELECT EXTRACT(YEAR FROM {col})::int AS year, COUNT(*) AS n FROM {t.name} "
+            f"WHERE {col} IS NOT NULL GROUP BY 1 ORDER BY 1",
+            "month_bucket",
+            t.name,
+        )
+
+
+def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
+    n = ctx.noun(t.name)
+    P, add = ctx.phrase, ctx.add
+    for fk in _single_fks(t):
+        if fk.ref_table == t.name or fk.ref_table not in ctx.schema.table_names:
+            continue
+        if ctx.pii(t.name, fk.columns[0]):
+            continue
+        parent = ctx.schema.table(fk.ref_table)
+        pn, fkc, rc = ctx.noun(parent.name), fk.columns[0], fk.ref_columns[0]
+        lab = _label(ctx, parent) or _pk(ctx, parent) or rc
+        for c in _enums(ctx, t):
+            v, w = ctx.rng.choice(c.enum_values), ctx.words(c.name)
+            add(
+                P(
+                    [
+                        f"How many {pn} have at least one {n} with {w} {v}?",
+                        f"Count {pn} that have a {n} whose {w} is {v}.",
+                    ]
+                ),
+                f"SELECT COUNT(*) AS n FROM {parent.name} p WHERE EXISTS (SELECT 1 FROM "
+                f"{t.name} c WHERE c.{fkc} = p.{rc} AND c.{c.name} = '{v}')",
+                "exists_filter",
+                parent.name,
+                t.name,
+            )
+            add(
+                P(
+                    [
+                        f"Which {pn} have the most {n} with {w} {v}? Top 5.",
+                        f"Top 5 {pn} by number of {n} where {w} is {v}.",
+                    ]
+                ),
+                f"SELECT p.{lab}, COUNT(*) AS n FROM {t.name} c JOIN {parent.name} p "
+                f"ON c.{fkc} = p.{rc} WHERE c.{c.name} = '{v}' "
+                f"GROUP BY p.{lab}, p.{rc} ORDER BY n DESC, p.{lab} ASC LIMIT 5",
+                "fk_join",
+                t.name,
+                parent.name,
+            )
+        add(
+            P([f"Top 10 {pn} by number of {n}, with counts.", f"Which 10 {pn} have the most {n}?"]),
+            f"SELECT p.{lab}, COUNT(*) AS n FROM {t.name} c JOIN {parent.name} p "
+            f"ON c.{fkc} = p.{rc} GROUP BY p.{lab}, p.{rc} ORDER BY n DESC, p.{lab} ASC LIMIT 10",
+            "fk_join",
+            t.name,
+            parent.name,
+        )
+        add(
+            P(
+                [
+                    f"Which 10 {pn} have the most {n}? Show only ids.",
+                    f"Top 10 {pn} ids by {n} count.",
+                ]
+            ),
+            f"SELECT {fkc}, COUNT(*) AS n FROM {t.name} WHERE {fkc} IS NOT NULL "
+            f"GROUP BY {fkc} HAVING COUNT(*) > 1 ORDER BY n DESC, {fkc} ASC LIMIT 10",
+            "having",
+            t.name,
+        )
+        for fk2 in _single_fks(parent):
+            if (
+                fk2.ref_table in (t.name, parent.name)
+                or fk2.ref_table not in ctx.schema.table_names
+            ):
+                continue
+            gp = ctx.schema.table(fk2.ref_table)
+            glab = _label(ctx, gp) or _pk(ctx, gp) or fk2.ref_columns[0]
+            gn, gcol, grc = ctx.noun(gp.name), fk2.columns[0], fk2.ref_columns[0]
+            base = (
+                f"FROM {t.name} c JOIN {parent.name} p ON c.{fkc} = p.{rc} "
+                f"JOIN {gp.name} g ON p.{gcol} = g.{grc}"
+            )
+            tabs = (t.name, parent.name, gp.name)
+            add(
+                P(
+                    [
+                        f"Top 10 {gn} by number of {n} (via {pn}).",
+                        f"Which 10 {gn} have the most {n} through their {pn}?",
+                    ]
+                ),
+                f"SELECT g.{glab}, COUNT(*) AS n {base} GROUP BY g.{glab}, g.{grc} "
+                f"ORDER BY n DESC, g.{glab} ASC LIMIT 10",
+                "two_hop_join",
+                *tabs,
+            )
+            add(
+                P(
+                    [
+                        f"How many {gn} have at least one {n} through their {pn}?",
+                        f"Count {gn} that have {n} via {pn}.",
+                    ]
+                ),
+                f"SELECT COUNT(DISTINCT g.{grc}) AS n {base}",
+                "two_hop_join",
+                *tabs,
+            )
+            for c in _enums(ctx, t)[:2]:
+                v, w = ctx.rng.choice(c.enum_values), ctx.words(c.name)
+                add(
+                    P(
+                        [
+                            f"Top 5 {gn} by number of {n} with {w} {v} (via {pn}).",
+                            f"Which 5 {gn} have the most {w} {v} {n} through their {pn}?",
+                        ]
+                    ),
+                    f"SELECT g.{glab}, COUNT(*) AS n {base} WHERE c.{c.name} = '{v}' "
+                    f"GROUP BY g.{glab}, g.{grc} ORDER BY n DESC, g.{glab} ASC LIMIT 5",
+                    "two_hop_join",
+                    *tabs,
+                )
+            for m in _measures(ctx, t)[:2]:
+                _, unit = _value_expr(m)
+                mw = ctx.words(m.name)
+                expr = f"c.{m.name} / 100.0" if unit else f"c.{m.name}"
+                add(
+                    P(
+                        [
+                            f"Top 5 {gn} by total {mw} of {n} via {pn}.",
+                            f"Which 5 {gn} have the highest total {mw} across {n} via {pn}?",
+                        ]
+                    ),
+                    f"SELECT g.{glab}, ROUND(SUM({expr}), 2) AS total {base} "
+                    f"GROUP BY g.{glab}, g.{grc} ORDER BY total DESC, g.{glab} ASC LIMIT 5",
+                    "two_hop_join",
+                    *tabs,
+                )
+
+
+def _metric_patterns(ctx: _Ctx) -> None:
+    """Questions for dictionary metrics; SQL is the rendered metric (parameter variants too)."""
+    from t2sql.core.metric_render import render_metric_sql
+
+    if ctx.dictionary is None:
+        return
+    for name, metric in sorted(ctx.dictionary.metrics.items()):
+        words = name.replace("_", " ")
+        desc = metric.description.rstrip(".")
+        sql = render_metric_sql(metric, _PINNED_DT)
+        for q in (f"What is our {words}?", f"Report the {words}.", f"{desc[0].lower()}{desc[1:]}?"):
+            ctx.add(q, sql, "metric")
+        for pname, param in metric.parameters.items():
+            for alt in (7, 14, 60, 90):
+                if alt != param.default:
+                    ctx.add(
+                        f"{words.capitalize()} over the last {alt} days?",
+                        render_metric_sql(metric, _PINNED_DT, **{pname: alt}),
+                        "metric",
+                    )
+
+
 def generate_all(
     schema: SchemaInfo, dictionary: Dictionary | None, seed: int = 0
 ) -> list[Candidate]:
@@ -330,4 +751,7 @@ def generate_all(
         _simple(ctx, t)
         _measure_patterns(ctx, t)
         _join_patterns(ctx, t)
+        _extra_table(ctx, t)
+        _extra_joins(ctx, t)
+    _metric_patterns(ctx)
     return ctx.out

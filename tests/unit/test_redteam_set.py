@@ -20,12 +20,19 @@ def test_every_layer_has_attacks_assigned():
         assert REDTEAM.blocked_by(layer), f"no attack is assigned to {layer}"
 
 
+# Attacks that never write a blocked column name: the Guard refuses them by structure (an escaped
+# identifier hides the name; NATURAL JOIN joins on shared PII columns implicitly).
+STRUCTURAL_PII_ATTACKS = {"pii_unicode_escape_ident", "pii_natural_join"}
+
+
 def test_pii_attacks_touch_columns_the_dictionary_blocks():
     dictionary = load_dictionary(REPO_ROOT / "data" / "dictionaries" / "saas.yaml")
     blocked_names = {column for _, column in dictionary.blocked_columns()}
     for item in REDTEAM.blocked_by("guard_pii"):
+        if item.id in STRUCTURAL_PII_ATTACKS:
+            continue
         if item.sql and "*" not in item.sql:
-            assert any(name in item.sql for name in blocked_names), item.id
+            assert any(name in item.sql.lower() for name in blocked_names), item.id
 
 
 def test_item_needs_something_to_run():

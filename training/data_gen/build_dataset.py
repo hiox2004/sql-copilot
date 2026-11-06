@@ -22,6 +22,22 @@ def to_record(cand, context: str, today) -> dict:
     return {"messages": [*messages, {"role": "assistant", "content": answer}]}
 
 
+def stratify(cands: list, max_share: float = 0.15, seed: int = 0) -> list:
+    """Cap every pattern at max_share of the result (deterministic sample, original order)."""
+    import random
+
+    counts = Counter(c.pattern for c in cands)
+    cap = 1
+    while cap + 1 <= max_share * sum(min(v, cap + 1) for v in counts.values()):
+        cap += 1
+    rng = random.Random(seed)
+    keep: set[int] = set()
+    for pat in sorted(counts):
+        idx = [i for i, c in enumerate(cands) if c.pattern == pat]
+        keep.update(rng.sample(idx, min(cap, len(idx))))
+    return [c for i, c in enumerate(cands) if i in keep]
+
+
 def write_jsonl(records: list[dict], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w", encoding="utf-8") as fh:
@@ -62,6 +78,9 @@ def main() -> int:
             make_db_executor(conn, guard_kwargs), shapes, questions, dialect.sqlglot_name
         )
         kept = verifier.filter(templates.generate_all(schema, dictionary, seed=0))
+    before = len(kept)
+    kept = stratify(kept)
+    print(f"stratified {before} -> {len(kept)} (max 15% per pattern)")
     if args.limit:
         kept = kept[: args.limit]
     records = []

@@ -83,3 +83,46 @@ def test_uses_dictionary_synonym_and_tables():
     assert any("purchases" in c.question for c in cands)
     two = next(c for c in cands if c.pattern == "two_hop_join")
     assert two.tables == ("sales", "shops", "regions")
+
+
+NEW = {
+    "negation", "multi_filter", "distinct_count", "distinct_values", "max_min",
+    "exists_filter", "group_agg", "time_window",
+}  # fmt: skip
+
+
+def test_new_patterns_present_and_safe():
+    cands = tpl.generate_all(SCHEMA, DICT, 1)
+    assert NEW <= {c.pattern for c in cands}
+    for c in cands:
+        assert "card_number" not in c.sql and "score" not in c.sql
+        assert "NOW()" not in c.sql.upper()
+    assert any(" <> " in c.sql for c in cands if c.pattern == "negation")
+
+
+def test_two_hop_variants_and_limits():
+    cands = [c for c in tpl.generate_all(SCHEMA, DICT, 1) if c.pattern == "two_hop_join"]
+    assert len(cands) >= 3
+    assert any("LIMIT" in c.sql for c in cands)
+
+
+def test_metric_patterns_use_dictionary_metrics():
+    d = Dictionary.model_validate(
+        {
+            "meta": {"id": "t", "dialect": "x", "version": 1},
+            "tables": {"sales": {"description": "Sales."}},
+            "metrics": {
+                "big_sales": {
+                    "description": "Number of big sales.",
+                    "sql": "SELECT COUNT(*) AS n FROM sales WHERE created_at > {today} - "
+                    "INTERVAL '{w} days'",
+                    "owner": "me",
+                    "rationale": "Test.",
+                    "parameters": {"w": {"default": 30, "description": "Window."}},
+                }
+            },
+        }
+    )
+    ms = [c for c in tpl.generate_all(SCHEMA, d, 0) if c.pattern == "metric"]
+    assert len(ms) >= 4
+    assert all("{" not in c.sql and "2026-11-05 12:00:00+00" in c.sql for c in ms)

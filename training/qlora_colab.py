@@ -7,7 +7,8 @@
 #   1. Clones the repo (it holds data/training/train.jsonl). Each row is a ready chat example
 #      (system, user, assistant) built by the repo's prompt builder, so nothing is rebuilt here.
 #   2. Loads the base model in 4-bit (bitsandbytes NF4) and adds a LoRA adapter (r=16).
-#   3. Trains 2 epochs with trl SFTTrainer. Loss is on the answer (completion) only.
+#   3. Trains 2 epochs with transformers Trainer + peft. Loss on the answer only
+#      (labels masked in training/masking.py).
 #   4. Saves the LoRA adapter, merges it into 16-bit weights, and prints the GGUF export steps.
 #
 # Heavy deps (torch, transformers, trl, peft, bitsandbytes) are NOT in pyproject.toml on purpose.
@@ -18,7 +19,7 @@
 # Pins are versions current when this was written. Untested; if an import fails, use the
 # versions your runtime already has.
 # ```
-# !pip -q install "transformers>=4.51" "trl==0.15.2" "peft==0.14.0" \
+# !pip -q install "transformers>=4.51" "peft>=0.14" \
 #     "bitsandbytes>=0.45" "accelerate>=1.2" datasets
 # ```
 
@@ -54,26 +55,28 @@ assert TRAIN_FILE.exists(), f"missing {TRAIN_FILE}: generate it or upload it fir
 #                 {"role": "assistant", "content": "{\"sql\": ..., \"assumptions\": [...]}"}]}
 # We do NOT rebuild prompts here. The last message (assistant) is the target.
 import json  # noqa: E402
+import sys  # noqa: E402
 
 from datasets import Dataset  # noqa: E402
 
+sys.path.insert(0, str(REPO_DIR))
+from training.masking import encode_example  # noqa: E402  (labels = -100 on system/user tokens)
+from transformers import AutoTokenizer  # noqa: E402
 
-def to_example(row: dict) -> dict:
-    messages = row["messages"]
-    if messages[-1]["role"] != "assistant":
-        raise ValueError("each example must end with an assistant message")
-    # trl "prompt"/"completion" conversational format: loss is computed on the completion only.
-    return {"prompt": messages[:-1], "completion": messages[-1:]}
-
-
+tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL)
+if tokenizer.pad_token is None:
+    tokenizer.pad_token = tokenizer.eos_token
 with TRAIN_FILE.open(encoding="utf-8") as handle:
     rows = [json.loads(line) for line in handle if line.strip()]
-dataset = Dataset.from_list([to_example(r) for r in rows]).shuffle(seed=SEED)
+# Masking is done by us, not by trl, so it does not depend on the trl version. Over-long
+# examples raise instead of being cut (cutting would remove the answer).
+dataset = Dataset.from_list([encode_example(tokenizer, r["messages"], MAX_SEQ_LEN) for r in rows])
+dataset = dataset.shuffle(seed=SEED)
 print("training examples:", len(dataset))
 
 # %% Load the base model in 4-bit and the tokenizer.
 import torch  # noqa: E402
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig  # noqa: E402
+from transformers import AutoModelForCausalLM, BitsAndBytesConfig  # noqa: E402
 
 assert torch.cuda.is_available(), "no GPU: switch the Colab runtime to T4 (or Kaggle GPU)"
 
@@ -83,9 +86,6 @@ bnb_config = BitsAndBytesConfig(
     bnb_4bit_compute_dtype=torch.float16,  # T4 has no bfloat16; use bfloat16 on A100/L4
     bnb_4bit_use_double_quant=True,
 )
-tokenizer = AutoTokenizer.from_pretrained(BASE_MODEL)
-if tokenizer.pad_token is None:
-    tokenizer.pad_token = tokenizer.eos_token
 model = AutoModelForCausalLM.from_pretrained(
     BASE_MODEL,
     quantization_config=bnb_config,
@@ -94,9 +94,9 @@ model = AutoModelForCausalLM.from_pretrained(
 )
 model.config.use_cache = False
 
-# %% LoRA config and trainer.
-from peft import LoraConfig  # noqa: E402
-from trl import SFTConfig, SFTTrainer  # noqa: E402
+# %% LoRA config and trainer (plain transformers Trainer + peft: stable APIs, no trl needed).
+from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training  # noqa: E402
+from transformers import Trainer, TrainingArguments  # noqa: E402
 
 lora_config = LoraConfig(
     r=LORA_R,
@@ -106,7 +106,25 @@ lora_config = LoraConfig(
     task_type="CAUSAL_LM",
     target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
 )
-training_args = SFTConfig(
+model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=True)
+model = get_peft_model(model, lora_config)
+
+
+def collate(batch):
+    """Right-pad input_ids with pad, labels with -100, attention_mask with 0."""
+    width = max(len(b["input_ids"]) for b in batch)
+
+    def padded(key, fill):
+        return torch.tensor([b[key] + [fill] * (width - len(b[key])) for b in batch])
+
+    return {
+        "input_ids": padded("input_ids", tokenizer.pad_token_id),
+        "labels": padded("labels", -100),
+        "attention_mask": padded("attention_mask", 0),
+    }
+
+
+training_args = TrainingArguments(
     output_dir=str(OUT_DIR / "checkpoints"),
     num_train_epochs=EPOCHS,
     per_device_train_batch_size=BATCH_SIZE,
@@ -117,18 +135,12 @@ training_args = SFTConfig(
     fp16=True,  # set bf16=True on Ampere or newer
     logging_steps=10,
     save_strategy="no",  # we save the final adapter ourselves below
-    max_length=MAX_SEQ_LEN,
     gradient_checkpointing=True,
     seed=SEED,
     report_to="none",
+    remove_unused_columns=False,
 )
-trainer = SFTTrainer(
-    model=model,
-    args=training_args,
-    train_dataset=dataset,
-    processing_class=tokenizer,
-    peft_config=lora_config,
-)
+trainer = Trainer(model=model, args=training_args, train_dataset=dataset, data_collator=collate)
 
 # %% Train.
 trainer.train()

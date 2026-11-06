@@ -21,6 +21,7 @@ from t2sql.generation.client import Completion
 from t2sql.generation.prompt import build_messages
 from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
 from t2sql.retrieval.context import render_context
+from t2sql.retrieval.retrieve import RETRIEVAL_MIN_TABLES, select_tables
 from t2sql.validation.executor import QueryTimeout, run_guarded
 from t2sql.validation.verify import repair_hint, tables_in_sql, verify_sql
 
@@ -53,7 +54,10 @@ def answer_question(
     ask: Callable[[list[dict[str, str]]], Completion],
     max_retries: int = MAX_RETRIES,
 ) -> Answer:
-    context = render_context(schema, dictionary, today)
+    selected = None
+    if len(schema.tables) > RETRIEVAL_MIN_TABLES:
+        selected = select_tables(question, schema, dictionary) or None  # no match: show all
+    context = render_context(schema, dictionary, today, selected)
     blocked = dictionary.blocked_columns()
     outcome = generate_with_repair(
         build_messages(question, context, today),
@@ -81,7 +85,8 @@ def answer_question(
         seconds=round(outcome.seconds, 2),
     )
     data = outcome.data or {}
-    answer.assumptions = [str(a) for a in data.get("assumptions", [])][:3]
+    raw = data.get("assumptions")
+    answer.assumptions = [str(a) for a in raw][:3] if isinstance(raw, list) else []
     if not outcome.ok or outcome.sql is None:
         last = outcome.attempts[-1].error if outcome.attempts else "no answer"
         answer.error = f"Could not produce a safe, valid query: {last}"

@@ -85,3 +85,29 @@ def test_record_uses_prompt_builder():
     user = rec["messages"][1]["content"]
     assert "CTX" in user and "q?" in user
     assert json.loads(rec["messages"][2]["content"]) == {"sql": "SELECT 1", "assumptions": []}
+
+
+def test_shape_ignores_renamed_table_and_select_aliases():
+    a = sql_shape("SELECT o.id, count(*) AS n FROM orders o GROUP BY o.id ORDER BY n")
+    b = sql_shape("SELECT x.id, count(*) AS total FROM orders x GROUP BY x.id ORDER BY total")
+    assert a == b
+
+
+def test_shape_still_separates_different_tables_and_in_lists_collapse():
+    assert sql_shape("SELECT a.id FROM t1 a") != sql_shape("SELECT a.id FROM t2 a")
+    assert sql_shape("SELECT 1 FROM t WHERE x IN (1,2)") == sql_shape(
+        "SELECT 1 FROM t WHERE x IN (1,2,3)"
+    )
+
+
+def test_row_order_alone_is_not_nondeterminism_but_limit_without_order_is():
+    runs = iter([[(1,), (2,)], [(2,), (1,)]])
+    v = Verifier(lambda sql: next(runs))
+    assert v.check(cand("q one two three", "SELECT id FROM a ORDER BY id")) is None
+    v2 = Verifier(lambda sql: [(1,)])
+    assert v2.check(cand("q four five six", "SELECT id FROM a LIMIT 5")) == "not_deterministic"
+
+
+def test_all_null_result_is_empty():
+    v = Verifier(lambda sql: [(None,)])
+    assert v.check(cand("q seven eight", "SELECT sum(x) FROM a")) == "empty_result"

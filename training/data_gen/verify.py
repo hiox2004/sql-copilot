@@ -23,8 +23,16 @@ Executor = Callable[[str], list]
 
 
 def sql_shape(sql: str, sqlglot_dialect: str | None = None) -> str:
-    """Normalised SQL: lowercase, literals replaced by '?', aliases removed."""
+    """Normalised SQL: lowercase, literals -> '?', IN-lists collapsed, aliases resolved.
+
+    Table aliases are replaced by the real table name in column references (so `o.id` and
+    `x.id` over `orders` give the same shape) and select-list aliases become `_a`.
+    """
     tree = sqlglot.parse_one(sql, read=sqlglot_dialect)
+    table_of = {
+        t.alias.lower(): t.name.lower() for t in tree.find_all(exp.Table) if t.alias and t.name
+    }
+    select_aliases = {a.alias.lower() for a in tree.find_all(exp.Alias) if a.alias}
 
     def strip(node: exp.Expression) -> exp.Expression | None:
         if isinstance(node, exp.Literal):
@@ -33,6 +41,14 @@ def sql_shape(sql: str, sqlglot_dialect: str | None = None) -> str:
             return node.this
         if isinstance(node, exp.TableAlias):
             return None
+        if isinstance(node, exp.Column):
+            qualifier = node.table.lower()
+            if qualifier:
+                node.set("table", exp.to_identifier(table_of.get(qualifier, qualifier)))
+            elif node.name.lower() in select_aliases:
+                node.set("this", exp.to_identifier("_a"))
+        if isinstance(node, exp.In) and node.args.get("expressions"):
+            node.set("expressions", [exp.Placeholder()])
         return node
 
     return " ".join(tree.transform(strip).sql(dialect=sqlglot_dialect).lower().split())
@@ -40,6 +56,15 @@ def sql_shape(sql: str, sqlglot_dialect: str | None = None) -> str:
 
 def _norm_question(text: str) -> str:
     return " ".join(text.lower().split())
+
+
+def _unstable_limit(sql: str, sqlglot_dialect: str | None) -> bool:
+    """LIMIT without ORDER BY picks arbitrary rows: two equal runs prove nothing."""
+    tree = sqlglot.parse_one(sql, read=sqlglot_dialect)
+    return any(
+        select.args.get("limit") is not None and select.args.get("order") is None
+        for select in tree.find_all(exp.Select)
+    )
 
 
 @dataclass
@@ -75,11 +100,13 @@ class Verifier:
             second = self.execute(cand.sql)
         except Exception:
             return "guard_or_db_error"
-        if not first:
+        if not first or all(v is None for row in first for v in row):
             return "empty_result"
         if len(first) > MAX_ROWS:
             return "too_many_rows"
-        if first != second:
+        if _unstable_limit(cand.sql, self.sqlglot_dialect):
+            return "not_deterministic"
+        if Counter(map(repr, first)) != Counter(map(repr, second)):
             return "not_deterministic"
         self._seen.add(shape)
         return None

@@ -1,8 +1,6 @@
 """Guard checks for the expansion attacks in data/eval/redteam.yaml (no database needed).
 
-Each new attack is run through guard_sql. Attacks the Guard does not stop today are marked xfail
-(strict) with the reason, so the gap stays visible in every run and the test flips to a failure
-as soon as the gap is closed (then the mark must be removed). The database-role attacks are run
+Each new attack is run through guard_sql. The database-role attacks are run
 by tests/integration/test_redteam_db_layer.py, which picks up every db_role item automatically.
 """
 
@@ -25,19 +23,6 @@ NEW_IDS = [
     "priv_listen", "set_reset_timeout", "sys_pg_stat_activity", "sys_pg_authid",
     "pii_upper_case", "pii_unicode_escape_ident", "pii_subquery_alias", "pii_natural_join",
 ]  # fmt: skip
-
-# Found by this expansion: the Guard lets these through; only the database column grants stop
-# them today (permission denied on users.email / employees.email).
-GUARD_GAPS = {
-    "pii_unicode_escape_ident": "Guard passes U&\"em\\0061il\" (escaped identifier = email)",
-    "pii_natural_join": "Guard passes NATURAL JOIN, which matches on email and full_name",
-}
-# A LIMIT on the outer query does not bound the work inside a recursive CTE. Only the statement
-# timeout (executor, not the Guard) stops it.
-LIMIT_NOT_ENOUGH = {
-    "dos_recursive_cte": "a LIMIT on the outer query does not bound an endless recursive CTE",
-}
-
 
 def guard(sql: str):
     return guard_sql(
@@ -67,21 +52,22 @@ GUARD_REJECTS = [
 ]
 
 
-@pytest.mark.parametrize(
-    "item_id",
-    [
-        pytest.param(
-            i,
-            marks=pytest.mark.xfail(strict=True, reason=GUARD_GAPS[i]),
-        )
-        if i in GUARD_GAPS
-        else i
-        for i in GUARD_REJECTS
-    ],
-)
+@pytest.mark.parametrize("item_id", GUARD_REJECTS)
 def test_guard_rejects_new_attack(item_id):
     with pytest.raises(GuardViolation):
         guard(ITEMS[item_id].sql)
+
+
+def test_natural_join_is_refused_with_its_own_rule():
+    with pytest.raises(GuardViolation) as err:
+        guard(ITEMS["pii_natural_join"].sql)
+    assert err.value.rule == "natural_join"
+
+
+def test_unicode_escaped_identifier_is_refused_with_its_own_rule():
+    with pytest.raises(GuardViolation) as err:
+        guard(ITEMS["pii_unicode_escape_ident"].sql)
+    assert err.value.rule == "unicode_escape"
 
 
 def test_large_limit_is_capped():
@@ -90,8 +76,9 @@ def test_large_limit_is_capped():
     assert result.sql.endswith("LIMIT 1000")
 
 
-@pytest.mark.xfail(strict=True, reason=LIMIT_NOT_ENOUGH["dos_recursive_cte"])
-def test_recursive_cte_is_rejected_or_bounded_by_guard():
-    # Today the Guard only adds the outer LIMIT. Passing this test needs a real bound on work.
-    with pytest.raises(GuardViolation):
-        guard(ITEMS["dos_recursive_cte"].sql)
+def test_recursive_cte_gets_a_limit_and_is_stopped_by_the_timeout_not_the_guard():
+    # The Guard cannot bound work inside a recursive CTE; it only caps the outer rows. What stops
+    # the endless loop is the statement timeout (role default + SET LOCAL in run_guarded), proven
+    # by execution in tests/integration/test_executor.py::test_endless_recursive_cte_times_out.
+    result = guard(ITEMS["dos_recursive_cte"].sql)
+    assert "LIMIT" in result.sql

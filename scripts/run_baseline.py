@@ -4,6 +4,7 @@ Usage (database up, model server running, golden files present):
     python scripts/run_baseline.py --mode all       # whole schema in the prompt (no retrieval)
     python scripts/run_baseline.py --mode oracle    # only the tables the golden SQL uses
                                                     # (what perfect retrieval would give)
+    python scripts/run_baseline.py --mode retrieved # BM25 + FK-walk selected tables
 Options: --repair (verify + up to 2 repair retries), --split dev|test|all, --limit N,
 --out FILE, --label TEXT, --max-tokens N.
 Writes eval/results/<label>.json and prints a summary.
@@ -29,6 +30,7 @@ from t2sql.generation.prompt import PROMPT_VERSION, build_messages
 from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
 from t2sql.retrieval.context import render_context
 from t2sql.retrieval.dictionary import load_dictionary
+from t2sql.retrieval.retrieve import select_tables
 from t2sql.validation.executor import QueryTimeout, run_guarded
 from t2sql.validation.golden import load_all_golden
 from t2sql.validation.guard import guard_sql
@@ -43,7 +45,7 @@ def percentile(values: list[float], q: float) -> float:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["all", "oracle"], default="all")
+    parser.add_argument("--mode", choices=["all", "oracle", "retrieved"], default="all")
     parser.add_argument(
         "--split",
         choices=["dev", "test", "all"],
@@ -87,6 +89,8 @@ def main() -> int:
             tables = None
             if args.mode == "oracle":
                 tables = set(tables_in_sql(item.sql, dialect.sqlglot_name, known))
+            elif args.mode == "retrieved":
+                tables = set(select_tables(item.question, schema, dictionary)) or None
             context = render_context(schema, dictionary, settings.ref_now, tables)
             record = {"id": item.id, "difficulty": item.difficulty, "template": item.template}
             messages = build_messages(item.question, context, settings.ref_now)

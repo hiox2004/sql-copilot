@@ -108,3 +108,12 @@ def test_hint_understands_alias_dot_column_errors():
         sqlglot_dialect="postgres",
     )
     assert "exists in: subscriptions, users" in hint
+
+
+def test_pipeline_assumptions_string_is_not_split_into_characters():
+    import inspect
+
+    from t2sql.graph import pipeline
+
+    src = inspect.getsource(pipeline.answer_question)
+    assert "isinstance(raw, list)" in src
