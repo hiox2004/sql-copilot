@@ -41,6 +41,7 @@ prompt version, model file and mode were used. Never edit an old entry; add a ne
 | 019 | 2026-11-07 | Golden QA of 40 new items (30 ok, 10 wording fixes); golden set frozen at 214 (dev 136 / test 78) | - | - | offline | QA only | n/a | n/a | [019](019-golden-qa.md) |
 | 020 | 2026-11-07 | Pre-fine-tune status (no new numbers; what is measured and what is not) | - | - | - | n/a | n/a | n/a | [020](020-prefinetune-status.md) |
 | 022 | 2026-11-07 | Fine-tune runbook (end to end, UNTESTED; blocked items marked) | - | - | - | n/a | n/a | n/a | [022](022-finetune-runbook.md) |
+| 023 | 2026-11-07 | Pre-fine-tune baselines on frozen eval (dev n=136): 4B 67.6/69.1%, 1.5B 36.8%; noise floor +1.5 pts (p=0.5) | Qwen3-4B, Qwen2.5-Coder-1.5B | v2 | dev (retrieved, no repair) | 69.1% / 36.8% | 5.4 s / 1.6 s p50 | 8.2 s / 2.8 s p95 | [023](023-baseline-pre-finetune.md) |
 
 **Golden set is now 214 items (dev 136 / test 78, frozen in `eval/FROZEN.json`; see 017 and 020).** The older note below is kept for history.
 
