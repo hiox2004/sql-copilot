@@ -227,7 +227,8 @@ args = TrainingArguments(
     gradient_accumulation_steps=M["grad_accum"],
     learning_rate=LR,
     lr_scheduler_type=S["lr_scheduler"],
-    warmup_ratio=S["warmup_ratio"],
+    # transformers 5.x removed warmup_ratio: a float in [0, 1) for warmup_steps is a ratio of steps.
+    warmup_steps=S["warmup_ratio"],
     weight_decay=S["weight_decay"],
     fp16=True,  # T4: fp16 only. On Ampere+ (A100/L4) set bf16=True instead.
     # Full runs: val loss once per epoch. SMOKE: every 10 steps, so eval, best adapter and
