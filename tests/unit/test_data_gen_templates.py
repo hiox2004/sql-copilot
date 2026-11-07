@@ -328,3 +328,34 @@ def test_case_bucket_and_ratio_state_direction_and_null_rule():
     ratios = [c for c in tpl.generate_all(BIZ, None, 0) if c.pattern == "case_ratio"]
     assert ratios
     assert all("NULL" in c.question for c in ratios)
+
+
+def test_no_aggregate_over_cents_without_division():
+    import re
+
+    raw = re.compile(r"\b(SUM|AVG|MIN|MAX)\(\s*(?:\w+\.)?\w*_cents\w*\s*\)(?!\s*/\s*100)")
+    bad = [sql for _, sql in _business_candidates() if raw.search(sql)]
+    assert not bad, bad[:5]
+
+
+def test_cents_aggregates_are_stated_in_dollars():
+    import re
+
+    cents_agg = re.compile(r"\b(SUM|AVG)\(\s*(?:\w+\.)?\w*_cents\w*\s*/\s*100")
+    bad = []
+    for question, sql in _business_candidates():
+        if cents_agg.search(sql) and "dollar" not in question.lower():
+            bad.append((question, sql))
+    assert not bad, bad[:5]
+
+
+def test_every_having_threshold_is_in_the_question():
+    import re
+
+    checked = 0
+    for question, sql in _business_candidates():
+        m = re.search(r"HAVING COUNT\(\*\) > (\d+)", sql)
+        if m:
+            checked += 1
+            assert re.search(rf"\b{m.group(1)}\b", question), (question, sql)
+    assert checked > 0

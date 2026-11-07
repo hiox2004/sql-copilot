@@ -30,7 +30,10 @@ def _make_root(root: Path) -> None:
     (root / "data/dictionaries/saas.yaml").write_text("tables: {}\n", encoding="utf-8")
     (root / "data/profiles").mkdir(parents=True)
     (root / "data/profiles/saas.yaml").write_text("id: saas\n", encoding="utf-8")
-    (root / "src/t2sql/validation").mkdir(parents=True)
+    for rel in freeze_eval.CODE_FILES:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(f"# {rel}\n", encoding="utf-8")
+    (root / "src/t2sql/validation").mkdir(parents=True, exist_ok=True)
     (root / "src/t2sql/validation/splits.py").write_text("SALT = 10\n", encoding="utf-8")
 
 
@@ -38,6 +41,7 @@ def _manifest(files: dict[str, str], domains: dict | None = None, prompt: str = 
     return {
         "prompt_version": prompt,
         "files": files,
+        "code_sha256": {"src/x.py": "c1"},
         "domains": domains or {"demo": {"dev": 1, "test": 0}},
     }
 
@@ -140,7 +144,16 @@ def frozen(tmp_path, monkeypatch):
     path = tmp_path / "FROZEN.json"
     path.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(freeze_eval, "FROZEN_PATH", path)
+    monkeypatch.setattr(freeze_eval, "provenance", lambda root=None: _prov("abc123", "c1"))
     return path
+
+
+def _prov(commit: str, code: str, dirty: list[str] | None = None) -> dict:
+    return {
+        "git_commit": commit,
+        "dirty_code_files": dirty or [],
+        "code_sha256": {"src/x.py": code},
+    }
 
 
 def test_run_model_starts_waits_runs_and_always_stops(tmp_path, frozen):
@@ -201,3 +214,53 @@ def test_build_summary_table_has_noise_delta_and_comparisons(tmp_path, frozen):
     assert "| m1 | dev2 | dev | 3 | 62.0 | 80.0 | 10.0 | 3.0 | 6.0 | 1234 | +2.0 |" in text
     assert "VERDICT: noise" in text
     assert "### matrix_m1_dev1 vs matrix_m1_dev2" in text
+
+
+def test_manifest_hashes_code_and_diff_flags_code_change():
+    frozen_m = _manifest({"a.yaml": "1"})
+    changed = dict(frozen_m, code_sha256={"src/x.py": "c2"})
+    assert freeze_eval.diff_manifests(frozen_m, changed) == ["code changed: src/x.py"]
+    no_key = {k: v for k, v in frozen_m.items() if k != "code_sha256"}
+    assert any("no code_sha256" in p for p in freeze_eval.diff_manifests(no_key, frozen_m))
+
+
+def test_manifest_contains_every_code_file(tmp_path):
+    _make_root(tmp_path)
+    manifest = freeze_eval.build_manifest(tmp_path)
+    assert set(manifest["code_sha256"]) == set(freeze_eval.CODE_FILES)
+
+
+def test_code_mismatch_detects_differences_and_missing_provenance():
+    a, b = _prov("c", "h1"), _prov("c", "h1")
+    assert freeze_eval.code_mismatch(a, b) == []
+    issues = freeze_eval.code_mismatch(a, _prov("c", "h2"), "base", "tuned")
+    assert len(issues) == 1 and "src/x.py" in issues[0] and "base" in issues[0]
+    assert "no code provenance" in freeze_eval.code_mismatch(a, None)[0]
+    assert "no code provenance" in freeze_eval.code_mismatch({"git_commit": "x"}, b)[0]
+
+
+def test_code_warnings_reads_result_files(tmp_path):
+    for name, code in (("matrix_a_dev1", "h1"), ("matrix_a_dev2", "h2")):
+        summary = {"matrix": {"code": _prov("c", code)}}
+        (tmp_path / f"{name}.json").write_text(json.dumps({"summary": summary}), encoding="utf-8")
+    warnings = rmm.code_warnings([("matrix_a_dev1", "matrix_a_dev2", "dev")], tmp_path)
+    assert warnings and "matrix_a_dev1 vs matrix_a_dev2" in warnings[0]
+
+
+def test_strict_refuses_when_code_changes_between_runs(tmp_path, frozen, monkeypatch):
+    calls = iter([_prov("c", "h1"), _prov("c", "h2")])
+    monkeypatch.setattr(freeze_eval, "provenance", lambda root=None: next(calls))
+    monkeypatch.setattr(freeze_eval, "check", lambda: [])
+    monkeypatch.setattr(rmm, "RESULTS_DIR", tmp_path)
+    hooks = FakeHooks(tmp_path)
+    assert rmm.main(["--only", "qwen3-4b", "--strict"], hooks=hooks) == 4
+
+
+def test_non_strict_warns_but_succeeds_on_code_change(tmp_path, frozen, monkeypatch, capsys):
+    calls = iter([_prov("c", "h1"), _prov("c", "h2")])
+    monkeypatch.setattr(freeze_eval, "provenance", lambda root=None: next(calls))
+    monkeypatch.setattr(freeze_eval, "check", lambda: [])
+    monkeypatch.setattr(rmm, "RESULTS_DIR", tmp_path)
+    hooks = FakeHooks(tmp_path)
+    assert rmm.main(["--only", "qwen3-4b"], hooks=hooks) == 0
+    assert "DIFFERENT CODE" in capsys.readouterr().err

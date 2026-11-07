@@ -158,12 +158,16 @@ class Copilot:
         raise AssertionError("unreachable")  # the loop either returns or raises
 
 
-def _sql_selects_pii(sql: str | None, pii_names: set[str], dialect: Dialect) -> bool:
-    """True when any select list of the SQL references a pii column, even under an alias.
+def _sql_selects_pii(
+    sql: str | None, pii_names: set[str], pii_tables: set[str], dialect: Dialect
+) -> bool:
+    """True when a select list of the SQL would expose a pii column, under any name or form.
 
-    `SELECT email AS contact` returns a column called `contact`, so the result's column names
-    alone would miss it. Only select lists are scanned: a pii column used just in WHERE is fine.
-    An SQL that cannot be parsed is treated as a hit (fail closed).
+    Covered forms: a pii column name anywhere in a select list (aliases and expressions included);
+    `*` or `t.*` in a select list (COUNT(*) is fine); a bare table or alias used as a value, such
+    as `SELECT u FROM users u` or `row_to_json(u)`, which returns the whole row. Only select lists
+    are scanned, so a pii column used just in WHERE is fine. Unparseable SQL fails closed.
+    The Guard refuses these forms first; this is the second, independent check on the result.
     """
     if not sql:
         return False
@@ -171,9 +175,17 @@ def _sql_selects_pii(sql: str | None, pii_names: set[str], dialect: Dialect) -> 
         tree = sqlglot.parse_one(sql, read=dialect.sqlglot_name)
     except SqlglotError:
         return True
+    scope = {t.alias_or_name.lower(): t.name.lower() for t in tree.find_all(exp.Table)}
+    referenced = set(scope.values())
+    pii_tables_here = referenced & pii_tables
     for select in tree.find_all(exp.Select):
         for projection in select.expressions:
+            for star in projection.find_all(exp.Star):
+                if not isinstance(star.parent, exp.Count) and pii_tables_here:
+                    return True  # SELECT * / t.* / row_to_json(t.*) include the pii columns
             for column in projection.find_all(exp.Column):
+                if not column.table and scope.get(column.name.lower()) in pii_tables:
+                    return True  # a bare table or alias used as a value: the whole row
                 if column.name.lower() in pii_names:
                     return True
     return False
@@ -186,8 +198,9 @@ def _withhold_pii(payload: dict, dictionary: Dictionary, dialect: Dialect) -> di
     The Guard already blocks PII statically; this catches whatever slips past it.
     """
     pii_names = {c.lower() for _, c in dictionary.blocked_columns()}
+    pii_tables = {t.lower() for t, _ in dictionary.blocked_columns()}
     leaked = any(str(c).lower() in pii_names for c in payload.get("columns") or [])
-    if leaked or _sql_selects_pii(payload.get("sql"), pii_names, dialect):
+    if leaked or _sql_selects_pii(payload.get("sql"), pii_names, pii_tables, dialect):
         payload.update(ok=False, columns=[], rows=[], error=MSG_PII)
     return payload
 

@@ -29,9 +29,11 @@ from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
+from t2sql.retrieval.retrieve import FALLBACK_DETAILED
+
 SEED = 0
 MAX_CONTEXT_TABLES = 6
-FALLBACK_SHARE = 0.10  # rows that show every table
+FALLBACK_SHARE = 0.10  # rows built the way serving builds its fallback
 VAL_PERCENT = 10
 PARA_HOLDOUT_PERCENT = 5  # train SQLs whose paraphrases are held out (val_paraphrase)
 SPLIT_SALT = "build_dataset:v2"
@@ -50,6 +52,7 @@ TARGET_SHARES = {
     "abstain": 0.0,  # only with --with-abstain
 }
 SHARE_TOLERANCE = 0.05  # audit warns (does not fail) beyond this
+SHUFFLE_SLACK = 0.03  # schema_shuffle may exceed its target by at most this
 
 
 def template_key(cand) -> str:
@@ -101,24 +104,27 @@ def pick_context_tables(
     all_tables: list[str],
     rng_key: str,
     cap: int = MAX_CONTEXT_TABLES,
-) -> set[str] | None:
-    """Gold tables plus 1-3 distractors (top ranked non-gold first). None = show all tables.
+) -> tuple[set[str], bool]:
+    """(detailed tables, catalog). Normal rows: gold plus 1-3 distractors (top ranked non-gold
+    first), at most `cap`. Fallback rows (FALLBACK_SHARE): serving's fallback format, i.e. a names
+    catalog plus full detail for at most FALLBACK_DETAILED tables; gold is always detailed.
 
     `ranked` is rank_tables output for the question (best first). Filled from a seeded sample of
     the rest only when ranking has too few non-gold names.
     """
     rng = random.Random(rng_key)
-    if not gold or rng.random() < FALLBACK_SHARE:
-        return None
+    fallback = rng.random() < FALLBACK_SHARE
+    if fallback:
+        cap = FALLBACK_DETAILED
     room = cap - len(gold)
     if room <= 0:
-        return set(gold)
+        return set(gold), fallback
     n = min(rng.randint(1, 3), room)
     picked = [t for t in ranked if t not in gold][:n]
     if len(picked) < n:
         rest = sorted(t for t in all_tables if t not in gold and t not in picked)
         picked += rng.sample(rest, min(n - len(picked), len(rest)))
-    return set(gold) | set(picked)
+    return set(gold) | set(picked), fallback
 
 
 def stratify(cands: list, max_share: float = 0.15, seed: int = 0) -> list:
@@ -365,6 +371,17 @@ def assemble(
             held_out.append(chat)
         else:
             para_train.append(chat)
+    if para_train and not held_out:
+        # val_paraphrase must not be empty while paraphrases exist: hold out the SQL with the
+        # lowest seeded score (its template row stays in train).
+        def sql_of(rec: dict) -> str:
+            return json.loads(rec["messages"][-1]["content"])["sql"]
+
+        sqls = {sql_of(r) for r in para_train}
+        forced = min(sqls, key=lambda q: hashlib.sha256(f"{seed}:force:{q}".encode()).digest())
+        held_out = [r for r in para_train if sql_of(r) == forced]
+        para_train = [r for r in para_train if sql_of(r) != forced]
+        stats["val_paraphrase_forced"] = len(held_out)
     rng = random.Random(f"assemble:{seed}")
 
     avail = {
@@ -401,7 +418,17 @@ def assemble(
     if n_shuffle and len(shuffled) < n_shuffle:
         stats["shuffle_short"] = n_shuffle - len(shuffled)
 
-    train = cap_patterns(chosen_t + chosen_p + chosen_r + shuffled, seed=seed)
+    base = chosen_t + chosen_p + chosen_r
+    # schema_shuffle may exceed its target share by at most SHUFFLE_SLACK (cap, not floor).
+    max_shuffle = int(
+        (TARGET_SHARES["schema_shuffle"] + SHUFFLE_SLACK)
+        * len(base)
+        / (1 - TARGET_SHARES["schema_shuffle"] - SHUFFLE_SLACK)
+    )
+    if len(shuffled) > max_shuffle:
+        stats["shuffle_capped"] = len(shuffled) - max_shuffle
+        shuffled = shuffled[:max_shuffle]
+    train = cap_patterns(base + shuffled, seed=seed)
     if with_abstain:
         train += list(abstain)
         if not abstain:
@@ -484,13 +511,13 @@ def _context_builder(schema, dictionary, ref_now, rank_tables, render_context, s
 
     def context_for(rec: dict) -> str:
         ranked = rank_tables(rec["question"], schema, dictionary, RANK_K)
-        tables = pick_context_tables(
+        tables, catalog = pick_context_tables(
             list(rec.get("tables") or []),
             ranked,
             all_tables,
             f"{SEED}:{rec['question']}:{rec['sql']}",
         )
-        return render_context(schema, dictionary, ref_now, tables)
+        return render_context(schema, dictionary, ref_now, tables, catalog=catalog)
 
     return context_for
 

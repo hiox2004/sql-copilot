@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import re
 import sys
@@ -558,6 +559,45 @@ def generate_for_record(
     return None, error
 
 
+def template_fields(record: dict[str, Any]) -> dict[str, Any]:
+    """The pool fields that split and dedup depend on, copied into every output row."""
+    return {
+        "template": record.get("template"),
+        "pattern": record.get("pattern"),
+        "tables": record.get("tables", []),
+        "template_question": record.get("question"),
+    }
+
+
+def backfill_template(output: Path, pool: Path) -> int:
+    """Add template fields to old rows by joining on sha1(sql). Atomic rewrite.
+
+    Returns the number of rows changed.
+
+    Rows whose SQL is not in the pool, or whose pool record has no template, are left as they are.
+    Rows that already carry a template are not touched.
+    """
+    by_key = {sql_key(r["sql"]): r for r in load_jsonl(pool)}
+    rows = load_jsonl(output)
+    changed = 0
+    for row in rows:
+        if row.get("template"):
+            continue
+        record = by_key.get(sql_key(row["sql"]))
+        if record is None or not record.get("template"):
+            continue
+        row.update(template_fields(record))
+        changed += 1
+    if changed:
+        tmp = output.with_name(output.name + ".tmp")
+        with tmp.open("w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.flush()
+        os.replace(tmp, output)
+    return changed
+
+
 def run(
     records: Iterable[dict[str, Any]],
     output: Path,
@@ -603,8 +643,7 @@ def run(
                 output,
                 {
                     "sql": record["sql"],
-                    "tables": record.get("tables", []),
-                    "pattern": record.get("pattern"),
+                    **template_fields(record),
                     "candidates": cands,
                     "facts": sql_facts(record["sql"], hints),
                     "gen_model": model_label,
@@ -637,7 +676,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0, help="process at most N new records")
     parser.add_argument("--model-label", default=DEFAULT_MODEL_LABEL)
     parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument(
+        "--backfill-template",
+        action="store_true",
+        help="only: add template fields to existing --output rows from --input (pool); no model",
+    )
     args = parser.parse_args(argv)
+
+    if args.backfill_template:
+        changed = backfill_template(args.output, args.input)
+        print(f"backfilled template fields on {changed} rows in {args.output}", file=sys.stderr)
+        return 0
 
     import psycopg
 

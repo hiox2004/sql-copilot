@@ -411,7 +411,8 @@ Order of the steps, as the code is written. Outputs are gitignored in `data/trai
 
 | # | Command | Needs | Reads -> writes |
 |---|---|---|---|
-| 1 | `python -m training.data_gen.build_dataset` | DB (read-only role) | template SQL -> `train.jsonl`, `val.jsonl`, learning-curve subsets, manifest. `--limit N`, `--out-dir DIR`, `--extra PATH` (repeatable: merge an extra chat JSONL into train) |
+| 1a | `python -m training.data_gen.build_dataset --export-pool data/training/pool.jsonl` | DB (read-only role), slow: every query runs twice | templates -> Verifier -> verified records `{sql, tables, pattern, template, question}` (no chat messages yet) |
+| 1b | `python -m training.data_gen.build_dataset --assemble [--verbalized P] [--repair P] [--abstain P --with-abstain] [--pool P] [--out-dir DIR]` | DB (schema) | pool + optional verbalized, repair, abstain rows -> chat rows, composition targets, `train.jsonl`, `val.jsonl`, learning-curve subsets, `val_paraphrase.jsonl`, manifest |
 | 2 | `python -m training.data_gen.verbalize --input PATH [--output PATH] [--limit N] [--model-label NAME] [--seed N]` | DB and model server (writes questions with the local model) | verified SQL records -> `verbalized.jsonl`. Resumable: finished SQL hashes are skipped; failures go to `<output>.failed.jsonl` |
 | 3 | `python -m training.data_gen.qfilter --in verbalized.jsonl --out FILE [--per-sql 2] [--skeleton-cap N] [--report]` | none | candidate questions -> chosen questions (clean, reject, golden guard, consistency pick). `--report` prints reject reasons |
 | 4 | `python -m training.data_gen.repair_pairs [--train PATH] [--n 500] [--seed 0] [--per-row 2] [--out PATH]` | DB | breaks verified SQL in realistic ways, keeps only failures the real verify step explains -> `repair.jsonl` (separate file) |
@@ -420,7 +421,11 @@ Order of the steps, as the code is written. Outputs are gitignored in `data/trai
 | 7 | `python -m training.data_gen.audit [--dir DIR]` | none | leakage and safety checks on `data/training/*.jsonl`; **exits 1 on any violation** |
 | 8 | `python -m training.data_gen.coverage [--train PATH] [--out PATH]` | DB | coverage report; by default **overwrites** `docs/results/015-training-coverage.md`, so pass `--out` to a scratch path for a dry look |
 
-Points to check, not yet verified in the code: the brief's wording `build_dataset --export-pool` and `--assemble` **does not exist**; the only merge option is `--extra`. How step 3 output is re-assembled into train (before or after step 1) is therefore not written down anywhere yet. Decide and record the order in `docs/results/` before the first full run.
+The `--assemble` step takes the verbalized output as qfilter's kept file (`--verbalized`), so qfilter runs before 1b. `--extra` is the older merge option of the v2 builder and is not the v3 path. **Status (2026-11-07, per the coordinator):** `data/training/train.jsonl` is a PLACEHOLDER built from templates plus schema shuffle only, until the verbalizer run finishes; rebuild with 1b after the verbalized file is complete. `val_paraphrase.jsonl` in `data/training/` is currently empty (0 bytes).
+
+**Lessons from review (2026-11-07):**
+- Base and tuned runs are comparable only when their code hashes match, not just the eval hashes. `scripts/freeze_eval.py` today hashes eval, dictionary, profile and prompt files only. A `code_sha256` field is planned but **is not in the script yet**.
+- Training context is not serving context. Training rows show the gold tables plus 1-3 BM25 distractors (about a fixed share of rows show all tables, the fallback case). Serving uses retrieval. This is a known train/serve shift, not yet measured.
 
 ## Windows tip: stop a server
 

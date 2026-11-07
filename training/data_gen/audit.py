@@ -12,8 +12,11 @@ Checks (per file unless noted):
   guard            SQL that fails guard_sql (read-only, allowed tables, blocked columns)
   assumptions      each assumption <= 140 chars and mentions no pii column name
   repair_in_pool   repair rows: final SQL is one of the verified pool SQLs (pool.jsonl)
+  template_key     every row carries a non-empty meta.template
+  token_budget     estimated prompt tokens (system+user chars / 3.5, + 512 answer) <= 4096
   val_leak         a val template also present in train
-  val_paraphrase   held-out paraphrase questions do not appear in train
+  val_paraphrase   held-out paraphrase questions do not appear in train; non-empty when train
+                   has paraphrase rows
   curve_nested     train_25 / train_50 must be subsets of train
 """
 
@@ -31,6 +34,9 @@ from t2sql.core.config import REPO_ROOT
 
 NEAR_DUPLICATE = 0.9
 EXAMPLES_SHOWN = 3
+CONTEXT_TOKENS = 4096  # serving llama-server -c
+ANSWER_RESERVE = 512  # tokens reserved for the answer
+CHARS_PER_TOKEN = 3.5  # rough estimate used for the budget check
 MAX_ASSUMPTION_CHARS = 140
 GOLDEN_DIR = REPO_ROOT / "data" / "eval" / "golden"
 UNANSWERABLE = REPO_ROOT / "data" / "eval" / "unanswerable.yaml"
@@ -217,6 +223,39 @@ def norm_sql(sql: str) -> str:
     return " ".join(sql.lower().split()).rstrip(";")
 
 
+def check_template_key(rows: list[dict]) -> list[str]:
+    return [
+        question_of(r) or "<no question>"
+        for r in rows
+        if not str((r.get("meta") or {}).get("template") or "").strip()
+    ]
+
+
+def prompt_tokens(row: dict) -> float:
+    """Estimated prompt tokens: system+user text at CHARS_PER_TOKEN, plus the answer reserve."""
+    chars = sum(len(m["content"]) for m in row["messages"][:-1])
+    return chars / CHARS_PER_TOKEN + ANSWER_RESERVE
+
+
+def max_prompt_tokens(rows: list[dict]) -> float:
+    return max((prompt_tokens(r) for r in rows), default=0.0)
+
+
+def check_token_budget(rows: list[dict]) -> list[str]:
+    return [
+        f"{prompt_tokens(r):.0f} > {CONTEXT_TOKENS}: {question_of(r)!r}"
+        for r in rows
+        if prompt_tokens(r) > CONTEXT_TOKENS
+    ]
+
+
+def check_val_paraphrase_nonempty(train: list[dict], held: list[dict]) -> list[str]:
+    has_para = any((r.get("meta") or {}).get("kind") == "paraphrase" for r in train)
+    if has_para and not held:
+        return ["val_paraphrase is empty but train has paraphrase rows"]
+    return []
+
+
 def check_val_leak(train: list[dict], val: list[dict]) -> list[str]:
     train_t = {r["meta"]["template"] for r in train}
     return sorted({r["meta"]["template"] for r in val} & train_t)
@@ -281,6 +320,8 @@ def run_audit(data_dir: Path) -> list[tuple[str, int, list[str]]]:
         data[name] = load_rows(path)
     train_rows = data.get("train", [])
     for name, rows in data.items():
+        results.append((f"template_key:{name}", len(rows), check_template_key(rows)))
+        results.append((f"token_budget:{name}", len(rows), check_token_budget(rows)))
         results.append((f"near_golden:{name}", len(rows), check_near_golden(rows, golden)))
         results.append(
             (
@@ -312,9 +353,11 @@ def run_audit(data_dir: Path) -> list[tuple[str, int, list[str]]]:
         results.append(("repair_in_pool", len(repairs), problems))
     if "val" in data and train_rows:
         results.append(("val_leak", len(data["val"]), check_val_leak(train_rows, data["val"])))
-    if "val_paraphrase" in data and train_rows:
-        held = data["val_paraphrase"]
-        results.append(("val_paraphrase", len(held), check_val_paraphrase(train_rows, held)))
+    if train_rows:
+        held = data.get("val_paraphrase", [])
+        problems = check_val_paraphrase(train_rows, held)
+        problems += check_val_paraphrase_nonempty(train_rows, held)
+        results.append(("val_paraphrase", len(held), problems))
     for name in ("train_25", "train_50"):
         if name in data and train_rows:
             results.append(
@@ -346,8 +389,13 @@ def main() -> int:
     print_summary(results)
     train_path = data_dir / "train.jsonl"
     if train_path.exists():
-        for warn in kind_share_warnings(load_rows(train_path)):
+        train = load_rows(train_path)
+        for warn in kind_share_warnings(train):
             print(f"WARN kind share {warn} (not a failure)")
+        print(
+            f"max estimated prompt tokens (train): {max_prompt_tokens(train):.0f}"
+            f" of {CONTEXT_TOKENS}"
+        )
     failed = sum(1 for _, _, problems in results if problems)
     print(f"\n{len(results)} checks, {failed} failed")
     return 1 if failed else 0

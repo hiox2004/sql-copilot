@@ -25,16 +25,15 @@ def test_stratify_caps_share_per_pattern():
 def test_context_tables_include_gold_and_at_most_three_distractors():
     all_tables = [f"t{i}" for i in range(20)]
     for seed in range(50):
-        picked = bd.pick_context_tables(
+        picked, catalog = bd.pick_context_tables(
             ["orders"],
             ["orders", "users", "plans", "invoices"],
             all_tables + ["orders"],
             f"k{seed}",
         )
-        if picked is None:  # fallback share: all tables
-            continue
         assert "orders" in picked
-        assert 2 <= len(picked) <= 4
+        if not catalog:
+            assert 2 <= len(picked) <= 4
         assert len(picked) <= bd.MAX_CONTEXT_TABLES
 
 
@@ -43,15 +42,25 @@ def test_context_tables_are_deterministic_and_cap_at_six():
     first = bd.pick_context_tables(gold, ["x"], ["x", "y"], "same")
     second = bd.pick_context_tables(gold, ["x"], ["x", "y"], "same")
     assert first == second
-    assert first is None or len(first) <= bd.MAX_CONTEXT_TABLES
+    assert len(first[0]) <= bd.MAX_CONTEXT_TABLES
+
+
+def test_fallback_rows_use_catalog_with_at_most_four_detailed_and_gold_forced():
+    all_tables = [f"t{i}" for i in range(20)]
+    fallbacks = 0
+    for seed in range(400):
+        picked, catalog = bd.pick_context_tables(["g1"], ["d1", "d2"], all_tables, f"f{seed}")
+        if catalog:
+            fallbacks += 1
+            assert "g1" in picked
+            assert len(picked) <= bd.FALLBACK_DETAILED
+    assert fallbacks > 0
 
 
 def test_fallback_share_is_roughly_ten_percent():
     keys = [f"r{i}" for i in range(4000)]
-    all_none = sum(
-        bd.pick_context_tables(["g"], ["d1"], ["g", "d1", "d2"], k) is None for k in keys
-    )
-    assert 0.07 < all_none / len(keys) < 0.13
+    share = sum(bd.pick_context_tables(["g"], ["d1"], ["g", "d1", "d2"], k)[1] for k in keys)
+    assert 0.07 < share / len(keys) < 0.13
 
 
 def test_is_val_is_stable_and_near_ten_percent():
@@ -267,6 +276,47 @@ def test_assemble_without_verbalized_reports_missing_and_keeps_templates():
     assert "verbalized" in stats["missing"]
     assert files["train"]
     assert all(r["meta"]["kind"] == "template" for r in files["train"])
+
+
+def test_assemble_forces_nonempty_val_paraphrase():
+    pool = fake_pool(3)
+    files, stats = bd.assemble(
+        pool,
+        fake_verbalized(pool),
+        [],
+        [],
+        context_for=lambda r: "ctx",
+        shuffle_fn=lambda rows, f: [],
+        dictionary=None,
+        ref_now=REF_NOW,
+        seed=0,
+    )
+    assert files["val_paraphrase"] or not any(
+        r["meta"]["kind"] == "paraphrase" for r in files["train"]
+    )
+    assert files["val_paraphrase"], stats
+
+
+def test_assemble_caps_schema_shuffle_share():
+    pool = fake_pool(60)
+
+    def greedy(rows, fraction):
+        return [dict(r, meta=dict(r["meta"])) for r in rows] * 3
+
+    files, _ = bd.assemble(
+        pool,
+        fake_verbalized(pool),
+        [],
+        [],
+        context_for=lambda r: "ctx",
+        shuffle_fn=greedy,
+        dictionary=None,
+        ref_now=REF_NOW,
+        seed=0,
+    )
+    train = files["train"]
+    shuffled = sum(r["meta"]["kind"] == "schema_shuffle" for r in train)
+    assert shuffled / len(train) <= bd.TARGET_SHARES["schema_shuffle"] + bd.SHUFFLE_SLACK + 0.02
 
 
 def test_assemble_abstain_only_with_flag():

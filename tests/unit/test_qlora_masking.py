@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from training.masking import IGNORE, encode_example  # noqa: E402
+from training.masking import IGNORE, encode_example, encode_within_limit  # noqa: E402
 
 
 class FakeTok:
@@ -77,3 +77,26 @@ def test_rejects_bad_examples():
         encode_example(FakeTok(), MSGS, 3)
     with pytest.raises(ValueError):
         encode_example(FakeTok(), MSGS[:2] + [{"role": "assistant", "content": "  "}], 100)
+
+
+def test_over_long_rows_are_dropped_not_truncated():
+    short = MSGS
+    long = [
+        {"role": "system", "content": "a " * 50},
+        {"role": "user", "content": "b " * 50},
+        {"role": "assistant", "content": "select 1"},
+    ]
+    kept, dropped, longest = encode_within_limit(
+        FakeTok(), [short, long, short], 20, end_of_turn="<end>"
+    )
+    assert [i for i, _ in dropped] == [1]
+    assert dropped[0][1] > 20
+    assert longest == dropped[0][1]
+    assert len(kept) == 2
+    # Kept examples are whole: the answer is still there.
+    assert all(_trained(ex)[-1] == "<end>" for ex in kept)
+
+
+def test_encode_example_without_limit_does_not_raise():
+    ex = encode_example(FakeTok(), MSGS, None, end_of_turn="<end>")
+    assert len(ex["input_ids"]) > 0

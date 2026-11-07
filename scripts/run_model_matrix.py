@@ -188,9 +188,10 @@ def run_one(
     hooks: Hooks,
     *,
     limit: int = 0,
-    results_dir: Path = RESULTS_DIR,
+    results_dir: Path | None = None,
 ) -> RunResult:
     """One run_baseline.py pass for an already-running server; annotates its JSON."""
+    results_dir = results_dir or RESULTS_DIR
     label = f"matrix_{model.label}_{run}"
     argv = [
         "scripts/run_baseline.py",
@@ -215,6 +216,7 @@ def run_one(
         "vram_peak_mib": peak,
         "server_ctx": int(os.environ.get("CTX", "4096")),
         "frozen_sha256": _frozen_digest(),
+        "code": freeze_eval.provenance(),
         "limit": limit,
     }
     json_path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
@@ -231,8 +233,9 @@ def run_model(
     hooks: Hooks,
     *,
     limit: int = 0,
-    results_dir: Path = RESULTS_DIR,
+    results_dir: Path | None = None,
 ) -> dict[str, RunResult]:
+    results_dir = results_dir or RESULTS_DIR
     proc = hooks.start_server(model.path, model.label)
     try:
         hooks.wait_healthy(proc)
@@ -251,19 +254,31 @@ def _row(model: Model, run: str, data: dict, peak: int | None, noise: str) -> st
     )
 
 
+def _provenance_line(models: list[Model], results: dict[str, dict[str, RunResult]]) -> str:
+    first = next(iter(results.values()))["dev1"].json_path
+    matrix = json.loads(first.read_text(encoding="utf-8"))["summary"]["matrix"]
+    code = matrix.get("code", {})
+    dirty = code.get("dirty_code_files") or []
+    state = "DIRTY (uncommitted edits: " + ", ".join(dirty) + ")" if dirty else "clean"
+    return f"git {code.get('git_commit', 'unknown')[:12]}, code files {state}"
+
+
 def build_summary(
     models: list[Model],
     results: dict[str, dict[str, RunResult]],
     comparisons: list[tuple[str, str]],
     hooks: Hooks,
     *,
-    results_dir: Path = RESULTS_DIR,
+    results_dir: Path | None = None,
 ) -> str:
+    results_dir = results_dir or RESULTS_DIR
     lines = [
         f"# Model matrix ({datetime.now(UTC).isoformat(timespec='seconds')})",
         "",
         f"Frozen eval sha256: `{_frozen_digest()[:16]}...` (eval/FROZEN.json). "
         "Retrieved context, no repair, default temperature.",
+        "",
+        "Code: " + _provenance_line(models, results),
         "",
         "| model | run | split | n | accuracy % | executes % | JSON failure % | p50 s | p95 s "
         "| peak MiB | noise delta (dev2 - dev1, pts) |",
@@ -286,6 +301,20 @@ def build_summary(
     return "\n".join(lines) + "\n"
 
 
+def code_warnings(plan: list[tuple[str, str, str]], results_dir: Path | None = None) -> list[str]:
+    """Every compared pair whose runs were produced by different code (or lack provenance)."""
+    results_dir = results_dir or RESULTS_DIR
+    warnings: list[str] = []
+    for name_a, name_b, _split in plan:
+        meta = []
+        for name in (name_a, name_b):
+            data = json.loads((results_dir / f"{name}.json").read_text(encoding="utf-8"))
+            meta.append(data["summary"].get("matrix", {}).get("code"))
+        for line in freeze_eval.code_mismatch(meta[0], meta[1], name_a, name_b):
+            warnings.append(f"{name_a} vs {name_b}: {line}")
+    return warnings
+
+
 def comparison_plan(models: list[Model], runs: list[str]) -> list[tuple[str, str, str]]:
     """(run A, run B, split) names: dev noise floor per model, then each model pair per run."""
     plan: list[tuple[str, str, str]] = []
@@ -305,6 +334,9 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
     parser.add_argument("--only", action="append", default=None, metavar="LABEL")
     parser.add_argument("--include-test", action="store_true", help="also one test-split run")
     parser.add_argument("--limit", type=int, default=0, help="first N items (dry runs only)")
+    parser.add_argument(
+        "--strict", action="store_true", help="exit 4 if any compared runs used different code"
+    )
     args = parser.parse_args(argv)
     hooks = hooks or Hooks()
 
@@ -329,10 +361,25 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
 
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     summary_path = RESULTS_DIR / f"matrix_summary_{stamp}.md"
-    text = build_summary(models, results, comparison_plan(models, runs), hooks)
+    plan = comparison_plan(models, runs)
+    warnings = code_warnings(plan)
+    if warnings:
+        banner = [
+            "!" * 78,
+            "WARNING: COMPARED RUNS USED DIFFERENT CODE. DO NOT TRUST THESE DELTAS.",
+        ]
+        banner += [f"!  {w}" for w in warnings] + ["!" * 78]
+        print("\n".join(banner), file=sys.stderr)
+    text = build_summary(models, results, plan, hooks)
+    if warnings:
+        head = ["> **WARNING: compared runs used different code**", ""]
+        text = "\n".join(head + [f"> - {w}" for w in warnings]) + "\n\n" + text
     summary_path.write_text(text, encoding="utf-8")
     print(text)
     print(f"wrote {summary_path}")
+    if warnings and args.strict:
+        print("REFUSING (--strict): code differs between compared runs.", file=sys.stderr)
+        return 4
     return 0
 
 

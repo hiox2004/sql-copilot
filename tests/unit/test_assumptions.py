@@ -294,3 +294,43 @@ def test_tie_break_skipped_when_question_says_then_by():
 def test_tie_break_skipped_when_question_names_id():
     sql = "SELECT id, kind FROM addresses ORDER BY kind DESC, id"
     assert A.TIE_TEXT not in A.assumptions_for(sql, "addresses by id order", DICT, REF)
+
+
+def test_month_bucketing_of_a_column_is_not_this_month():
+    sql = "SELECT date_trunc('month', paid_at) AS m, SUM(amount_cents) FROM payments GROUP BY 1"
+    out = derive(sql)
+    assert not any("This month" in s for s in out)
+
+
+def test_pinned_month_truncation_is_this_month():
+    sql = (
+        "SELECT SUM(amount_cents) FROM payments WHERE "
+        "paid_at >= date_trunc('month', TIMESTAMPTZ '2026-11-05 12:00:00+00')"
+    )
+    assert any("This month" in s for s in derive(sql))
+
+
+def test_window_on_now_is_not_anchored_to_pinned_date():
+    sql = "SELECT COUNT(*) FROM subscriptions WHERE canceled_at > NOW() - INTERVAL '30 days'"
+    assert not any(s.startswith("'Last") for s in derive(sql))
+
+
+def test_window_on_column_is_not_anchored():
+    sql = "SELECT COUNT(*) FROM subscriptions WHERE canceled_at > created_at - INTERVAL '30 days'"
+    assert not any(s.startswith("'Last") for s in derive(sql))
+
+
+def test_active_user_needs_window_anchored_on_pinned_date():
+    sql = (
+        "SELECT COUNT(DISTINCT user_id) FROM login_events WHERE success AND occurred_at > "
+        "NOW() - INTERVAL '7 days'"
+    )
+    assert A.ACTIVE_USER_TEXT not in derive(sql)
+
+
+def test_pinned_window_text_is_anchored_on_pinned_date():
+    sql = (
+        "SELECT COUNT(*) FROM subscriptions WHERE canceled_at > "
+        "TIMESTAMPTZ '2026-11-05 12:00:00+00' - INTERVAL '14 days'"
+    )
+    assert "'Last 14 days' is counted back from 2026-11-05 12:00 UTC." in derive(sql)

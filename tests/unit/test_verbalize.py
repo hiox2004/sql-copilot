@@ -275,3 +275,58 @@ def test_styles_no_longer_include_vague():
 def test_order_by_ordinal_resolves_to_output_column():
     facts = " ".join(v.sql_facts("SELECT region, COUNT(*) AS n FROM t GROUP BY 1 ORDER BY 1 DESC"))
     assert "sort by region descending" in facts
+
+
+def test_run_rows_carry_pool_template_fields(tmp_path):
+    out = tmp_path / "v.jsonl"
+    record = {
+        "sql": SQL_A,
+        "tables": TABLES_A,
+        "pattern": "p1",
+        "template": "t|orders",
+        "question": "Count orders?",
+    }
+    chat = fake_chat([good_reply(v.styles_for(SQL_A))])
+    v.run([record], out, chat, lambda r: ("C", "D"), "m", log=lambda _: None)
+    row = v.load_jsonl(out)[0]
+    assert row["template"] == "t|orders" and row["pattern"] == "p1"
+    assert row["template_question"] == "Count orders?" and row["tables"] == TABLES_A
+
+
+def test_backfill_template_joins_on_sha1_and_is_idempotent(tmp_path):
+    pool = tmp_path / "pool.jsonl"
+    out = tmp_path / "v.jsonl"
+    pool_rows = [
+        {
+            "sql": SQL_A,
+            "tables": TABLES_A,
+            "pattern": "p1",
+            "template": "t|orders",
+            "question": "Q",
+        },
+        {"sql": SQL_B, "tables": ["subscriptions"], "pattern": "p2"},  # no template in pool
+    ]
+    pool.write_text("".join(json.dumps(r) + "\n" for r in pool_rows), encoding="utf-8")
+    old_rows = [
+        {"sql": SQL_A, "tables": TABLES_A, "pattern": "p1", "candidates": []},
+        {"sql": SQL_B, "tables": ["subscriptions"], "pattern": "p2", "candidates": []},
+        {"sql": "SELECT 9 FROM x", "tables": [], "pattern": None, "candidates": []},
+    ]
+    out.write_text("".join(json.dumps(r) + "\n" for r in old_rows), encoding="utf-8")
+
+    assert v.backfill_template(out, pool) == 1
+    rows = v.load_jsonl(out)
+    assert rows[0]["template"] == "t|orders" and rows[0]["template_question"] == "Q"
+    assert "template" not in rows[1] or rows[1]["template"] is None
+    assert len(rows) == 3 and rows[2]["sql"] == "SELECT 9 FROM x"
+    assert not (tmp_path / "v.jsonl.tmp").exists()
+    assert v.backfill_template(out, pool) == 0  # second run changes nothing
+
+
+def test_backfill_cli_flag_runs_without_model(tmp_path, capsys):
+    pool = tmp_path / "pool.jsonl"
+    out = tmp_path / "v.jsonl"
+    pool.write_text(json.dumps({"sql": SQL_A, "template": "t"}) + "\n", encoding="utf-8")
+    out.write_text(json.dumps({"sql": SQL_A, "candidates": []}) + "\n", encoding="utf-8")
+    code = v.main(["--input", str(pool), "--output", str(out), "--backfill-template"])
+    assert code == 0 and v.load_jsonl(out)[0]["template"] == "t"

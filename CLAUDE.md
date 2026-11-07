@@ -3,7 +3,7 @@
 Schema-grounded Text-to-SQL copilot: plain-English question -> safe PostgreSQL query. Built as a **learning project**: the `tutor` agent (default, see `.claude/settings.json`) explains each piece while building it. Study material: `docs/study-guide.html`.
 
 ## Pipeline
-Question -> **Retrieve** (hybrid dense+BM25, data dictionary, FK graph walk) -> **Generate** (small open model, primary Qwen3-4B-Instruct-2507 (non-thinking, chosen by the 2026-11-07 bake-off), fallback Qwen2.5-Coder-1.5B-Instruct, Qwen3.5-4B parked; QLoRA adapter, JSON out: `sql`, `tables_used`, `assumptions`) -> **Verify** (LangGraph loop: EXPLAIN, patch with error, max 2 retries) -> **Guard** (read-only role, sqlglot SELECT-only, timeout, LIMIT) -> results + assumptions.
+Question -> **Retrieve** (hybrid dense+BM25, data dictionary, FK graph walk) -> **Generate** (small open model, primary Qwen3-4B-Instruct-2507 (non-thinking, chosen by the 2026-11-07 bake-off), fallback Qwen2.5-Coder-1.5B-Instruct, Qwen3.5-4B parked; QLoRA adapter, JSON out: `sql`, `assumptions`; `tables_used` was dropped from prompt v2, see `OUTPUT_SCHEMA` in `src/t2sql/generation/prompt.py`) -> **Verify** (LangGraph loop: EXPLAIN, patch with error, max 2 retries) -> **Guard** (read-only role, sqlglot SELECT-only, timeout, LIMIT) -> results + assumptions.
 
 ## Layout
 - `src/t2sql/{core,retrieval,generation,validation,graph,dialects}` - pure Python package, knows nothing about FastAPI

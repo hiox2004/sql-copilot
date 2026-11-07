@@ -38,8 +38,9 @@ python scripts/run_model_matrix.py --model qwen3-4b-tuned-v1=models/tuned/x-Q4_K
 python scripts/run_model_matrix.py --include-test
 ```
 
-Refusals (exit codes): 2 = `freeze_eval --check` fails (eval changed since freezing); 3 = something
-already answers on 127.0.0.1:8080. Stop any old server first.
+Refusals and exit codes: 2 = `freeze_eval --check` fails (eval or code changed since freezing);
+3 = something already answers on 127.0.0.1:8080 (stop any old server first); 4 = `--strict` and the
+compared runs used different code (the summary still gets written).
 
 ## What to record (per run, from the summary)
 - accuracy %, executes %, JSON failure %, p50 / p95 latency, peak MiB, n, split.
@@ -53,6 +54,19 @@ already answers on 127.0.0.1:8080. Stop any old server first.
    paired bootstrap on the same items). Accuracy gaps alone are not evidence.
 3. n=136 dev items (at the time of freezing): 1 item is about 0.7 points. Read per-domain counts too.
 4. Peak MiB must stay under the 4 GB card limit with headroom (see entry 016: ~930 MiB at CTX 4096).
+
+## Code hashes (added after review)
+`eval/FROZEN.json` also hashes `code_sha256`: the files that shape a run (`CODE_FILES` in
+`scripts/freeze_eval.py`: prompt, context, retrieval, bm25, result scoring, splits, `run_baseline.py`).
+Any change to them fails `--check` until someone re-freezes on purpose.
+Every matrix result JSON records, under `summary.matrix.code`: the git commit (`git rev-parse HEAD`),
+the list of uncommitted edits to `CODE_FILES`, and the per-file hashes. The summary's header shows the
+same. `compare_runs.py` and the matrix both print a loud `DIFFERENT CODE` warning when two compared runs
+have different hashes, or when one has no provenance. Use `--strict` to make that a refusal (exit 4).
+
+**Rule: base and tuned runs must come from identical code hashes.** Run them in the same
+`run_model_matrix.py` invocation, with the same frozen eval, or check that `code_mismatch` is empty.
+A pair with a `DIFFERENT CODE` warning is not a comparison; re-run both.
 
 ## Rule
 **Tuned and base models are compared only via this script**, with the same frozen eval and the

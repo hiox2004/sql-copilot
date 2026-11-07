@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-11-06T23:56:44+00:00",
+  "frozen_at": "2026-11-07T00:11:41+00:00",
   "prompt_version": "v2",
   "files": {
     "data/eval/golden/commerce.yaml": "c9212cd2f381549820558731315ca8782230ef4a85f23088de9795f8146b1b9e",
@@ -13,6 +13,15 @@
     "src/t2sql/validation/splits.py": "83495cf74d4efad61f3c356c07e68456ec1b7e61c55b7b4a0ab86ea952138452",
     "data/dictionaries/saas.yaml": "6c77c1f3a31378a2d318141f5569d1f2b722db688361e9cada9bd34ae10b9961",
     "data/profiles/saas.yaml": "ed6d4b60db4f2b424d91231e0f42ceba4c71a8d2395771792140806ec2c529e5"
+  },
+  "code_sha256": {
+    "src/t2sql/generation/prompt.py": "cd374e3f9fda44fde203481a86281bb79ea30f0a04e7311f28e81c4b8cea43b3",
+    "src/t2sql/retrieval/context.py": "9eb15a506b2d61a9cdd8af9ec4f4d6dae3763902cdc73d63f65bf5b69ed9a19b",
+    "src/t2sql/retrieval/retrieve.py": "b5cdd4c833dc45f0a0dfe05d92cfb86709822da926c7cb0d87c99b87c3b93439",
+    "src/t2sql/retrieval/bm25.py": "14143afe343d6a91aee58599e4d63b89c804116ca42e773734ae6169fa43f02a",
+    "src/t2sql/core/result_compare.py": "51829bc3d97d14ba8f4a675de823d9ae6568d794378ec198f1543905190e2efc",
+    "src/t2sql/validation/splits.py": "83495cf74d4efad61f3c356c07e68456ec1b7e61c55b7b4a0ab86ea952138452",
+    "scripts/run_baseline.py": "7309a8161404fc6459731216bc7fdf3ec6d6ca19564bed3319b8104453023557"
   },
   "domains": {
     "commerce": {

@@ -10,10 +10,10 @@ today or recorded in an earlier entry), COMPUTED (arithmetic on recorded numbers
 | Golden set: 214 items, split by template, dev 136 / test 78 | MEASURED: `eval/FROZEN.json` totals are dev 136, test 78 |
 | Frozen eval (`scripts/freeze_eval.py`) | MEASURED: `python scripts/freeze_eval.py --check` prints OK today (exit 0). Prompt version v2, frozen_at 2026-11-06 22:42 UTC |
 | Model matrix harness (`scripts/run_model_matrix.py`) | MEASURED: dry run only (`--limit 3`, entry 017). Full baseline NOT RUN |
-| Training rows: `data/training/train.jsonl` | MEASURED: 1205 lines (same count as entry 015) |
+| Training rows: `data/training/train.jsonl` | Exists (13.2 MB, built 04:55) but is a **PLACEHOLDER** (templates and schema shuffle only) until the verbalizer run finishes, per the coordinator. The old 1205-row count (entry 015) is for the earlier build, not this file |
 | Abstention ablation rows: `data/training/abstain.jsonl` | MEASURED: 148 lines (entry 018). Not merged into train |
-| Repair rows, verbalized and qfilter outputs | NOT VERIFIED: no files in `data/training/` yet |
-| Validation file `val.jsonl` and learning-curve subsets | NOT VERIFIED: not in `data/training/`, so `make_colab_bundle.py` will report them missing |
+| Repair rows, verbalized and qfilter outputs | Files exist: `repair.jsonl` (3.0 MB), `verbalized.jsonl` (partial, still growing), `verbalized.failed.jsonl`; qfilter kept file present as a sample only. Counts NOT VERIFIED here |
+| Validation files | `val.jsonl` exists (1.06 MB). `val_paraphrase.jsonl` exists but is **empty (0 bytes)**. Learning-curve subsets `train_25.jsonl` and `train_50.jsonl` exist |
 | Colab bundle (`scripts/make_colab_bundle.py`) | NOT VERIFIED: never run to completion here |
 | Trainer (`training/qlora_colab.py`) and checkpoint storage (`training/storage.py`) | NOT VERIFIED on a GPU. Storage has unit tests with temp dirs |
 | Serving (`scripts/start_llama.sh`, default `CTX` 4096) | MEASURED earlier: peak 3165 MiB at 4096 (entry 016) |
@@ -26,8 +26,8 @@ today or recorded in an earlier entry), COMPUTED (arithmetic on recorded numbers
 - MEASURED (entry 016): peak 3165 MiB on the 4 GB card at CTX 4096, about 930 MiB headroom. The Q4_K_M file is 2.38 GiB on disk.
 
 ## Open risks
-1. **Control-character guard fails today.** `python -m pytest -q tests/unit/test_no_control_chars.py` fails on `tests/unit/test_data_gen_templates.py` (a stray byte 0x08 from a regex backslash-b). This entry does not fix it: that file is not owned here. Fix it before any commit.
-2. **Pipeline has no single assembly command.** The brief's `build_dataset --export-pool` and `--assemble` flags do not exist in the code. The only merge option is `build_dataset --extra PATH`. The order of qfilter, repair and abstain outputs relative to `train.jsonl` is not written down. Decide it and record it in a new entry before the first full run.
+1. **Control-character guard:** `tests/unit/test_no_control_chars.py` failed earlier today on `tests/unit/test_data_gen_templates.py` (a stray 0x08 byte). It passes at the time of this review (re-checked), so the earlier failure is resolved in the working tree. Re-run before each commit.
+2. **Training file is a placeholder.** `train.jsonl` must be rebuilt with `build_dataset --assemble` after the verbalizer run completes. `val_paraphrase.jsonl` is empty, so the paraphrase-held-out check (entry 005) cannot run yet.
 3. **Dev baseline not run** on the 214-item set. Until it is, there is no reference number for the fine-tuned model to beat.
 4. **Trainer and Colab steps untested.** Expect library-version and dtype fixes on the first GPU run (see `docs/setup.md`, Training data and QLoRA).
 5. **Repair and verbalized data not generated.** Verbalize calls the local model and is slow (about 3-5 s per call, entry 005).
@@ -40,11 +40,16 @@ Run from the repo root in Git Bash, venv active, database up.
 1. `python scripts/freeze_eval.py --check` must print OK. If it fails, the eval changed: re-baseline everything.
 2. `python -m pytest -q tests/unit/test_no_control_chars.py` must pass.
 3. Start the model server only through the matrix: `python scripts/run_model_matrix.py --only qwen3-4b --limit 3` (dry run), then the full dev run `python scripts/run_model_matrix.py`. Stop stray servers with `taskkill //IM llama-server.exe //F`.
-4. Data: `build_dataset` -> `verbalize` -> `qfilter` -> `repair_pairs` -> `abstain_rows` -> `assumptions` (read only) -> `audit` (must exit 0) -> `coverage` (pass `--out` to a scratch path). Details and flags: `docs/setup.md`, "Training data pipeline".
+4. Data: `build_dataset --export-pool` -> `verbalize` -> `qfilter` -> `repair_pairs` and `abstain_rows` -> `build_dataset --assemble --verbalized ... --repair ...` -> `assumptions` (read only) -> `audit` (must exit 0) -> `coverage` (pass `--out` to a scratch path). Details and flags: `docs/setup.md`, "Training data pipeline".
 5. `python scripts/make_colab_bundle.py --strict` once all four training files exist.
 6. Train on Colab with `MODEL`, `SMOKE=1` first, then the full run. Checkpoint every `SAVE_EVERY` steps.
 7. Export the GGUF, place it under `models/`, and run the matrix with `--model label=path` for dev. Compare only with `compare_runs.py` verdicts.
 8. Test split once, last.
 
 ## Next
-Step 1 passes today; step 2 fails (control-character test). Fix step 2 in its owning file, then decide the assembly order and record it in a new entry.
+Steps 1 and 2 both pass at the time of this review. The assembly order is now set by the code (`--export-pool`, then `--assemble`); record the first full run in a new entry.
+
+## Lessons from review (2026-11-07)
+- **Comparable runs need matching code, not just matching eval.** `eval/FROZEN.json` records file hashes for eval, dictionary, profile and prompt version. It does not yet record a code hash. A `code_sha256` field is planned (NOT in `scripts/freeze_eval.py` yet). Until it exists, a base-vs-tuned comparison is comparable only if the code is known to be identical, and the claim must say so.
+- **Train/serve context shift.** Training rows show the gold tables plus 1-3 BM25 distractors, with a share of all-table rows (`FALLBACK_SHARE` in `build_dataset.py`). Serving uses retrieval and a fallback. The shift is known from the code and is NOT MEASURED.
+- **Prompt output contract.** Prompt v2 `OUTPUT_SCHEMA` requires `sql` and `assumptions` only (`tables_used` was dropped). Older notes that mention `tables_used` are out of date.

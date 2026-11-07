@@ -184,3 +184,48 @@ def test_unparseable_sql_fails_closed():
     payload = {"ok": True, "columns": ["id"], "rows": [[1]], "sql": "SELECT (((", "error": None}
     out = api_main._withhold_pii(payload, dictionary, get_dialect("postgres"))
     assert out["ok"] is False and out["rows"] == []
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT u FROM users u WHERE u.email IS NOT NULL",  # bare alias = whole row
+        "SELECT row_to_json(u) FROM users u",
+        "SELECT to_jsonb(u) FROM users u",
+        "SELECT row_to_json(users) FROM users",  # table name used as a value
+        "SELECT array_agg(u) FROM users u",
+        "SELECT u.* FROM users u",  # qualified star
+        "SELECT * FROM users",
+        "SELECT t.id FROM (SELECT * FROM users) t",  # star inside a subquery
+        "SELECT ROW(u.*) FROM users u",
+    ],
+)
+def test_whole_row_and_star_forms_are_withheld(sql):
+    from t2sql.core.config import REPO_ROOT
+    from t2sql.dialects import get_dialect
+    from t2sql.retrieval.dictionary import load_dictionary
+
+    dictionary = load_dictionary(REPO_ROOT / "data/dictionaries/saas.yaml")
+    payload = {"ok": True, "columns": ["x"], "rows": [[1]], "sql": sql, "error": None}
+    out = api_main._withhold_pii(payload, dictionary, get_dialect("postgres"))
+    assert out["ok"] is False and out["rows"] == [] and out["error"] == api_main.MSG_PII
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT count(*) FROM users",  # counts rows, reads no column values
+        "SELECT count(*) AS n FROM users u WHERE u.email IS NOT NULL",
+        "SELECT o.id FROM orders o",  # a table with no pii columns
+        "SELECT * FROM orders",  # star over a table with no pii columns
+    ],
+)
+def test_aggregates_and_non_pii_tables_are_not_withheld(sql):
+    from t2sql.core.config import REPO_ROOT
+    from t2sql.dialects import get_dialect
+    from t2sql.retrieval.dictionary import load_dictionary
+
+    dictionary = load_dictionary(REPO_ROOT / "data/dictionaries/saas.yaml")
+    payload = {"ok": True, "columns": ["n"], "rows": [[1]], "sql": sql, "error": None}
+    out = api_main._withhold_pii(payload, dictionary, get_dialect("postgres"))
+    assert out["ok"] is True

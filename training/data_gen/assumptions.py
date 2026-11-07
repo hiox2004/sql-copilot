@@ -94,13 +94,29 @@ def _has_column(tree: exp.Expression, name: str) -> bool:
     return any(_column_name(c) == name for c in tree.find_all(exp.Column))
 
 
-def _window_days(tree: exp.Expression) -> int | None:
-    """N from make_interval(days => N) or INTERVAL 'N days' (the first one found)."""
-    for node in tree.find_all(exp.MakeInterval):
+def _is_pinned(node: exp.Expression | None, ref_now: datetime) -> bool:
+    """True when node is the pinned date literal (TIMESTAMPTZ '<ref>' or a bare string '<ref>')."""
+    if isinstance(node, exp.Cast):
+        node = node.this
+    if not (isinstance(node, exp.Literal) and node.is_string):
+        return False
+    try:
+        value = datetime.fromisoformat(node.this)
+    except ValueError:
+        return False
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value == ref_now
+
+
+def _interval_days(node: exp.Expression) -> int | None:
+    """N from make_interval(days => N) or INTERVAL 'N days', else None."""
+    if isinstance(node, exp.MakeInterval):
         for kw in node.find_all(exp.Kwarg):
             if kw.name.lower() == "days" and isinstance(kw.expression, exp.Literal):
                 return int(kw.expression.this)
-    for node in tree.find_all(exp.Interval):
+        return None
+    if isinstance(node, exp.Interval):
         unit = node.args.get("unit")
         if (
             isinstance(node.this, exp.Literal)
@@ -111,6 +127,29 @@ def _window_days(tree: exp.Expression) -> int | None:
         ):
             return int(node.this.this.strip())
     return None
+
+
+def _anchored_days(tree: exp.Expression, ref_now: datetime) -> int | None:
+    """N for a look-back window written as <pinned date> - interval N days (first found).
+
+    Windows measured from anything else (NOW(), a column, a bare number) are not anchored
+    on the pinned date, so they do not count.
+    """
+    for node in tree.find_all(exp.Sub):
+        if _is_pinned(node.this, ref_now):
+            days = _interval_days(node.expression)
+            if days is not None:
+                return days
+    return None
+
+
+def _pinned_month_truncations(tree: exp.Expression, ref_now: datetime) -> bool:
+    """True when date_trunc('month', <pinned date>) appears. Truncating a column does not count."""
+    for node in tree.find_all(exp.DateTrunc):
+        unit = node.args.get("unit")
+        if unit is not None and unit.name.lower() == "month" and _is_pinned(node.this, ref_now):
+            return True
+    return False
 
 
 def _pii_names(dictionary: Dictionary) -> frozenset[str]:
@@ -148,7 +187,7 @@ def _churn(tree, sql_lower, ctx):
 def _active_user(tree, sql_lower, ctx):
     if "login_events" not in _table_names(tree) or not _has_column(tree, "success"):
         return None
-    if _window_days(tree) == 7:
+    if _anchored_days(tree, ctx["ref_now"]) == 7:
         return ACTIVE_USER_TEXT
     return None
 
@@ -191,14 +230,14 @@ def _customer(tree, sql_lower, ctx):
 
 
 def _window(tree, sql_lower, ctx):
-    days = _window_days(tree)
+    days = _anchored_days(tree, ctx["ref_now"])
     if days is None:
         return None
     return WINDOW_TEXT.format(n=days, ref=_fmt_ref(ctx["ref_now"]))
 
 
 def _this_month(tree, sql_lower, ctx):
-    if re.search(r"date_trunc\s*\(\s*'month'", sql_lower):
+    if _pinned_month_truncations(tree, ctx["ref_now"]):
         return THIS_MONTH_TEXT.format(month=ctx["ref_now"].strftime("%B %Y"))
     return None
 

@@ -18,7 +18,7 @@ CHATML_END = "<|im_end|>"
 
 
 def encode_example(
-    tokenizer, messages: list[dict], max_len: int, end_of_turn: str = CHATML_END
+    tokenizer, messages: list[dict], max_len: int | None, end_of_turn: str = CHATML_END
 ) -> dict:
     """input_ids/labels/attention_mask; everything before the final answer gets label -100.
 
@@ -38,7 +38,27 @@ def encode_example(
     prompt_ids = list(tokenizer.encode(prompt_text, add_special_tokens=False))
     answer_ids = list(tokenizer.encode(answer_text, add_special_tokens=False))
     full_ids = prompt_ids + answer_ids
-    if len(full_ids) > max_len:
+    if max_len is not None and len(full_ids) > max_len:
         raise ValueError(f"example has {len(full_ids)} tokens > max_len {max_len}")
     labels = [IGNORE] * len(prompt_ids) + answer_ids
     return {"input_ids": full_ids, "labels": labels, "attention_mask": [1] * len(full_ids)}
+
+
+def encode_within_limit(
+    tokenizer, rows: list[list[dict]], max_len: int, end_of_turn: str = CHATML_END
+) -> tuple[list[dict], list[tuple[int, int]], int]:
+    """Encode every example; DROP (never truncate) those longer than max_len.
+
+    Returns (kept encoded examples, dropped as (row index, token count), longest token count).
+    Malformed rows still raise: bad data should stop the run, long rows should not.
+    """
+    kept, dropped, longest = [], [], 0
+    for i, messages in enumerate(rows):
+        ex = encode_example(tokenizer, messages, None, end_of_turn=end_of_turn)
+        n = len(ex["input_ids"])
+        longest = max(longest, n)
+        if n > max_len:
+            dropped.append((i, n))
+        else:
+            kept.append(ex)
+    return kept, dropped, longest

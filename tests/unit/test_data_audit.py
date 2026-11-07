@@ -139,3 +139,27 @@ def test_kind_share_warnings_are_warnings_only():
     warns = audit.kind_share_warnings(train)
     assert any(w.startswith("paraphrase") for w in warns)
     assert audit.kind_share_warnings([]) == []
+
+
+def test_template_key_required():
+    good = row("q", "SELECT 1")
+    bad = row("q2", "SELECT 1", template="")
+    assert audit.check_template_key([good]) == []
+    assert audit.check_template_key([bad]) == ["q2"]
+
+
+def test_token_budget_flags_oversized_prompt():
+    small = row("q", "SELECT 1")
+    big_context = "## Tables\n" + "x" * 20000 + "\n## Business metrics\n"
+    big = row("q2", "SELECT 1", context=big_context)
+    assert audit.check_token_budget([small]) == []
+    assert audit.check_token_budget([big])
+    assert audit.max_prompt_tokens([small, big]) > audit.CONTEXT_TOKENS
+
+
+def test_val_paraphrase_must_be_nonempty_when_paraphrase_rows_exist():
+    para = row("q", "SELECT 1", kind="paraphrase")
+    template = row("q2", "SELECT 2")
+    assert audit.check_val_paraphrase_nonempty([para, template], []) != []
+    assert audit.check_val_paraphrase_nonempty([template], []) == []
+    assert audit.check_val_paraphrase_nonempty([para], [para]) == []

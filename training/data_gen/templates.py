@@ -174,9 +174,14 @@ def _pk(ctx: _Ctx, t: TableInfo) -> str | None:
 
 def _value_expr(col: ColumnInfo) -> tuple[str, str]:
     """(sql expression, unit word). Cents are reported as dollars."""
-    if col.name.endswith("_cents"):
+    if "_cents" in col.name:  # also *_cents_before / *_cents_after
         return f"{col.name} / 100.0", "dollars"
     return col.name, ""
+
+
+def expr_of(col: ColumnInfo) -> str:
+    """SQL value of a column for aggregates: cents divided into dollars."""
+    return _value_expr(col)[0]
 
 
 def _single_fks(t: TableInfo):
@@ -493,12 +498,12 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
         add(
             P(
                 [
-                    f"How many {n} with {w} {v} have above-average {mw}?",
-                    f"Count {n} where {w} is {v} and {mw} is above the overall average.",
+                    f"How many {n} with {w} {v} have above-average {mw}{sfx}?",
+                    f"Count {n} where {w} is {v} and {mw}{sfx} is above the overall average.",
                 ]
             ),
             f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = '{v}' "
-            f"AND {m.name} > (SELECT AVG({m.name}) FROM {t.name})",
+            f"AND {expr_of(m)} > (SELECT AVG({expr_of(m)}) FROM {t.name})",
             "multi_filter",
             t.name,
         )
@@ -563,12 +568,12 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         add(
             P(
                 [
-                    f"How many {n} have above-average {mw}?",
-                    f"Count {n} with {mw} above the average.",
+                    f"How many {n} have above-average {mw}{sfx}?",
+                    f"Count {n} with {mw}{sfx} above the average.",
                 ]
             ),
             f"SELECT COUNT(*) AS n FROM {t.name} "
-            f"WHERE {m.name} > (SELECT AVG({m.name}) FROM {t.name})",
+            f"WHERE {expr_of(m)} > (SELECT AVG({expr_of(m)}) FROM {t.name})",
             "multi_filter",
             t.name,
         )
@@ -749,8 +754,8 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
         add(
             P(
                 [
-                    f"Which 10 {pn} have the most {n}? Show only ids.",
-                    f"Top 10 {pn} ids by {n} count.",
+                    f"Which 10 {pn} have more than 1 {n}? Show only ids.",
+                    f"Top 10 {pn} ids by {n} count, only those with over 1 {n}.",
                 ]
             ),
             f"SELECT {fkc}, COUNT(*) AS n FROM {t.name} WHERE {fkc} IS NOT NULL "
@@ -811,7 +816,7 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                 )
             for m in _measures(ctx, t)[:2]:
                 _, unit = _value_expr(m)
-                mw = ctx.words(m.name)
+                mw = ctx.words(m.name) + (f" in {unit}" if unit else "")
                 expr = f"c.{m.name} / 100.0" if unit else f"c.{m.name}"
                 add(
                     P(
@@ -962,14 +967,14 @@ def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
         add(
             P(
                 [
-                    f"Split {n} with a non-NULL {mw} into above_average (strictly greater "
-                    f"than the average {mw}) and at_or_below_average (all others): columns "
+                    f"Split {n} with a non-NULL {mw}{sfx} into above_average (strictly greater "
+                    f"than the average {mw}{sfx}) and at_or_below_average (all others): columns "
                     "bucket, n.",
-                    f"Count {n} with a non-NULL {mw} by whether it is strictly greater than the "
-                    "average, as bucket (above_average or at_or_below_average) and n.",
+                    f"Count {n} with a non-NULL {mw}{sfx} by whether it is strictly greater "
+                    "than the average, as bucket (above_average or at_or_below_average) and n.",
                 ]
             ),
-            f"SELECT CASE WHEN {m.name} > (SELECT AVG({m.name}) FROM {t.name}) "
+            f"SELECT CASE WHEN {expr_of(m)} > (SELECT AVG({expr_of(m)}) FROM {t.name}) "
             f"THEN 'above_average' ELSE 'at_or_below_average' END AS bucket, COUNT(*) AS n "
             f"FROM {t.name} WHERE {m.name} IS NOT NULL GROUP BY 1 ORDER BY 1",
             "case_bucket",

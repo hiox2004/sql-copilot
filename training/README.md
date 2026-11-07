@@ -99,6 +99,7 @@ only serves the model (llama.cpp) and runs the eval. Keeping them out of `pyproj
   (4-bit NF4 with double quant, fp16 compute, 4096 tokens, r/alpha/dropout, cosine, 3% warmup),
   and the sweep grid (lr 1e-4/2e-4, r 16/64, epochs 2/3).
 - `training/masking.py`: loss only on the final assistant answer plus the end-of-turn marker.
+  Over-long rows are DROPPED (count and first 3 offenders printed), never truncated.
   Qwen3 adds a reasoning wrapper to full renders, so the target is never taken from a full render.
 - `training/storage.py`: checkpoint backends (local, Drive, Kaggle, optional HF).
 - `scripts/make_colab_bundle.py`: builds `dist/colab_bundle.zip` and a `.sha256` file from
@@ -115,8 +116,9 @@ notebook cell and in `scripts/make_colab_bundle.py`.
 ## Running the GGUF export and evaluation
 
 The notebook prints the exact export commands (convert_hf_to_gguf.py, llama-quantize Q8_0 and
-Q4_K_M, optional imatrix) and the local eval command. `scripts/run_model_matrix.py` does not exist
-in the repo yet, so the printed command is not runnable until someone writes it.
+Q4_K_M, optional imatrix) and the local eval command (`--model LABEL=PATH --only LABEL`).
+The llama.cpp clone uses tag b12175, the same engine the laptop serves (`scripts/setup_llama.sh`).
+UNTESTED on GPU.
 
 ## Smoke test first
 

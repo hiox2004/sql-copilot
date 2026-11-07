@@ -25,6 +25,7 @@
 # %% Settings. Edit MODEL / paths; LR, R, EPOCHS, SMOKE can also come from the environment.
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -80,10 +81,13 @@ RUN_DIR.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(REPO_DIR / "training"))  # storage.py is also importable as training.storage
 from training.storage import HFBackend, LocalBackend  # noqa: E402
 
+# Roots are per RUN_ID: checkpoint-N names repeat across runs, so a smoke checkpoint must never
+# be resumed by a full run.
 BACKENDS = [LocalBackend("local", CKPT_LOCAL.parent / "durable_local")]
-for _name, _root in (("drive", DRIVE_ROOT / "ckpts"), ("kaggle", Path("/kaggle/working/ckpts"))):
-    if _root.parent.exists():  # Drive mounted, or running on Kaggle
-        BACKENDS.append(LocalBackend(_name, _root))
+if Path("/content/drive/MyDrive").exists():  # Drive mounted (Colab)
+    BACKENDS.append(LocalBackend("drive", DRIVE_ROOT / "ckpts" / RUN_ID))
+if Path("/kaggle/working").exists():  # Kaggle output
+    BACKENDS.append(LocalBackend("kaggle", Path("/kaggle/working/ckpts") / RUN_ID))
 if os.environ.get("HF_TOKEN"):
     BACKENDS.append(
         HFBackend(os.environ.get("HF_REPO", "your-user/sql-copilot-ckpts"), os.environ["HF_TOKEN"])
@@ -93,7 +97,7 @@ print("checkpoint backends:", [b.name for b in BACKENDS])  # names only, never t
 # %% Cell 3: dataset. Masking is ours (training/masking.py), so it does not depend on trainer.
 import torch  # noqa: E402
 from datasets import Dataset  # noqa: E402
-from training.masking import encode_example  # noqa: E402
+from training.masking import encode_example, encode_within_limit  # noqa: E402
 from transformers import AutoTokenizer  # noqa: E402
 
 tokenizer = AutoTokenizer.from_pretrained(M["base"])
@@ -107,18 +111,42 @@ def load_rows(path: Path, limit: int | None = None) -> list[dict]:
     return rows[:limit] if limit else rows
 
 
-def encode_all(rows: list[dict]) -> Dataset:
-    # Over-long examples raise (cutting would remove the answer). Check the report on failure.
-    return Dataset.from_list(
-        [encode_example(tokenizer, r["messages"], S["max_seq_len"]) for r in rows]
+def encode_all(rows: list[dict], name: str) -> Dataset:
+    """Rows longer than max_seq_len are DROPPED, never truncated (truncation removes the answer)."""
+    kept, dropped, longest = encode_within_limit(
+        tokenizer, [r["messages"] for r in rows], S["max_seq_len"]
     )
+    print(
+        f"{name}: kept {len(kept)}, dropped {len(dropped)} over {S['max_seq_len']} tokens;"
+        f" first 3 as (row, tokens): {dropped[:3]}"
+    )
+    if SMOKE:
+        print(f"{name}: longest tokenized example = {longest} tokens")
+    assert kept, f"{name}: every row is over the length limit"
+    return Dataset.from_list(kept)
 
 
 train_rows = load_rows(DATA_DIR / "train.jsonl", S["smoke"]["rows"] if SMOKE else None)
 val_rows = load_rows(DATA_DIR / "val.jsonl", S["smoke"]["eval_rows"] if SMOKE else None)
-train_ds = encode_all(train_rows).shuffle(seed=SEED)
-val_ds = encode_all(val_rows)
+train_ds = encode_all(train_rows, "train").shuffle(seed=SEED)
+val_ds = encode_all(val_rows, "val")
 print("train:", len(train_ds), "val:", len(val_ds))
+
+# (6) Chat-template and mask-boundary check before training. Both target models
+# (Qwen/Qwen3-4B-Instruct-2507 and Qwen/Qwen2.5-Coder-1.5B-Instruct) use ChatML. Expected: the
+# generation prompt holds system/user/assistant turns, and the trained tokens are exactly the
+# final assistant answer plus <|im_end|>. UNTESTED on a GPU runtime: check the printout by eye.
+_prompt = tokenizer.apply_chat_template(
+    train_rows[0]["messages"][:-1], tokenize=False, add_generation_prompt=True
+)
+for _tag in ("<|im_start|>system", "<|im_start|>user", "<|im_start|>assistant"):
+    assert _tag in _prompt, f"chat template for {M['base']} lacks {_tag}"
+_ex = encode_example(tokenizer, train_rows[0]["messages"], None)
+_trained = tokenizer.decode(
+    [t for t, lab in zip(_ex["input_ids"], _ex["labels"], strict=True) if lab != -100]
+)
+print("TRAINED TEXT (should be the assistant JSON then <|im_end|>):", repr(_trained[:200]))
+assert _trained.rstrip().endswith("<|im_end|>"), "mask boundary wrong: answer must end the target"
 
 # %% Cell 4: load the base model in 4-bit NF4 (double quant), fp16 compute for T4.
 from transformers import AutoModelForCausalLM, BitsAndBytesConfig  # noqa: E402
@@ -182,9 +210,12 @@ args = TrainingArguments(
     warmup_ratio=S["warmup_ratio"],
     weight_decay=S["weight_decay"],
     fp16=True,  # T4: fp16 only. On Ampere+ (A100/L4) set bf16=True instead.
-    eval_strategy="epoch",  # val loss once per epoch
+    # Full runs: val loss once per epoch. SMOKE: every 10 steps, so eval, best adapter and
+    # checkpoint publishing all run inside the 20-step smoke test.
+    eval_strategy="steps" if SMOKE else "epoch",
+    eval_steps=10 if SMOKE else None,
     save_strategy="steps",  # checkpoint every SAVE_EVERY steps (local), published by callback
-    save_steps=SAVE_EVERY,
+    save_steps=10 if SMOKE else SAVE_EVERY,
     save_total_limit=None,  # retention is handled by training/storage.publish (keep last 2)
     load_best_model_at_end=False,  # incompatible with mid-epoch saves; best kept by callback
     logging_steps=10,
@@ -203,7 +234,16 @@ class DurableCheckpoints(TrainerCallback):
     best adapter (lowest val loss) on Drive. Errors are printed (no tokens) and training goes on."""
 
     def __init__(self):
-        self.best = float("inf")
+        self.best = self._load_best()
+
+    @staticmethod
+    def _load_best() -> float:
+        """Resume-safe: the best loss survives a disconnect (stored on Drive in best.json)."""
+        try:
+            data = json.loads((RUN_DIR / "best.json").read_text(encoding="utf-8"))
+            return float(data["eval_loss"])
+        except (OSError, ValueError, KeyError):
+            return float("inf")
 
     def on_save(self, args, state, control, **kwargs):
         name = f"checkpoint-{state.global_step}"
@@ -214,8 +254,20 @@ class DurableCheckpoints(TrainerCallback):
     def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
         loss = (metrics or {}).get("eval_loss")
         if loss is not None and loss < self.best:
+            # Atomic: write a temp dir, then rename it over the old adapter.
+            tmp = BEST_ADAPTER.with_name(BEST_ADAPTER.name + ".tmp")
+            if tmp.exists():
+                shutil.rmtree(tmp)
+            model.save_pretrained(str(tmp))
+            if BEST_ADAPTER.exists():
+                shutil.rmtree(BEST_ADAPTER)
+            os.replace(tmp, BEST_ADAPTER)
+            best_tmp = RUN_DIR / "best.json.tmp"
+            best_tmp.write_text(
+                json.dumps({"eval_loss": loss, "epoch": state.epoch}), encoding="utf-8"
+            )
+            os.replace(best_tmp, RUN_DIR / "best.json")
             self.best = loss
-            model.save_pretrained(str(BEST_ADAPTER))
             print(f"new best val loss {loss:.4f} at epoch {state.epoch}: saved best adapter")
 
 
@@ -268,7 +320,8 @@ print("merged fp16 model at", MERGED_DIR)
 # Score the quantised file you serve; compare Q8_0 vs Q4_K_M to see quantisation drift.
 #
 # ```
-# !git clone --depth 1 https://github.com/ggml-org/llama.cpp /content/llama.cpp
+# !git clone --branch b12175 --depth 1 https://github.com/ggml-org/llama.cpp /content/llama.cpp
+# # b12175 = LLAMA_TAG in scripts/setup_llama.sh (the engine the laptop serves). Keep equal.
 # !pip -q install -r /content/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt
 # !python /content/llama.cpp/convert_hf_to_gguf.py /content/out/<RUN_ID>/merged-fp16 \
 #      --outtype f16 --outfile /content/out/<RUN_ID>/model-f16.gguf
@@ -288,10 +341,12 @@ print("merged fp16 model at", MERGED_DIR)
 # folder from Drive to your PC. Do NOT commit them to git. Put GGUFs in models/ (gitignored).
 
 # %% Cell 10 (run last): print the exact local evaluation command. Paths are the GGUFs above.
-LABEL = RUN_ID
-GGUF_Q4 = f"models/{LABEL}/model-Q4_K_M.gguf"
-GGUF_Q8 = f"models/{LABEL}/model-Q8_0.gguf"
-print("Run on your PC (repo root), one GGUF at a time (one llama-server at a time):")
-print(f'  python scripts/run_model_matrix.py --model "{LABEL}-q4km={GGUF_Q4}" --split dev')
-print(f'  python scripts/run_model_matrix.py --model "{LABEL}-q8={GGUF_Q8}" --split dev')
-print("NOTE: scripts/run_model_matrix.py does not exist yet in the repo (UNTESTED command).")
+LABEL_Q4 = f"{RUN_ID}-q4km"
+LABEL_Q8 = f"{RUN_ID}-q8"
+GGUF_Q4 = f"models/{RUN_ID}/model-Q4_K_M.gguf"
+GGUF_Q8 = f"models/{RUN_ID}/model-Q8_0.gguf"
+print("Run on your PC (repo root), one GGUF at a time (one llama-server at a time).")
+print("Serve first: MODEL=<gguf> bash scripts/start_llama.sh, then:")
+print(f'  python scripts/run_model_matrix.py --model "{LABEL_Q4}={GGUF_Q4}" --only "{LABEL_Q4}"')
+print(f'  python scripts/run_model_matrix.py --model "{LABEL_Q8}={GGUF_Q8}" --only "{LABEL_Q8}"')
+print("UNTESTED: flags read from scripts/run_model_matrix.py argparse.")

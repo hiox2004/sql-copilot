@@ -5,8 +5,11 @@ Usage:
     python scripts/freeze_eval.py --check   # exit 1 if anything differs from eval/FROZEN.json
 
 Frozen: SHA-256 of every golden file, the unanswerable set, the split rule, the dictionary and
-profile, the prompt version, and the dev/test item count per golden domain. Any golden edit after
-freezing makes --check fail; re-freeze deliberately and record why in docs/results/.
+profile, the prompt version, the code that shapes a run (CODE_FILES, under "code_sha256"), and the
+dev/test item count per golden domain. Any golden or code edit after freezing makes --check fail;
+re-freeze deliberately and record why in docs/results/.
+
+Rule: base and tuned runs must come from identical code hashes (see docs/results/017).
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,6 +32,16 @@ DICTIONARY = "data/dictionaries/saas.yaml"
 PROFILE = "data/profiles/saas.yaml"
 SPLIT_RULE = "src/t2sql/validation/splits.py"
 UNANSWERABLE = "data/eval/unanswerable.yaml"
+# Code that shapes what a run measures: prompt, context, retrieval, scoring, the runner itself.
+CODE_FILES = [
+    "src/t2sql/generation/prompt.py",
+    "src/t2sql/retrieval/context.py",
+    "src/t2sql/retrieval/retrieve.py",
+    "src/t2sql/retrieval/bm25.py",
+    "src/t2sql/core/result_compare.py",
+    "src/t2sql/validation/splits.py",
+    "scripts/run_baseline.py",
+]
 
 
 def sha256(path: Path) -> str:
@@ -36,6 +50,43 @@ def sha256(path: Path) -> str:
 
 def golden_paths(root: Path) -> list[Path]:
     return sorted((root / "data" / "eval" / "golden").glob("*.yaml"))
+
+
+def code_hashes(root: Path | None = None) -> dict[str, str]:
+    root = root or REPO_ROOT
+    return {rel: sha256(root / rel) for rel in CODE_FILES}
+
+
+def provenance(root: Path | None = None) -> dict:
+    """What produced a run: git commit, uncommitted edits to CODE_FILES, and their hashes."""
+    root = root or REPO_ROOT
+
+    def git(*args: str) -> str:
+        out = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
+        return out.stdout.strip() if out.returncode == 0 else ""
+
+    commit = git("rev-parse", "HEAD") or "unknown"
+    dirty = [
+        line[3:].replace("\\", "/")
+        for line in git("status", "--porcelain", "--", *CODE_FILES).splitlines()
+        if line.strip()
+    ]
+    return {"git_commit": commit, "dirty_code_files": dirty, "code_sha256": code_hashes(root)}
+
+
+def code_mismatch(a: dict | None, b: dict | None, label_a: str = "A", label_b: str = "B") -> list:
+    """Warnings when two runs were produced by different code. Empty list = identical code."""
+    if not a or "code_sha256" not in a or not b or "code_sha256" not in b:
+        return [f"no code provenance recorded for {label_a} or {label_b}: re-run the baseline"]
+    old, new = a["code_sha256"], b["code_sha256"]
+    out = []
+    for path in sorted(set(old) | set(new)):
+        if old.get(path) != new.get(path):
+            out.append(
+                f"code differs in {path}: {label_a} {old.get(path, '-')[:12]} vs "
+                f"{label_b} {new.get(path, '-')[:12]}"
+            )
+    return out
 
 
 def build_manifest(root: Path | None = None) -> dict:
@@ -56,6 +107,7 @@ def build_manifest(root: Path | None = None) -> dict:
         "frozen_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "prompt_version": PROMPT_VERSION,
         "files": files,
+        "code_sha256": code_hashes(root),
         "domains": dict(sorted(domains.items())),
         "totals": totals,
     }
@@ -77,6 +129,13 @@ def diff_manifests(frozen: dict, current: dict) -> list[str]:
             problems.append(f"file added: {path}")
         elif old_files[path] != new_files[path]:
             problems.append(f"file changed: {path}")
+    if "code_sha256" not in frozen:
+        problems.append("frozen manifest has no code_sha256: re-freeze with this version")
+    else:
+        old_code, new_code = frozen["code_sha256"], current["code_sha256"]
+        for path in sorted(set(old_code) | set(new_code)):
+            if old_code.get(path) != new_code.get(path):
+                problems.append(f"code changed: {path}")
     if frozen.get("domains") != current["domains"]:
         problems.append(
             f"domain item counts changed: frozen {frozen.get('domains')} "

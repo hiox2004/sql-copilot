@@ -14,6 +14,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from freeze_eval import code_mismatch
+
 from t2sql.core.paired_stats import paired_compare
 from t2sql.validation.splits import split_of
 
@@ -54,6 +56,18 @@ def main() -> None:
     print(f"A: {path_a.name}   label={summary_a.get('label', '?')}")
     print(f"B: {path_b.name}   label={summary_b.get('label', '?')}")
     print(f"split={args.split}  n={res.n} (shared items)")
+    code_issues = code_mismatch(
+        summary_a.get("matrix", {}).get("code"),
+        summary_b.get("matrix", {}).get("code"),
+        "A",
+        "B",
+    )
+    if code_issues:
+        print("!" * 78)
+        print("WARNING: RUNS WERE PRODUCED BY DIFFERENT CODE. DO NOT TRUST THIS DELTA.")
+        for issue in code_issues:
+            print(f"!  {issue}")
+        print("!" * 78)
     if only_a or only_b:
         print(
             f"WARNING: item sets differ. Dropped {len(only_a)} item(s) only in A and "
