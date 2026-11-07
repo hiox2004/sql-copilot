@@ -163,3 +163,14 @@ def test_val_paraphrase_must_be_nonempty_when_paraphrase_rows_exist():
     assert audit.check_val_paraphrase_nonempty([para, template], []) != []
     assert audit.check_val_paraphrase_nonempty([template], []) == []
     assert audit.check_val_paraphrase_nonempty([para], [para]) == []
+
+
+def test_arms_comparable_fails_when_val_differs():
+    v = row("val q", "SELECT 1")
+    same = {"A1": {"val": [v], "val_paraphrase": []}, "A2": {"val": [v], "val_paraphrase": []}}
+    assert audit.check_arms_comparable(same) == []
+    other = dict(same)
+    other["A3"] = {"val": [row("other", "SELECT 2")], "val_paraphrase": []}
+    problems = audit.check_arms_comparable(other)
+    assert problems and problems[0].startswith("A3 val differs")
+    assert audit.check_arms_comparable({"A1": same["A1"]}) == []

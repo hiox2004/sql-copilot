@@ -40,6 +40,7 @@ prompt version, model file and mode were used. Never edit an old entry; add a ne
 | 018 | 2026-11-07 | Refusal contract and abstention training rows (148 rows, ablation); generated and unit tested | none | - | offline | not yet measured | n/a | n/a | [018](018-refusal-contract.md) |
 | 019 | 2026-11-07 | Golden QA of 40 new items (30 ok, 10 wording fixes); golden set frozen at 214 (dev 136 / test 78) | - | - | offline | QA only | n/a | n/a | [019](019-golden-qa.md) |
 | 020 | 2026-11-07 | Pre-fine-tune status (no new numbers; what is measured and what is not) | - | - | - | n/a | n/a | n/a | [020](020-prefinetune-status.md) |
+| 022 | 2026-11-07 | Fine-tune runbook (end to end, UNTESTED; blocked items marked) | - | - | - | n/a | n/a | n/a | [022](022-finetune-runbook.md) |
 
 **Golden set is now 214 items (dev 136 / test 78, frozen in `eval/FROZEN.json`; see 017 and 020).** The older note below is kept for history.
 

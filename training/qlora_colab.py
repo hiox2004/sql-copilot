@@ -35,6 +35,11 @@ MODEL = os.environ.get("MODEL", "qwen3-4b")  # or "qwen2.5-coder-1.5b"
 SMOKE = os.environ.get("SMOKE", "0") == "1"  # True: 50 rows, 20 steps, prints peak memory
 REPO_URL = "https://github.com/YOUR_USER/SQL_generator.git"
 REPO_DIR = Path("/content/SQL_generator")  # Kaggle: /kaggle/working/SQL_generator
+# DATA_DIR: folder with train.jsonl, val.jsonl (and val_paraphrase.jsonl). data/training is
+# gitignored, so a git clone has none: unzip colab_bundle_<ARM>.zip and point DATA_DIR at its
+# data/training folder, e.g. DATA_DIR=/content/bundle/data/training.
+DATA_DIR = Path(os.environ.get("DATA_DIR", str(REPO_DIR / "data" / "training")))
+ARM = os.environ.get("ARM", "adhoc")  # arm name from data/training/arms/ (A1..A4)
 DRIVE_ROOT = Path("/content/drive/MyDrive/sql_copilot")  # Colab Drive mount (see Cell 2b)
 SEED = 42
 
@@ -49,7 +54,7 @@ S = CFG["shared"]
 LR = float(os.environ.get("LR", "2e-4"))
 R = int(os.environ.get("R", "16"))
 EPOCHS = int(os.environ.get("EPOCHS", "2"))
-RUN_ID = f"{MODEL}_lr{LR:g}_r{R}_e{EPOCHS}" + ("_smoke" if SMOKE else "")
+RUN_ID = f"{ARM}_{MODEL}_lr{LR:g}_r{R}_e{EPOCHS}" + ("_smoke" if SMOKE else "")
 RUN_DIR = DRIVE_ROOT / "runs" / RUN_ID  # small durable state (adapter, logs)
 LOCAL_DIR = Path(f"/content/out/{RUN_ID}")  # merged + GGUF (big, not on Drive)
 CKPT_LOCAL = LOCAL_DIR / "checkpoints"  # every checkpoint is written here first
@@ -61,7 +66,6 @@ print("run:", RUN_ID, "base:", M["base"], "smoke:", SMOKE)
 # %% Cell 2: clone the repo (skip if already uploaded to /content).
 if not REPO_DIR.exists():
     os.system(f"git clone --depth 1 {REPO_URL} {REPO_DIR}")
-DATA_DIR = REPO_DIR / "data" / "training"
 for name in ("train.jsonl", "val.jsonl"):
     assert (DATA_DIR / name).exists(), f"missing {DATA_DIR / name}: run make_colab_bundle first"
 sys.path.insert(0, str(REPO_DIR))
@@ -130,7 +134,23 @@ train_rows = load_rows(DATA_DIR / "train.jsonl", S["smoke"]["rows"] if SMOKE els
 val_rows = load_rows(DATA_DIR / "val.jsonl", S["smoke"]["eval_rows"] if SMOKE else None)
 train_ds = encode_all(train_rows, "train").shuffle(seed=SEED)
 val_ds = encode_all(val_rows, "val")
-print("train:", len(train_ds), "val:", len(val_ds))
+# Paraphrased questions for the phrasing-memorisation check. Logged separately; NEVER used to
+# pick the best adapter (that uses val.jsonl only).
+PARA_FILE = DATA_DIR / "val_paraphrase.jsonl"
+para_rows = (
+    load_rows(PARA_FILE, S["smoke"]["eval_rows"] if SMOKE else None) if PARA_FILE.exists() else []
+)
+if SMOKE:
+    assert para_rows, "SMOKE must exercise the val_paraphrase path: file missing"
+para_ds = encode_all(para_rows, "val_paraphrase") if para_rows else None
+print(
+    "train:",
+    len(train_ds),
+    "val:",
+    len(val_ds),
+    "val_paraphrase:",
+    len(para_ds) if para_ds is not None else "absent",
+)
 
 # (6) Chat-template and mask-boundary check before training. Both target models
 # (Qwen/Qwen3-4B-Instruct-2507 and Qwen/Qwen2.5-Coder-1.5B-Instruct) use ChatML. Expected: the
@@ -252,7 +272,17 @@ class DurableCheckpoints(TrainerCallback):
         print(name, report)
 
     def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
-        loss = (metrics or {}).get("eval_loss")
+        m = metrics or {}
+        loss = m.get("eval_val_loss")  # the ONLY number used to pick best_adapter
+        para = m.get("eval_val_paraphrase_loss")
+        if para is not None and loss is not None:
+            print(
+                f"eval_val {loss:.4f}  eval_val_paraphrase {para:.4f}  "
+                f"gap (paraphrase - val) {para - loss:+.4f}"
+            )
+        if loss is None:
+            print("no eval_val_loss in metrics; best adapter not updated")
+            return
         if loss is not None and loss < self.best:
             # Atomic: write a temp dir, then rename it over the old adapter.
             tmp = BEST_ADAPTER.with_name(BEST_ADAPTER.name + ".tmp")
@@ -271,11 +301,13 @@ class DurableCheckpoints(TrainerCallback):
             print(f"new best val loss {loss:.4f} at epoch {state.epoch}: saved best adapter")
 
 
+# Dict of eval sets: Trainer logs eval_val_loss and eval_val_paraphrase_loss separately.
+eval_sets = {"val": val_ds, **({"val_paraphrase": para_ds} if para_ds is not None else {})}
 trainer = Trainer(
     model=model,
     args=args,
     train_dataset=train_ds,
-    eval_dataset=val_ds,
+    eval_dataset=eval_sets,
     data_collator=collate,
     callbacks=[DurableCheckpoints()],
 )
@@ -291,9 +323,13 @@ if SMOKE:
     print("SMOKE ok if loss decreased and no OOM. Then run the full config (SMOKE=0).")
 
 # %% Cell 7: print per-epoch val loss and save the best adapter + trainer state to Drive.
-history = [h for h in trainer.state.log_history if "eval_loss" in h]
+history = [h for h in trainer.state.log_history if "eval_val_loss" in h]
 for h in history:
-    print(f"epoch {h.get('epoch')}: val loss {h['eval_loss']:.4f}")
+    line = f"epoch {h.get('epoch')}: val loss {h['eval_val_loss']:.4f}"
+    if "eval_val_paraphrase_loss" in h:
+        gap = h["eval_val_paraphrase_loss"] - h["eval_val_loss"]
+        line += f"  paraphrase {h['eval_val_paraphrase_loss']:.4f}  gap {gap:+.4f}"
+    print(line)
 tokenizer.save_pretrained(str(BEST_ADAPTER))
 trainer.state.save_to_json(str(TRAINER_STATE))
 print("best adapter at", BEST_ADAPTER, "(kept by DurableCheckpoints.on_evaluate)")

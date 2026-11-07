@@ -1,3 +1,5 @@
+> Full end-to-end steps, decision rules and known gaps: [docs/results/022-finetune-runbook.md](../docs/results/022-finetune-runbook.md) (UNTESTED).
+
 # QLoRA fine-tune on Colab / Kaggle
 
 **Status: UNTESTED on GPU (all of training/).** Written on a machine with no GPU; nothing here has been run on Colab or Kaggle. Expect at least one fix (library versions, GPU dtype, Colab paths). Record what you
@@ -124,3 +126,20 @@ UNTESTED on GPU.
 
 Run with `SMOKE=1`: 50 rows, 20 steps, prints peak GPU memory. Pass criteria: no OOM at
 `max_seq_len` 4096 and loss decreases. Only then run the full grid point.
+
+## Arms and the phrasing-memorisation check (UNTESTED on GPU)
+
+Each experiment arm (A1..A4) lives in `data/training/arms/<ARM>/` (made by the data worker):
+`train.jsonl`, `val.jsonl`, `val_paraphrase.jsonl`, `train_25.jsonl`, `train_50.jsonl` and
+`manifest.json`. Bundle one arm with `python scripts/make_colab_bundle.py --arm A1`, which writes
+`dist/colab_bundle_A1.zip` and a SHA-256 file. Upload the zip to Drive, unzip it, and set `DATA_DIR`
+(the notebook does not read the repo's gitignored `data/training`) and `ARM`. The run ID includes
+the arm name.
+
+Phrasing-memorisation check: every eval logs two losses. `eval_val_loss` (on `val.jsonl`) picks
+the best adapter and is the only number that does. `eval_val_paraphrase_loss` (on
+`val_paraphrase.jsonl`, same answers with reworded questions) is logged separately, and the
+notebook prints the gap (paraphrase minus val). A large positive gap means the model learned the
+exact wording of training questions rather than the SQL. A gap near zero is the goal. Read the gap
+together with the dev score, not alone: a small gap with a low dev score means underfitting, not
+generalisation. `SMOKE=1` requires the paraphrase file so this path is exercised.

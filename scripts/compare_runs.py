@@ -16,7 +16,13 @@ from pathlib import Path
 
 from freeze_eval import code_mismatch
 
-from t2sql.core.paired_stats import paired_compare
+from t2sql.core.paired_stats import (
+    FAILURE_CLASSES,
+    failure_class,
+    flip_counts,
+    paired_compare,
+    percentile,
+)
 from t2sql.validation.splits import split_of
 
 MIN_ITEMS = 100
@@ -97,6 +103,69 @@ def main() -> None:
         )
         # Counted on the shared items; the file-level summary count can cover more items.
         print(f"prerepaired {label} (shared items): {sum(1 for r in rows if r.get('prerepaired'))}")
+
+    print_failure_classes(rows_a, rows_b, summary_a, summary_b)
+
+
+def _latencies(rows: list[dict]) -> list[float]:
+    values = []
+    for r in rows:
+        value = r.get("latency", r.get("seconds"))
+        if isinstance(value, int | float):
+            values.append(float(value))
+    return values
+
+
+def _json_valid_pct(rows: list[dict]) -> float | None:
+    flags = []
+    for r in rows:
+        if "json_ok" in r:
+            flags.append(bool(r["json_ok"]))
+        elif "stage" in r:
+            flags.append(r["stage"] != "json")
+    return 100 * sum(flags) / len(flags) if flags else None
+
+
+def _latency_text(rows: list[dict], summary: dict) -> str:
+    values = _latencies(rows)
+    if values:
+        return f"p50={percentile(values, 0.5):.2f}s p95={percentile(values, 0.95):.2f}s"
+    if "latency_s" in summary:  # older files: per-item latency absent, summary is full-run
+        lat = summary["latency_s"]
+        return f"p50={lat.get('p50')}s p95={lat.get('p95')}s (summary, full run)"
+    return "n/a"
+
+
+def _json_text(rows: list[dict], summary: dict) -> str:
+    pct = _json_valid_pct(rows)
+    if pct is not None:
+        return f"{pct:.1f}%"
+    if "json_valid_pct" in summary:
+        return f"{summary['json_valid_pct']}% (summary, full run)"
+    return "n/a"
+
+
+def print_failure_classes(
+    rows_a: list[dict], rows_b: list[dict], summary_a: dict, summary_b: dict
+) -> None:
+    classes_a = [failure_class(r) for r in rows_a]
+    classes_b = [failure_class(r) for r in rows_b]
+    count_a, count_b = Counter(classes_a), Counter(classes_b)
+    shown = [c for c in FAILURE_CLASSES if c != "unknown" or count_a[c] or count_b[c]]
+    print()
+    print(f"failure classes (shared items, n={len(rows_a)}):")
+    print(f"  {'class':<16}{'A':>6}{'B':>6}")
+    for cls in shown:
+        print(f"  {cls:<16}{count_a[cls]:>6}{count_b[cls]:>6}")
+    print("item flips A -> B (class changed):")
+    flips = flip_counts(classes_a, classes_b)
+    if not flips:
+        print("  none")
+    for (src, dst), k in flips.most_common():
+        print(f"  {src} -> {dst}: {k}")
+    print()
+    print(f"latency A: {_latency_text(rows_a, summary_a)}   B: {_latency_text(rows_b, summary_b)}")
+    print(f"json_valid A: {_json_text(rows_a, summary_a)}   B: {_json_text(rows_b, summary_b)}")
 
 
 if __name__ == "__main__":

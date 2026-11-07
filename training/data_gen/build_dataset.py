@@ -506,6 +506,149 @@ def add_curves(files: dict[str, list[dict]], seed: int = SEED) -> None:
 # ---------------------------------------------------------------- CLI
 
 
+# ---------------------------------------------------------------- arms (ablation sets)
+# Arms are nested: each adds one kind to the previous arm. They share the same base train rows
+# (every train template row), the same paraphrase rows (drawn once, same seed), and the same
+# val and val_paraphrase rows, so only the added kinds differ.
+ARMS = {
+    "A1": {"kinds": ("template", "paraphrase"), "note": "template + paraphrase"},
+    "A2": {
+        "kinds": ("template", "paraphrase", "schema_shuffle"),
+        "note": "A1 + schema_shuffle (the default assembly)",
+    },
+    "A3": {
+        "kinds": ("template", "paraphrase", "schema_shuffle", "repair"),
+        "note": "A2 + repair pairs",
+    },
+    "A4": {
+        "kinds": ("template", "paraphrase", "schema_shuffle", "repair", "abstain"),
+        "note": "A3 + abstention rows; BLOCKED until the refusal contract exists "
+        "(added only with --with-abstain)",
+    },
+}
+
+
+def _split_paraphrases(pool, verbalized, context_for, ref_now, seed, sqlglot_name):
+    """Shared base split for arms: (template_train, template_val, para_train, para_val, held)."""
+    skel = cap_skeletons(pool, SKELETON_CAP, seed, sqlglot_name) if pool else []
+    template_all = [_chat(r, context_for(r), ref_now, "template", "template") for r in skel]
+    templates_train = [r for r in template_all if not is_val(r["meta"]["template"])]
+    templates_val = [r for r in template_all if is_val(r["meta"]["template"])]
+    train_sqls = {r["sql"] for r in skel if not is_val(r["template"])}
+    held, para_train, para_val = [], [], []
+    for rec in paraphrase_rows(verbalized, seed):
+        chat = _chat(rec, context_for(rec), ref_now, "paraphrase", rec["style"])
+        if is_val(chat["meta"]["template"]):
+            para_val.append(chat)
+        elif rec["sql"] in train_sqls and in_paraphrase_holdout(rec["sql"], seed):
+            held.append(chat)
+        else:
+            para_train.append(chat)
+    if para_train and not held:
+
+        def sql_of(rec: dict) -> str:
+            return json.loads(rec["messages"][-1]["content"])["sql"]
+
+        sqls = {sql_of(r) for r in para_train}
+        forced = min(sqls, key=lambda q: hashlib.sha256(f"{seed}:force:{q}".encode()).digest())
+        held = [r for r in para_train if sql_of(r) == forced]
+        para_train = [r for r in para_train if sql_of(r) != forced]
+    return templates_train, templates_val, para_train, para_val, held
+
+
+def assemble_arm(
+    pool: list[dict],
+    verbalized: list[dict],
+    repair: list[dict],
+    abstain: list[dict],
+    *,
+    arm: str,
+    context_for,
+    shuffle_fn,
+    dictionary,
+    ref_now,
+    seed: int = SEED,
+    with_abstain: bool = False,
+    sqlglot_name: str | None = None,
+) -> tuple[dict[str, list[dict]], dict]:
+    """Rows for one arm (see ARMS). Counts follow TARGET_SHARES relative to the template rows."""
+    from training.data_gen.assumptions import with_assumptions
+
+    if arm not in ARMS:
+        raise ValueError(f"unknown arm {arm!r}; choose from {sorted(ARMS)}")
+    if dictionary is None:  # load once: with_assumptions would reload it per row
+        from training.data_gen.assumptions import DICTIONARY_PATH
+
+        from t2sql.retrieval.dictionary import load_dictionary
+
+        dictionary = load_dictionary(DICTIONARY_PATH)
+    kinds = ARMS[arm]["kinds"]
+    base_t, val_t, para_train, para_val, held = _split_paraphrases(
+        pool, verbalized, context_for, ref_now, seed, sqlglot_name
+    )
+    stats: dict = {"arm": arm, "kinds": list(kinds), "notes": [], "requested": {}}
+    unit = TARGET_SHARES["template"]
+    base = [with_assumptions(r, dictionary, ref_now) for r in base_t]
+
+    def want(kind: str) -> int:
+        return round(len(base) * TARGET_SHARES[kind] / unit)
+
+    rng = random.Random(f"arm:{seed}")
+    chosen_p: list[dict] = []
+    if "paraphrase" in kinds:
+        n = min(want("paraphrase"), len(para_train))
+        chosen_p = [
+            with_assumptions(r, dictionary, ref_now)
+            for r in [para_train[i] for i in sorted(rng.sample(range(len(para_train)), n))]
+        ]
+        stats["shortfall_paraphrase"] = want("paraphrase") - n
+    chosen_r: list[dict] = []
+    if "repair" in kinds:
+        if repair:
+            n = min(want("repair"), len(repair))
+            chosen_r = [repair[i] for i in sorted(rng.sample(range(len(repair)), n))]
+            stats["shortfall_repair"] = want("repair") - n
+        else:
+            stats["notes"].append("repair input missing: arm has no repair rows")
+    shuffled: list[dict] = []
+    if "schema_shuffle" in kinds:
+        source = base + chosen_p
+        target = want("schema_shuffle")
+        if source and target:
+            fraction = min(1.0, target / len(source) * 1.2)
+            shuffled = list(shuffle_fn(source, fraction))[:target]
+        slack = TARGET_SHARES["schema_shuffle"] + SHUFFLE_SLACK
+        base_total = len(base) + len(chosen_p) + len(chosen_r)
+        max_shuffle = int(slack * base_total / (1 - slack))
+        if len(shuffled) > max_shuffle:
+            stats["shuffle_capped"] = len(shuffled) - max_shuffle
+            shuffled = shuffled[:max_shuffle]
+        for rec in shuffled:
+            rec["meta"]["kind"] = "schema_shuffle"
+            rec["meta"]["style"] = "schema_shuffle"
+    train = base + chosen_p + chosen_r + shuffled
+    if "abstain" in kinds:
+        if with_abstain:
+            train += list(abstain)
+        else:
+            stats["notes"].append(ARMS[arm]["note"])
+    counts = Counter(r["meta"]["kind"] for r in train)
+    stats["counts"] = dict(counts)
+    stats["pattern_max_share"] = (
+        round(
+            max(Counter(r["meta"].get("pattern", r["meta"]["kind"]) for r in train).values())
+            / len(train),
+            3,
+        )
+        if train
+        else 0.0
+    )
+    stats["note_pattern_cap"] = "not enforced in arms: enforcing it would drop shared base rows"
+    val = [with_assumptions(r, dictionary, ref_now) for r in val_t + para_val]
+    val_para = [with_assumptions(r, dictionary, ref_now) for r in held]
+    return {"train": train, "val": val, "val_paraphrase": val_para}, stats
+
+
 def _context_builder(schema, dictionary, ref_now, rank_tables, render_context, sqlglot_name):
     all_tables = sorted(t.name for t in schema.tables)
 
@@ -642,6 +785,20 @@ def _assemble(args) -> int:
             sqlglot_dialect=dialect.sqlglot_name,
         )
 
+    if args.arm:
+        return _assemble_arm(
+            args,
+            pool,
+            verbalized,
+            repair,
+            abstain,
+            context_for,
+            shuffle_fn,
+            dictionary,
+            settings,
+            dialect,
+            inputs,
+        )
     files, stats = assemble(
         pool,
         verbalized,
@@ -666,6 +823,50 @@ def _assemble(args) -> int:
     return 0
 
 
+def _assemble_arm(
+    args,
+    pool,
+    verbalized,
+    repair,
+    abstain,
+    context_for,
+    shuffle_fn,
+    dictionary,
+    settings,
+    dialect,
+    inputs,
+) -> int:
+    if args.arm not in ARMS:
+        raise SystemExit(f"unknown arm {args.arm!r}; choose from {sorted(ARMS)}")
+    files, stats = assemble_arm(
+        pool,
+        verbalized,
+        repair,
+        abstain,
+        arm=args.arm,
+        context_for=context_for,
+        shuffle_fn=shuffle_fn,
+        dictionary=dictionary,
+        ref_now=settings.ref_now,
+        seed=SEED,
+        with_abstain=args.with_abstain,
+        sqlglot_name=dialect.sqlglot_name,
+    )
+    full = dict(files)
+    add_curves(full, SEED)
+    out_dir = Path(args.out_dir) / "arms" / args.arm
+    hashes = {name: write_jsonl(rows, out_dir / f"{name}.jsonl") for name, rows in full.items()}
+    manifest = build_manifest(full, hashes, SEED, inputs=inputs, stats=stats, shape_cap=SHAPE_CAP)
+    manifest["arm"] = args.arm
+    manifest["kinds"] = list(ARMS[args.arm]["kinds"])
+    manifest["note"] = ARMS[args.arm]["note"]
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    for name, rows in full.items():
+        print(f"{args.arm} {name}: {len(rows)} rows")
+    print("stats:", json.dumps(stats))
+    return 0
+
+
 def main() -> int:
     from t2sql.core.config import REPO_ROOT
 
@@ -677,6 +878,7 @@ def main() -> int:
     parser.add_argument("--repair", help="repair rows JSONL")
     parser.add_argument("--abstain", help="abstain rows JSONL (used only with --with-abstain)")
     parser.add_argument("--with-abstain", action="store_true")
+    parser.add_argument("--arm", help="arm name A1-A4: writes data/training/arms/NAME/")
     parser.add_argument(
         "--out-dir", default=str(REPO_ROOT / "data" / "training"), help="directory for outputs"
     )

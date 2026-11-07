@@ -3,10 +3,69 @@
 import pytest
 
 from t2sql.core.paired_stats import (
+    failure_class,
+    flip_counts,
     mcnemar_exact_p,
     paired_bootstrap_ci,
     paired_compare,
+    percentile,
 )
+
+
+def test_failure_class_correct_and_stage_levels():
+    assert failure_class({"match": True, "stage": "match"}) == "correct"
+    assert failure_class({"match": False, "stage": "json"}) == "json_failure"
+    assert failure_class({"match": False, "stage": "guard"}) == "guard_reject"
+    assert failure_class({"match": False, "stage": "wrong_rows"}) == "wrong_rows"
+
+
+def test_failure_class_exec_splits_by_postgres_message():
+    col = {"stage": "exec", "error_text": 'column "org_id" does not exist'}
+    tab = {"stage": "exec", "error_text": 'relation "sales_reps" does not exist'}
+    other = {"stage": "exec", "error_text": "canceling statement due to statement timeout"}
+    assert failure_class(col) == "invented_column"
+    assert failure_class(tab) == "invented_table"
+    assert failure_class(other) == "other_error"
+
+
+def test_failure_class_undefined_column_wording():
+    assert failure_class({"stage": "exec", "error": "ERROR: undefined column x"}) == (
+        "invented_column"
+    )
+
+
+def test_failure_class_error_text_falls_back_to_first_error():
+    rec = {"stage": "exec", "error_text": "", "first_error": 'column "a" does not exist'}
+    assert failure_class(rec) == "invented_column"
+
+
+def test_failure_class_missing_keys_do_not_crash():
+    assert failure_class({}) == "unknown"
+    assert failure_class({"match": False}) == "unknown"
+    assert failure_class({"stage": "exec"}) == "other_error"
+
+
+def test_flip_counts_only_changed_items():
+    a = ["invented_column", "correct", "invented_column", "wrong_rows"]
+    b = ["correct", "correct", "invented_column", "correct"]
+    flips = flip_counts(a, b)
+    assert flips[("invented_column", "correct")] == 1
+    assert flips[("wrong_rows", "correct")] == 1
+    assert sum(flips.values()) == 2
+
+
+def test_flip_counts_rejects_length_mismatch():
+    with pytest.raises(ValueError):
+        flip_counts(["correct"], [])
+
+
+def test_percentile_nearest_rank():
+    values = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    assert percentile(values, 0.5) == 5.0
+    assert percentile(values, 0.95) == 10.0
+    assert percentile([3.0], 0.95) == 3.0
+    with pytest.raises(ValueError):
+        percentile([], 0.5)
 
 
 def test_mcnemar_b10_c2_matches_hand_computation():

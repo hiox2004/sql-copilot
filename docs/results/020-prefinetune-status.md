@@ -53,3 +53,13 @@ Steps 1 and 2 both pass at the time of this review. The assembly order is now se
 - **Comparable runs need matching code, not just matching eval.** `eval/FROZEN.json` records file hashes for eval, dictionary, profile and prompt version. It does not yet record a code hash. A `code_sha256` field is planned (NOT in `scripts/freeze_eval.py` yet). Until it exists, a base-vs-tuned comparison is comparable only if the code is known to be identical, and the claim must say so.
 - **Train/serve context shift.** Training rows show the gold tables plus 1-3 BM25 distractors, with a share of all-table rows (`FALLBACK_SHARE` in `build_dataset.py`). Serving uses retrieval and a fallback. The shift is known from the code and is NOT MEASURED.
 - **Prompt output contract.** Prompt v2 `OUTPUT_SCHEMA` requires `sql` and `assumptions` only (`tables_used` was dropped). Older notes that mention `tables_used` are out of date.
+
+## Correction: failure classes (2026-11-07, MEASURED on saved v2 dev runs, n=96)
+`run_baseline.py` left the stage at `json` when the model returned valid JSON but the Guard or plain
+EXPLAIN rejected the SQL, so invented columns were hidden inside "json_failure". Fixed: new results use
+stage `verify`; `paired_stats.failure_class` classifies old files by error text. Corrected table
+(no repair -> one retry): correct 61 -> 65, wrong_rows 21 -> 26, invented_column 8 -> 1,
+guard/EXPLAIN reject 6 -> 4, JSON failure 0 -> 0 (JSON validity 100%).
+Reading: wrong rows are the largest failure class and repair converts errors into wrong answers
+(+5). The fine-tune should be judged mainly on wrong_rows, then invented_column. Constrained JSON is
+not a priority (JSON validity is already 100%).

@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-11-07T00:11:41+00:00",
+  "frozen_at": "2026-11-07T09:27:09+00:00",
   "prompt_version": "v2",
   "files": {
     "data/eval/golden/commerce.yaml": "c9212cd2f381549820558731315ca8782230ef4a85f23088de9795f8146b1b9e",
@@ -21,7 +21,7 @@
     "src/t2sql/retrieval/bm25.py": "14143afe343d6a91aee58599e4d63b89c804116ca42e773734ae6169fa43f02a",
     "src/t2sql/core/result_compare.py": "51829bc3d97d14ba8f4a675de823d9ae6568d794378ec198f1543905190e2efc",
     "src/t2sql/validation/splits.py": "83495cf74d4efad61f3c356c07e68456ec1b7e61c55b7b4a0ab86ea952138452",
-    "scripts/run_baseline.py": "7309a8161404fc6459731216bc7fdf3ec6d6ca19564bed3319b8104453023557"
+    "scripts/run_baseline.py": "1953dc5e9f5e80050b383d9e322a20a3c6c2033ddad1bffd313e0fe56aaf55d6"
   },
   "domains": {
     "commerce": {

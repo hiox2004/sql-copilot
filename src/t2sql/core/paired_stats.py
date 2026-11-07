@@ -11,14 +11,32 @@ Definitions used everywhere:
 
 from __future__ import annotations
 
+import math
 import random
-from collections.abc import Sequence
+import re
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from math import comb
 
 BOOTSTRAP_RESAMPLES = 10_000
 BOOTSTRAP_SEED = 20261107
 ALPHA = 0.05
+
+FAILURE_CLASSES = (
+    "correct",
+    "json_failure",
+    "guard_reject",
+    "invented_column",
+    "invented_table",
+    "other_error",
+    "wrong_rows",
+    "unknown",
+)
+# Postgres messages: 'column "x" does not exist', 'undefined column'.
+_COLUMN_MISSING = re.compile(r"\bcolumn\b[^\n]*\bdoes not exist|undefined column", re.IGNORECASE)
+# Postgres message: 'relation "x" does not exist'.
+_TABLE_MISSING = re.compile(r'relation "[^"]*" does not exist', re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -103,3 +121,62 @@ def paired_compare(a: Sequence[bool], b: Sequence[bool]) -> PairedResult:
         ci_low=ci_low,
         ci_high=ci_high,
     )
+
+
+def _error_text(record: Mapping) -> str:
+    # error_text is the final error; first_error is the model's first rejection (fallback).
+    for key in ("error_text", "error", "first_error"):
+        value = record.get(key)
+        if value:
+            return str(value)
+    return ""
+
+
+def failure_class(record: Mapping) -> str:
+    """Classify one result item by where it ended. Missing keys give 'unknown', never a crash.
+
+    Uses the item fields 'match', 'stage' (json|guard|exec|match|wrong_rows) and the error
+    text ('error_text', then 'error', then 'first_error') for exec failures.
+    """
+    if record.get("match") or record.get("stage") == "match":
+        return "correct"
+    stage = record.get("stage")
+    # New result files mark verify rejections as stage 'verify'. Older files left them at 'json'
+    # with json_ok true (valid JSON, but the Guard/EXPLAIN rejected the SQL): classify by error.
+    if stage == "verify" or (stage == "json" and record.get("json_ok")):
+        text = _error_text(record)
+        if _COLUMN_MISSING.search(text):
+            return "invented_column"
+        if _TABLE_MISSING.search(text):
+            return "invented_table"
+        return "guard_reject"
+    if stage == "json":
+        return "json_failure"
+    if stage == "guard":
+        return "guard_reject"
+    if stage == "wrong_rows":
+        return "wrong_rows"
+    if stage == "exec":
+        text = _error_text(record)
+        if _COLUMN_MISSING.search(text):
+            return "invented_column"
+        if _TABLE_MISSING.search(text):
+            return "invented_table"
+        return "other_error"
+    return "unknown"
+
+
+def flip_counts(classes_a: Sequence[str], classes_b: Sequence[str]) -> Counter:
+    """Count items that moved from class X in A to class Y in B (X != Y only)."""
+    if len(classes_a) != len(classes_b):
+        raise ValueError("class lists must cover the same items")
+    return Counter((x, y) for x, y in zip(classes_a, classes_b, strict=True) if x != y)
+
+
+def percentile(values: Sequence[float], q: float) -> float:
+    """Nearest-rank percentile, q in [0, 1]."""
+    if not values:
+        raise ValueError("no values")
+    ordered = sorted(values)
+    idx = min(len(ordered) - 1, max(0, math.ceil(q * len(ordered)) - 1))
+    return ordered[idx]

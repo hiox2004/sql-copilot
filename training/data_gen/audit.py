@@ -18,6 +18,7 @@ Checks (per file unless noted):
   val_paraphrase   held-out paraphrase questions do not appear in train; non-empty when train
                    has paraphrase rows
   curve_nested     train_25 / train_50 must be subsets of train
+  arms_comparable  with --arms-root: every arm has the same val and val_paraphrase rows
 """
 
 from __future__ import annotations
@@ -337,6 +338,8 @@ def run_audit(data_dir: Path) -> list[tuple[str, int, list[str]]]:
         results.append((f"guard:{name}", len(rows), check_guard(rows, guard_kwargs)))
         results.append((f"assumptions:{name}", len(rows), check_assumptions(rows, names)))
     pool_path = data_dir / "pool.jsonl"
+    if not pool_path.exists():  # arm directories use the shared pool
+        pool_path = REPO_ROOT / "data" / "training" / "pool.jsonl"
     if "train" in data:
         if pool_path.exists():
             pool_sqls = {
@@ -380,12 +383,47 @@ def print_summary(results: list[tuple[str, int, list[str]]]) -> None:
             print(f"    - {item}")
 
 
+def check_arms_comparable(arms: dict[str, dict[str, list[dict]]]) -> list[str]:
+    """Every arm must have the same val and val_paraphrase rows (same rows, same order)."""
+    if len(arms) < 2:
+        return []
+    names = sorted(arms)
+    base = arms[names[0]]
+    problems = []
+    for name in names[1:]:
+        for split in ("val", "val_paraphrase"):
+            a = sorted(json.dumps(r, sort_keys=True) for r in base.get(split, []))
+            b = sorted(json.dumps(r, sort_keys=True) for r in arms[name].get(split, []))
+            if a != b:
+                problems.append(
+                    f"{name} {split} differs from {names[0]} ({len(b)} vs {len(a)} rows)"
+                )
+    return problems
+
+
+def load_arms(root: Path) -> dict[str, dict[str, list[dict]]]:
+    arms = {}
+    for d in sorted(p for p in root.iterdir() if p.is_dir()):
+        if (d / "val.jsonl").exists():
+            arms[d.name] = {
+                split: load_rows(d / f"{split}.jsonl")
+                for split in ("val", "val_paraphrase")
+                if (d / f"{split}.jsonl").exists()
+            }
+    return arms
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dir", default=str(REPO_ROOT / "data" / "training"))
+    parser.add_argument("--arms-root", help="directory of arm folders to compare (arms_comparable)")
     args = parser.parse_args()
     data_dir = Path(args.dir)
     results = run_audit(data_dir)
+    if args.arms_root:
+        arms = load_arms(Path(args.arms_root))
+        problems = check_arms_comparable(arms)
+        results.append(("arms_comparable", len(arms), problems))
     print_summary(results)
     train_path = data_dir / "train.jsonl"
     if train_path.exists():

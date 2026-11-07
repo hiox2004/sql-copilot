@@ -79,3 +79,31 @@ output for the real count.
 
 To be filled in after the runs, one line per comparison (net items, p, verdict). Test split stays
 unspent.
+
+## Failure classes, flips and latency (added with the compare extension)
+
+The script prints a side-by-side failure-class table over the shared items, then the item flips
+(an item whose class changed from A to B), then latency and JSON validity. Classes are assigned by
+`t2sql.core.paired_stats.failure_class` from these item fields (written by `run_baseline.py`):
+
+| Field | Used for |
+|---|---|
+| `match` | `correct` when true (checked first) |
+| `stage` | `json` -> json_failure, `guard` -> guard_reject, `wrong_rows` -> wrong_rows, `exec` -> split below, `match` -> correct |
+| `error_text` | final error for exec failures; falls back to `error`, then `first_error` |
+| `latency` (else `seconds`) | per-item seconds for p50/p95 |
+| `json_ok` (else `stage != json`) | JSON validity on the shared items |
+| `prerepaired` | count of items where the deterministic rename fired (shared items) |
+
+Exec errors, matched on `error_text`: `column ... does not exist` or `undefined column` ->
+`invented_column`; `relation "..." does not exist` -> `invented_table`; anything else ->
+`other_error`. Items with no usable stage are `unknown`, so older files still run.
+
+Flips read as `A_class -> B_class: count`. For example `invented_column -> correct: 3` means three
+items the v2 run got wrong by inventing a column are right in B. Latency is nearest-rank p50/p95
+over the shared items, taken from items if present, else from the summary (marked "full run").
+
+Known caveat found while testing (not fixed here; `run_baseline.py` is out of scope): on the
+existing `v2_q3_4b_dev_repair1.json`, 4 items have `stage: "json"` but `json_ok: true` and no error,
+so the `json_failure` count can be inflated for repair runs. Treat the `json_failure` row with care
+until the stage bookkeeping in `run_baseline.py` is checked (unverified cause).

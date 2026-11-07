@@ -341,3 +341,84 @@ def test_in_paraphrase_holdout_is_stable_and_about_five_percent():
     share = sum(bd.in_paraphrase_holdout(s) for s in sqls) / len(sqls)
     assert 0.03 < share < 0.07
     assert bd.in_paraphrase_holdout(sqls[0]) == bd.in_paraphrase_holdout(sqls[0])
+
+
+def _arm_inputs():
+    pool = fake_pool(60)
+    repair_cand = SimpleNamespace(
+        question="broken q", sql="SELECT 9", pattern="rep", template="rep|x"
+    )
+    repair = [bd.to_record(repair_cand, "ctx", REF_NOW, kind="repair") for _ in range(12)]
+    return pool, fake_verbalized(pool), repair
+
+
+def _copy_shuffle(rows, fraction):
+    return [dict(r, meta=dict(r["meta"])) for r in rows]
+
+
+def _arm(arm, **kw):
+    pool, verb, repair = _arm_inputs()
+    return bd.assemble_arm(
+        pool,
+        verb,
+        repair,
+        [],
+        arm=arm,
+        context_for=lambda r: "ctx",
+        shuffle_fn=_copy_shuffle,
+        dictionary=None,
+        ref_now=REF_NOW,
+        seed=0,
+        **kw,
+    )
+
+
+def _lines(rows):
+    return sorted(json.dumps(r, sort_keys=True, ensure_ascii=False) for r in rows)
+
+
+def test_arms_share_val_and_val_paraphrase_and_base_templates():
+    arms = {name: _arm(name)[0] for name in ("A1", "A2", "A3")}
+    for split in ("val", "val_paraphrase"):
+        assert _lines(arms["A1"][split]) == _lines(arms["A2"][split]) == _lines(arms["A3"][split])
+    base = [
+        _lines([r for r in files["train"] if r["meta"]["kind"] == "template"])
+        for files in arms.values()
+    ]
+    assert base[0] == base[1] == base[2] and base[0]
+
+
+def test_arms_are_nested_by_kind():
+    a1, s1 = _arm("A1")
+    a2, _ = _arm("A2")
+    a3, _ = _arm("A3")
+    kinds = lambda files: {r["meta"]["kind"] for r in files["train"]}  # noqa: E731
+    assert "schema_shuffle" not in kinds(a1) and "repair" not in kinds(a1)
+    assert "schema_shuffle" in kinds(a2) and "repair" not in kinds(a2)
+    assert "repair" in kinds(a3) and "abstain" not in kinds(a3)
+    assert s1["kinds"] == ["template", "paraphrase"]
+
+
+def test_a4_abstain_is_blocked_without_flag_and_added_with_it():
+    pool, verb, repair = _arm_inputs()
+    abstain = [{"messages": [], "meta": {"kind": "abstain"}}]
+    kw = dict(
+        arm="A4",
+        context_for=lambda r: "ctx",
+        shuffle_fn=_copy_shuffle,
+        dictionary=None,
+        ref_now=REF_NOW,
+        seed=0,
+    )
+    blocked, stats = bd.assemble_arm(pool, verb, repair, abstain, **kw)
+    assert not any(r["meta"]["kind"] == "abstain" for r in blocked["train"])
+    assert any("BLOCKED" in n for n in stats["notes"])
+    allowed, _ = bd.assemble_arm(pool, verb, repair, abstain, with_abstain=True, **kw)
+    assert any(r["meta"]["kind"] == "abstain" for r in allowed["train"])
+
+
+def test_arm_rejects_unknown_name():
+    import pytest
+
+    with pytest.raises(ValueError):
+        _arm("A9")

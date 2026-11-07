@@ -237,6 +237,8 @@ def main() -> int:
                         record["error"] = str(exc).strip().splitlines()[0][:150]
                 else:
                     record["guard_ok"] = False
+                    # Valid JSON, but the Guard or plain EXPLAIN rejected the SQL every time.
+                    record["stage"] = "verify"
                     record["error"] = "verify:" + outcome.attempts[-1].error[:150]
             else:
                 record["raw"] = replies[-1].text[:200]
