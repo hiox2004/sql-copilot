@@ -256,6 +256,7 @@ class DurableCheckpoints(TrainerCallback):
 
     def __init__(self):
         self.best = self._load_best()
+        self.seen: dict = {}  # latest metrics from every eval set (one on_evaluate call per set)
 
     @staticmethod
     def _load_best() -> float:
@@ -274,16 +275,13 @@ class DurableCheckpoints(TrainerCallback):
 
     def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
         m = metrics or {}
+        self.seen.update(m)
+        if "eval_val_paraphrase_loss" in m and "eval_val_loss" in self.seen:
+            v, para = self.seen["eval_val_loss"], m["eval_val_paraphrase_loss"]
+            print(f"eval_val {v:.4f}  eval_val_paraphrase {para:.4f}  gap {para - v:+.4f}")
         loss = m.get("eval_val_loss")  # the ONLY number used to pick best_adapter
-        para = m.get("eval_val_paraphrase_loss")
-        if para is not None and loss is not None:
-            print(
-                f"eval_val {loss:.4f}  eval_val_paraphrase {para:.4f}  "
-                f"gap (paraphrase - val) {para - loss:+.4f}"
-            )
         if loss is None:
-            print("no eval_val_loss in metrics; best adapter not updated")
-            return
+            return  # this call carried only the paraphrase metrics
         if loss is not None and loss < self.best:
             # Atomic: write a temp dir, then rename it over the old adapter.
             tmp = BEST_ADAPTER.with_name(BEST_ADAPTER.name + ".tmp")
@@ -338,6 +336,7 @@ print("best adapter at", BEST_ADAPTER, "(kept by DurableCheckpoints.on_evaluate)
 # %% Cell 8: merge the best adapter into fp16 weights. Done on CPU from a fresh fp16 base.
 # RAM: about 9 GB for a 4B model (Colab high-RAM runtimes are enough). Output stays local
 # (about 8 GB, too big for Drive quota).
+os.system("pip -q uninstall -y torchao")  # Colab's old torchao makes peft raise ImportError
 from peft import PeftModel  # noqa: E402
 
 del trainer, model
