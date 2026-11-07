@@ -1,53 +1,35 @@
-> Full runbook with preconditions, arms, decision rules and failure fixes: [docs/results/022-finetune-runbook.md](../docs/results/022-finetune-runbook.md). Status of every piece: `docs/results/020-prefinetune-status.md`.
+> Full runbook with the Colab sequence that worked in smoke mode (entry 025), the arms and the decision rules: [docs/results/022-finetune-runbook.md](../docs/results/022-finetune-runbook.md). Status of every piece: `docs/results/020-prefinetune-status.md`.
 
-# QLoRA fine-tune on Colab / Kaggle
+# QLoRA fine-tune on Colab
 
-**Status: UNTESTED on GPU (all of training/).** Nothing here has run on Colab or Kaggle yet. The first run will need fixes; record each one in `docs/results/`.
+**Status:** the smoke run worked end to end on a free T4 (entry 025, MEASURED). Full-length runs, the served GGUF and quality numbers are UNTESTED.
 
-Goal: fine-tune `Qwen/Qwen3-4B-Instruct-2507` (primary) and `Qwen/Qwen2.5-Coder-1.5B-Instruct` (fallback) on one arm's data, export a Q8_0 and a Q4_K_M GGUF, and score the served GGUF with the frozen eval.
+## Steps (short form; details and expectations in the runbook)
 
-## Steps
-
-1. **Build the data on the PC** (repo root, DB up). The pipeline and its order are in `docs/setup.md`, "Training data pipeline". Arms are written to `data/training/arms/<ARM>/` (`A1`, `A2`, `A3`; `A4` is blocked, see the runbook).
-2. **Check the arm**: its `manifest.json` lists the row counts and hashes; `python -m training.data_gen.audit` must exit 0.
-3. **Bundle one arm**: `python scripts/make_colab_bundle.py --arm A1` writes `dist/colab_bundle_A1.zip` and a `.sha256` file. It holds that arm's `train`, `val`, `val_paraphrase`, `train_25`, `train_50` and `manifest.json`.
-4. **Upload the zip to Drive** and unzip it. The notebook does not read the repo's gitignored `data/training`, so set `DATA_DIR` to the unzipped folder.
-5. **Open Colab** (T4 GPU) and paste `training/qlora_colab.py` cell by cell (`# %%` marks the cells). Set `REPO_URL` (placeholder in the file), `MODEL`, `ARM`, `DATA_DIR`. Optional: `HF_TOKEN` and `HF_REPO` for a private HF checkpoint copy (never printed).
-6. **Smoke run first**: `SMOKE=1`. Pass means no OOM at 4096 tokens, the mask check prints the trained text ending in the end-of-turn marker, and the loss goes down. Record the peak GPU memory.
-7. **Full run**: `SMOKE=0`, one grid point (`LR` 2e-4, `R` 16, `EPOCHS` 2). The run ID starts with the arm name, e.g. `A1_qwen3-4b_lr0.0002_r16_e2`. Resume is automatic: re-run the training cell after a disconnect.
-8. **Export**: the notebook's last cells merge the best adapter (chosen by `eval_val_loss` only) and print the llama.cpp commands for Q8_0 and Q4_K_M (converter pinned to tag b12175, the same engine the laptop serves).
-9. **Download** the GGUFs and the best adapter from Drive. Put the GGUFs under `models/<name>/` (gitignored). Do not commit them.
-10. **Evaluate** with the matrix, one server at a time: `MODEL=models/<name>/<file>.gguf bash scripts/start_llama.sh`, then the command the notebook prints: `python scripts/run_model_matrix.py --model LABEL=PATH --only LABEL`. Compare only against the baselines in entry 023 on identical code hashes (`--strict` refuses otherwise).
-11. **Test split once**, for the chosen model only, at the end (`--include-test`).
-
-## Where to run
-
-- **Colab (T4, 16 GB)**: primary for the 4B. Free sessions disconnect. Drive backend (`ckpts/`) and optional HF repo.
-- **Kaggle (GPU)**: when Colab quota is gone. Output in `/kaggle/working/ckpts`; durable only within the session unless downloaded.
-- **Local 4 GB GPU**: smoke test of the 1.5B only.
-
-## Checkpoints and resume (`training/storage.py`)
-
-- A checkpoint is written locally every `SAVE_EVERY` steps (default 50), then copied to each backend via a temp name, checked, given a `COMPLETE` manifest last, and renamed.
-- Only `COMPLETE` checkpoints are resumed; the newest one wins across backends. Retention: the last two per backend.
-- A failing backend is printed and skipped. Tokens are read from the environment and never printed.
-- Maximum loss on disconnect: `SAVE_EVERY` optimizer steps.
-
-## Phrasing-memorisation check
-
-Each eval logs `eval_val_loss` (on `val.jsonl`, the only number that picks the best adapter) and `eval_val_paraphrase_loss` (on `val_paraphrase.jsonl`, same answers, reworded questions). The notebook prints the gap (paraphrase minus val). A large positive gap means the model memorised wording. Read it with the dev score: a small gap with a low dev score means underfitting.
+1. **Build the arm on the PC** (`data/training/arms/<ARM>/`, see `docs/setup.md`). Run `python -m training.data_gen.audit` and expect exit 0.
+2. **Bundle the arm:** `python scripts/make_colab_bundle.py --arm A1` writes `dist/colab_bundle_A1.zip` and a `.sha256` file.
+3. **Colab, step 1:** upload the zip. Check its hash, unzip into `/content/SQL_generator`.
+4. **Colab, step 2:** install `transformers>=5.0`, `peft>=0.19.1`, `accelerate>=1.4.0`, `bitsandbytes>=0.45`, `datasets`, `pyyaml`. Uninstall an old `torchao` if PEFT raises an ImportError.
+5. **Colab, step 3:** mount Drive in its own cell.
+6. **Colab, step 4 (smoke):** `os.environ.update(MODEL="qwen3-4b", ARM="A1", SMOKE="1")`, then `%run /content/SQL_generator/training/qlora_colab.py`. Set `DATA_DIR` to the arm folder inside the unzipped bundle. Note the `run: <RUN_ID>` line.
+7. **Colab, step 5 (full):** same, with `SMOKE="0"`. To resume after a disconnect, redo steps 3 to 5 and run the same cell.
+8. **Colab, step 6 (merge):** Runtime > Restart session, redo step 3, then `os.environ.update(RUN_ID=..., MODEL=...)` and `%run /content/SQL_generator/training/merge_adapter.py`. The merge runs in its own process because the in-process merge crashed free Colab for RAM (entry 025).
+9. **Colab, step 7 (GGUF):** clone llama.cpp at tag `b12175`, install `gguf-py sentencepiece protobuf` (not the requirements file), convert to f16, build `llama-quantize` (CUDA off), then quantise to Q4_K_M and Q8_0. Exact commands: runbook section 2.
+10. **Copy the GGUFs and the adapter to Drive, then download** to the PC. Put them under `models/<name>/` (gitignored).
+11. **Evaluate on the PC:** do not start the server by hand. `python scripts/run_model_matrix.py --model "LABEL=PATH" --only "LABEL"` starts its own server on 127.0.0.1:8080 and refuses (exit 3) if one already answers there. The notebook's last cell still says "serve first": that text is stale.
 
 ## Files
 
-- `training/sweep.yaml`: model keys, shared hyperparameters (4-bit NF4, double quant, fp16 compute, 4096 tokens, cosine schedule), and the grid (lr 1e-4/2e-4, r 16/64, epochs 2/3). Only one point is run first.
-- `training/qlora_colab.py`: the notebook as a `# %%` script. Environment settings: `MODEL`, `ARM`, `DATA_DIR`, `SMOKE`, `LR`, `R`, `EPOCHS`, `SAVE_EVERY`, `HF_TOKEN`, `HF_REPO`. `RUN_ID` is computed, not an env var.
+- `training/sweep.yaml`: model keys, shared hyperparameters (4-bit NF4, fp16 compute on the T4, 4096 tokens, LoRA r and alpha, cosine schedule), grid for later.
+- `training/qlora_colab.py`: the training file, a `# %%` script run with `%run`. Settings come from the environment: `MODEL`, `ARM`, `DATA_DIR`, `SMOKE`, `LR`, `R`, `EPOCHS`, `SAVE_EVERY`, `HF_TOKEN`, `HF_REPO`. `RUN_ID` is computed (`<ARM>_<MODEL>_lr..._r..._e...`).
+- `training/merge_adapter.py`: separate merge process. Needs `RUN_ID` and `MODEL`.
 - `training/masking.py`: loss only on the final assistant answer and its end marker. Over-long rows are dropped and counted, never truncated.
-- `training/storage.py`: checkpoint backends (local, Drive, Kaggle, optional HF).
-- `scripts/make_colab_bundle.py`: default bundle (`dist/colab_bundle.zip`) or per-arm (`--arm A1`), with `--strict`.
+- `training/storage.py`: checkpoint backends (local, Drive, optional HF). A checkpoint is resumed only when it is complete.
+- `scripts/make_colab_bundle.py`: default bundle or per-arm (`--arm`), with `--strict`.
 
-## Known risks (UNTESTED)
+## Known risks
 
-- **Library pins** are a best guess (PEFT 0.19.1 and Transformers 5.x checked by web search; bitsandbytes NOT verified). Check the installed versions before trusting a run.
-- **T4 has no bfloat16**: fp16 is used. On A100 or L4, switch to bf16.
-- **Colab disk**: the merged fp16 model is about 8 GB.
-- **Memorisation**: train and eval share one schema. Read the paraphrase gap and the test split, not dev alone.
+- Library pins are checked for the smoke run only (entry 025: transformers 5.22.1, peft 0.21.2, bitsandbytes 0.50.2). Re-check the installed versions before a long run.
+- T4 has no bfloat16: fp16 is used.
+- Memory: about 12.3 GB peak training and 8.4 GB for the merge on the T4 (entry 025). The real longest rows may need about 13 GB (estimate, UNTESTED).
+- Memorisation: train and eval share one schema. Read the paraphrase gap and the test split, not dev alone.
