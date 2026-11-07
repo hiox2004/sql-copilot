@@ -1790,7 +1790,7 @@ g.add_edge("patch_query", "validate_sql")</code></pre>
 
   <div class="grid">
     <div class="card"><span class="chip c-blue">FastAPI</span><h3>The backend</h3><p>Async web API with automatic request validation (Pydantic). Built in <code>api/main.py</code>: <code>POST /ask</code> and <code>GET /health</code>. Streaming progress with SSE is not built.</p></div>
-    <div class="card"><span class="chip c-blue">Streamlit</span><h3>The first UI</h3><p>Python chat screen built fast. It reruns the whole script on each click, so keep it thin: only call the API. Built in <code>app/streamlit_app.py</code>; only smoke-tested so far.</p></div>
+    <div class="card"><span class="chip c-blue">Streamlit</span><h3>The first UI</h3><p>Python chat screen built fast. It reruns the whole script on each click, so keep it thin: only call the API. Built in <code>app/streamlit_app.py</code> (layout) and <code>app/view.py</code> (display rules, unit-tested). Gotcha we hit: the sidebar was drawn <em>before</em> the new answer was saved, so "Recent" lagged one click behind; the fix is to save, then <code>st.rerun()</code>. Tested headlessly with <code>streamlit.testing</code>, not yet eyeballed in a browser.</p></div>
     <div class="card"><span class="chip c-violet">vLLM / llama.cpp</span><h3>Model server</h3><p>Runs the model in its own process. Our choice on this PC: llama.cpp (<code>llama-server</code>, GGUF). vLLM is the big-GPU alternative. See "Model serving".</p></div>
     <div class="card"><span class="chip c-blue">Registry</span><h3>Per-connection bundle</h3><p>A YAML profile per DB → dialect plug-in, retriever, DB pool, adapter name. The API takes a <code>connection_id</code>.</p></div>
   </div>

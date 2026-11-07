@@ -1,0 +1,9 @@
+[theme]
+# Only the accent is set; background and text follow the viewer's light/dark choice.
+primaryColor = "#0f766e"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = true

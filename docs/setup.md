@@ -3,7 +3,7 @@
 Everything needed to get this project running on a fresh Windows machine, and how each piece works.
 **This file is a living document:** every new setup step (tools, services, environments) is appended here when it is introduced.
 
-Last updated: 2026-11-07 (pre-fine-tune tooling: frozen eval, model matrix, Colab bundle, checkpoint storage, data pipeline, `CTX` and `LLAMA_EXTRA` for the server).
+Last updated: 2026-11-07 (Streamlit UI v2; pre-fine-tune tooling: frozen eval, model matrix, Colab bundle, checkpoint storage, data pipeline, `CTX` and `LLAMA_EXTRA` for the server).
 
 ## Status at a glance
 
@@ -23,7 +23,7 @@ Last updated: 2026-11-07 (pre-fine-tune tooling: frozen eval, model matrix, Cola
 | `.pre-commit-config.yaml` (ruff only, optional) | Done 2026-11-07, **hook not yet run here** | [Make targets](#make-targets) |
 | `.env.example` (every variable read by `Settings`) | Done 2026-11-07, checked against `core/config.py` | [Environment variables](#environment-variables-env) |
 | Draft dictionary generator (`scripts/draft_dictionary.py`) | Done | [Draft dictionary](#draft-dictionary-generator) |
-| FastAPI service (`api/`) and Streamlit UI (`app/`) | Done (API tested with attacks; UI smoke-tested 2026-11-07: serves HTTP 200 and answers through the API, clicks not browser-tested) | [API and UI](#api-and-ui) |
+| FastAPI service (`api/`) and Streamlit UI (`app/`) | Done (API tested with attacks; UI v2 2026-11-07: status lights, big-number answers, tabs, CSV, history, `?q=` links; tested headlessly with `streamlit.testing`, not yet looked at in a real browser) | [API and UI](#api-and-ui) |
 | llama.cpp + Qwen2.5-Coder-1.5B GGUF (local model serving) | Downloaded by script, pinned and checksum-verified | [Local model serving](#local-model-serving-llamacpp) |
 | Training data generator (`training/data_gen/`) | Written, not yet run in this setup | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
 | QLoRA fine-tune script (`training/qlora_colab.py`) for Colab/Kaggle | Written, **UNTESTED** (no GPU on the PC) | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
@@ -290,6 +290,8 @@ streamlit run app/streamlit_app.py # the UI, talks to API_URL (default http://12
 |---|---|
 | `GET /health` | `{"status","db","model"}`. Never fails: `db` and `model` are booleans (model = `GET {LLM_BASE_URL}/models` within 2 s) |
 | `POST /ask` `{"question": "..."}` | 3 to 500 characters. Returns the answer JSON (`ok`, `sql`, `rows`, `assumptions`, ...). HTTP 200 even when `ok` is false; 422 for bad input; 503 when the DB or model server is down; 502 when the model's reply was cut off (`answer truncated`); 413 when the prompt cannot fit `LLM_CONTEXT_TOKENS` even after shrinking |
+
+UI features (`app/`): status lights from `/health` (cached 15 s), example questions in the sidebar, a "Recent" list that re-shows old answers without calling the model, one-value answers as a big number, tables with CSV download (formula-looking text is neutralised), tabs Answer / SQL / Details (Details says when repair or the broad-search fallback ran), and shareable links such as `http://127.0.0.1:8501/?q=How%20many%20customers%20do%20we%20have%3F` (runs once on load). Display rules live in `app/view.py`; the page itself is tested with `pytest tests/app -q` (fake HTTP, no servers needed). Accent colour is set in `.streamlit/config.toml`; background and text follow light/dark.
 
 The API holds one read-only database connection and answers one question at a time (a lock). `API_URL` is read only by the UI. Tests: `pytest tests/api -q` (uses a fake model, so no model server is needed; DB tests skip when the DB is down).
 
