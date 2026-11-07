@@ -42,6 +42,7 @@ prompt version, model file and mode were used. Never edit an old entry; add a ne
 | 020 | 2026-11-07 | Pre-fine-tune status (no new numbers; what is measured and what is not) | - | - | - | n/a | n/a | n/a | [020](020-prefinetune-status.md) |
 | 022 | 2026-11-07 | Fine-tune runbook (end to end, UNTESTED; blocked items marked) | - | - | - | n/a | n/a | n/a | [022](022-finetune-runbook.md) |
 | 023 | 2026-11-07 | Pre-fine-tune baselines on frozen eval (dev n=136): 4B 67.6/69.1%, 1.5B 36.8%; noise floor +1.5 pts (p=0.5) | Qwen3-4B, Qwen2.5-Coder-1.5B | v2 | dev (retrieved, no repair) | 69.1% / 36.8% | 5.4 s / 1.6 s p50 | 8.2 s / 2.8 s p95 | [023](023-baseline-pre-finetune.md) |
+| 024 | 2026-11-07 | Round-trip check of LLM-written questions: paraphrase pass 50% (v1) -> 69% (v2), drift suspects 25% -> 12% (n=40 SQL) | Qwen3-4B | v2 | 40 SQL sample | 68.8% | n/a | n/a | [024](024-verbalization-roundtrip.md) |
 
 **Golden set is now 214 items (dev 136 / test 78, frozen in `eval/FROZEN.json`; see 017 and 020).** The older note below is kept for history.
 

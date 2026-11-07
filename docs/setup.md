@@ -3,7 +3,7 @@
 Everything needed to get this project running on a fresh Windows machine, and how each piece works.
 **This file is a living document:** every new setup step (tools, services, environments) is appended here when it is introduced.
 
-Last updated: 2026-11-07 (Streamlit UI v2; pre-fine-tune tooling: frozen eval, model matrix, Colab bundle, checkpoint storage, data pipeline, `CTX` and `LLAMA_EXTRA` for the server).
+Last updated: 2026-11-07 (baselines for both models at commit bf4faca, arms A1-A3 and per-arm bundles, fine-tune runbook 022, code hashes in freeze_eval, matrix provenance and --strict).
 
 ## Status at a glance
 
@@ -32,6 +32,10 @@ Last updated: 2026-11-07 (Streamlit UI v2; pre-fine-tune tooling: frozen eval, m
 | Value hints in the context (`--value-hints`) | Built, unmeasured (see `docs/results/009`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
 | Abstention eval (`data/eval/unanswerable.yaml`, scorer) | Built, unmeasured (see `docs/results/011`) | [Measuring the model](#local-model-serving-llamacpp) |
 | Frozen eval (`scripts/freeze_eval.py`, `eval/FROZEN.json`) | Written and run; `--check` must print OK before any comparison (see `docs/results/017`) | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
+| Baselines, both models (`scripts/run_model_matrix.py`, entry 023, commit bf4faca) | Done: dev runs measured; test not spent | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
+| Training arms A1-A3 (`data/training/arms/<ARM>/`, manifests) | Built; audit passes (re-run before use). A4 blocked (entry 018) | [Training data pipeline](#training-data-pipeline-added-2026-11-07) |
+| Per-arm Colab bundles (`scripts/make_colab_bundle.py --arm A1`) | Built into `dist/`; **UNTESTED on Colab** | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
+| Fine-tune runbook (`docs/results/022-finetune-runbook.md`) | Written; every GPU step UNTESTED | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
 | Model matrix harness (`scripts/run_model_matrix.py`) | Built, unit tested; dry run only (`--limit 3`). Full baseline **not run yet** (see `docs/results/017`, `020`) | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
 | Colab bundle (`scripts/make_colab_bundle.py`) | Written, **UNTESTED** on Colab | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
 | Checkpoint storage (`training/storage.py`) | Written, unit tested with temp dirs; not run on Colab | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |

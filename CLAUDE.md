@@ -76,8 +76,10 @@ Execution accuracy 52% with all tables in the prompt, 54% with oracle tables (n=
 Teach first, then build, then recap. Keep chat compact; put depth in the study guide.
 
 ## Pre-fine-tune state (2026-11-07)
-- Golden = 214 items (136 dev / 78 test), frozen via `eval/FROZEN.json`. Check with `python scripts/freeze_eval.py --check` (must print OK).
-- Baseline only via `python scripts/run_model_matrix.py` (same frozen eval and settings for every model; compare with `compare_runs.py` verdicts). Full baseline not run yet; see `docs/results/020-prefinetune-status.md`.
+- Golden = 214 items (136 dev / 78 test), frozen in `eval/FROZEN.json`; `python scripts/freeze_eval.py --check` must print OK. The freeze also hashes the code that shapes a run.
+- Baselines (entry 023, commit bf4faca) come only from `python scripts/run_model_matrix.py`, same eval and settings for every model. Do not rerun unless code hashes change. Test split not spent.
+- Arms: A1, A2, A3 in `data/training/arms/<ARM>/` (with manifests); bundles `dist/colab_bundle_<ARM>.zip`. A4 is blocked (entry 018). Fine-tune runbook: `docs/results/022-finetune-runbook.md` (Colab steps UNTESTED).
 - Serving default is `-c 4096` (`CTX` in `scripts/start_llama.sh`, must match `LLM_CONTEXT_TOKENS`).
-- Data pipeline entry points (`python -m training.data_gen.<step>`): build_dataset, verbalize, qfilter, repair_pairs, abstain_rows, assumptions, audit, coverage. Order and flags: `docs/setup.md`, "Training data pipeline".
-- Never type a backslash followed by b in tool calls or file content; `tests/unit/test_no_control_chars.py` guards it.
+- Training rule: rows show gold tables plus distractors; serving uses retrieval (known shift, unmeasured). Loss only on the assistant answer.
+- Data pipeline entry points: `python -m training.data_gen.build_dataset --export-pool` then `--assemble --arm <ARM>`, with verbalize, qfilter, repair_pairs, abstain_rows, audit, coverage. Order in `docs/setup.md`.
+- Never type a backslash followed by b in tool calls or file content; `tests/unit/test_no_control_chars.py` guards it (passes today).

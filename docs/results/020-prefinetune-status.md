@@ -63,3 +63,10 @@ guard/EXPLAIN reject 6 -> 4, JSON failure 0 -> 0 (JSON validity 100%).
 Reading: wrong rows are the largest failure class and repair converts errors into wrong answers
 (+5). The fine-tune should be judged mainly on wrong_rows, then invented_column. Constrained JSON is
 not a priority (JSON validity is already 100%).
+
+## Update (2026-11-07, later)
+- **Baselines taken (MEASURED):** both models, dev runs, commit bf4faca. See entry 023. 4B dev 67.6 and 69.1 percent; 1.5B 36.8 and 36.8 percent. Test split not spent.
+- **Arms built (MEASURED from manifests):** A1 (3066 train rows), A2 (3739), A3 (4241). Each arm has `train`, `val`, `val_paraphrase`, `train_25`, `train_50` and a manifest under `data/training/arms/<ARM>/`. Per-arm bundles: `dist/colab_bundle_<ARM>.zip`. A4 is BLOCKED (refusal contract, entry 018).
+- **Audit:** the arms pass the audit (per the coordinator; re-run before any run).
+- **Remaining:** the Colab run (UNTESTED on GPU, follow entry 022); the abstention contract (blocked); the test split (once, at the end).
+- **Verbalization quality (entry 021):** manual estimate, 30 percent drift or wrong on a 60-row sample (one reviewer; rough).

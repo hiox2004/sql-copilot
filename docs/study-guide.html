@@ -2273,6 +2273,159 @@ httpx.post("http://127.0.0.1:8080/v1/chat/completions", json={
   </div>
   <p>The code is <code>training/storage.py</code> (unit tested with temp directories; NOT VERIFIED on Colab). Set <code>SAVE_EVERY</code> low enough that losing the last interval is cheap.</p>
 </section>
+<section id="ft-pipe">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 1: the data pipeline, end to end</h2>
+  <p class="lead"><b>The idea in plain words.</b> We cannot hand-write thousands of question and SQL pairs, so we generate them. But a generated pair is only useful if its SQL really runs and really answers its question. So we start from SQL that the database has already checked, and write the question <i>from</i> that SQL.</p>
+  <p><b>The steps, in order.</b></p>
+  <ol>
+    <li><b>Templates.</b> Pattern templates (<code>training/data_gen/templates.py</code>) fill in tables and columns from the live schema, so every SQL is for our database.</li>
+    <li><b>Verified pool.</b> <code>build_dataset --export-pool</code> runs each candidate through the Verifier, which uses the Guard and the read-only role. The output is <code>data/training/pool.jsonl</code>: verified records with SQL, tables and pattern, and no chat messages yet.</li>
+    <li><b>SQL-first questions.</b> <code>verbalize.py</code> asks the local model for about four question styles per SQL, showing it only the serving context and the SQL.</li>
+    <li><b>Filters.</b> <code>qfilter.py</code> cleans, rejects weak candidates and keeps up to two per SQL. In the 021 sample, 828 candidates became 396 kept.</li>
+    <li><b>Arms.</b> <code>build_dataset --assemble --arm A1</code> mixes the pieces into chat rows and splits them into train, val and val_paraphrase. A2 adds schema-shuffle rows and A3 adds repair rows.</li>
+  </ol>
+  <p><b>The precise term.</b> Execution-verified data: every training SQL has been run and its result checked, so the label is right by construction.</p>
+  <div class="callout warn"><b>Gotcha.</b> The per-SQL cap is not a quality filter. Entry 021 found that the consistency pick barely separates good from bad questions (34% of the dropped candidates were drift or wrong, against 25% of the kept ones). Do not read "passed qfilter" as "correct".</div>
+  <div class="callout tip"><b>Check yourself.</b> Which step guarantees that the SQL runs? Answer: the Verifier in <code>export-pool</code> (Guard, then the read-only role). Qfilter only chooses wording, it never runs SQL.</div>
+  <div class="callout"><b>Status.</b> Steps 1 to 5 run on the PC (MEASURED: pool, 207-row snapshot in entry 021, arms A1 to A3 with manifests). The Colab training that uses the arms is UNTESTED.</div>
+</section>
+
+<section id="ft-filter">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 2: why filtering beats volume</h2>
+  <p class="lead"><b>The idea in plain words.</b> More training rows are not automatically better. A wrong row teaches a wrong habit. Ten thousand sloppy questions can teach a model less than a thousand checked ones.</p>
+  <p><b>The evidence we read.</b> Arctic-Text2SQL-R1 (arXiv 2505.20315, recorded in <code>docs/research/005-training-data.md</code>) reports these BIRD-dev / Spider-test scores for a 14B model:</p>
+  <table>
+    <tr><th>Training data</th><th>BIRD-dev / Spider-test</th></tr>
+    <tr><td>BIRD + Spider only (base)</td><td>64.9 / 86.8</td></tr>
+    <tr><td>+ unfiltered synthetic queries</td><td>64.6 / 86.4 (no gain)</td></tr>
+    <tr><td>+ filtered synthetic queries</td><td>66.5 / 88.3</td></tr>
+  </table>
+  <p><b>The precise term.</b> Model-based filtering: a synthetic query is kept only if at least 1 of 10 samples from a stronger model gets it right. <b>These numbers are self-reported by the authors.</b> They come from reinforcement learning (GRPO), not supervised fine-tuning, and on a different benchmark. The 005 note says there is no SFT-only baseline for this comparison.</p>
+  <div class="callout warn"><b>Gotcha.</b> Do not quote this as proof for our schema. It shows the direction (filtered beats unfiltered), and our own data shows why it matters: entry 021 estimated 30% of sampled LLM questions as drift or wrong. Unfiltered, those rows would go straight into training.</div>
+  <div class="callout tip"><b>Check yourself.</b> Why is the Arctic result not a direct test of our SFT plan? Answer: it used reinforcement learning, had no SFT-only baseline, and used a different benchmark. We must measure our own curve (train_25, train_50, train).</div>
+</section>
+
+<section id="ft-quality">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 3: measuring question quality</h2>
+  <p class="lead"><b>The idea in plain words.</b> Before training on generated questions, we must know how often they ask for something the SQL does not return. We read them by hand against the SQL and count the bad ones.</p>
+  <p><b>What we measured (MEASURED, entry 021).</b> One reviewer read 60 sampled rows (240 candidate questions) against their SQL and the business definitions:</p>
+  <table>
+    <tr><th>Verdict</th><th>Count</th><th>Share</th></tr>
+    <tr><td>Exact (E)</td><td>168</td><td>70.0%</td></tr>
+    <tr><td>Drift (D): adds, drops or changes a filter, window or ordering</td><td>39</td><td>16.3%</td></tr>
+    <tr><td>Wrong (W): different quantity, entity or bucket boundary</td><td>33</td><td>13.8%</td></tr>
+  </table>
+  <p><b>The precise term.</b> Drift-or-wrong rate: 72 of 240 = 30%, with a rough 95% interval of about 24 to 36% (normal approximation). The worst patterns were case_bucket (69% bad) and avg (46%).</p>
+  <div class="callout warn"><b>Gotcha.</b> This is one reviewer, with no second rater and several borderline calls listed in 021. Treat 30% as a rough estimate for deciding whether prompt work pays off, not as a measurement. We also ran a round-trip check (MEASURED, entry 024): the base 4B answers each question, and we compare its rows with the gold SQL. With the first prompt, 50% of paraphrases passed (40 of 80, n=40 SQL). With the v2 prompt (a must-cover list of SQL facts plus a literal gate) 69% passed (53 of 77), and the drift suspects (the plain question passes but the paraphrase fails) fell from about 25% to 12%. Caveats: n=40 SQL, the 4B wrote the questions it is then asked to answer, and the v2 sample was filtered first.</div>
+  <div class="callout tip"><b>Check yourself.</b> Why does the qfilter consistency pick not catch drift? Answer: it scores how similar the candidate questions are to each other, which is wording agreement. It never compares a question with its SQL, so it cannot see a dropped or added filter (021 says so).</div>
+</section>
+
+<section id="ft-leak">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 4: leakage guards</h2>
+  <p class="lead"><b>The idea in plain words.</b> A test is worthless if the answers were in the training data. Leakage means a golden question, or its SQL, slipped into training, sometimes in a slightly different wording. We guard against it in four places.</p>
+  <ul>
+    <li><b>Template-held-out val.</b> Whole templates go to <code>val.jsonl</code> (about 10% in the manifests), so val never shares a template with train.</li>
+    <li><b>Paraphrase probe.</b> 5% of train SQLs have their paraphrases held out into <code>val_paraphrase.jsonl</code>. The model must answer the same SQL from new wording.</li>
+    <li><b>Golden near-duplicate rule.</b> Generated questions too close to a golden question are rejected. The qfilter threshold is difflib above 0.85; the audit uses above 0.9.</li>
+    <li><b>Audit.</b> <code>training/data_gen/audit.py</code> reads all training files together and checks near-golden wording, golden SQL shapes, PII columns, <code>NOW()</code>, duplicates, Guard failures and template leaks. It exits 1 on any violation.</li>
+  </ul>
+  <p><b>The precise term.</b> Held-out by template (or by SQL), not by row: if we split by row, a near-copy of the test item stays in train and the score is inflated.</p>
+  <div class="callout warn"><b>Gotcha.</b> The two near-duplicate thresholds differ (0.85 in qfilter, 0.9 in audit). A question at 0.87 passes the audit but would have been rejected by qfilter. Keep both in mind when you change either one.</div>
+  <div class="callout tip"><b>Check yourself.</b> Why hold out paraphrases of some SQLs rather than all? Answer (reasoning, not in a file): the probe asks whether the model knows the SQL from new wording, so its SQL must not appear in train at all. Otherwise a memorised answer passes the test.</div>
+</section>
+
+<section id="ft-arms">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 5: the arms, and why they share one validation set</h2>
+  <p class="lead"><b>The idea in plain words.</b> An arm is one recipe for the training file. We change one ingredient at a time, so that if the score moves we know which ingredient moved it.</p>
+  <table>
+    <tr><th>Arm</th><th>Train rows (manifest)</th><th>Adds</th><th>Status</th></tr>
+    <tr><td>A1</td><td>3066</td><td>template + paraphrase rows</td><td>Built</td></tr>
+    <tr><td>A2</td><td>3739</td><td>+ schema_shuffle (673 rows)</td><td>Built</td></tr>
+    <tr><td>A3</td><td>4241</td><td>+ repair rows (451), more shuffle (724)</td><td>Built</td></tr>
+    <tr><td>A4</td><td>-</td><td>+ abstain rows</td><td><b>Blocked</b>: the refusal contract (entry 018) is not implemented</td></tr>
+  </table>
+  <p><b>The precise term.</b> A controlled ablation: the same validation files are used for every arm. The <code>val.jsonl</code> and <code>val_paraphrase.jsonl</code> files have the same size in every arm folder, so val losses can be compared across arms.</p>
+  <div class="callout warn"><b>Gotcha.</b> The manifests show that the actual shares differ from the targets. A1 has template 0.52 and paraphrase 0.48, while the target was 0.33 for each. Read each arm by its manifest, not by its name.</div>
+  <div class="callout tip"><b>Check yourself.</b> Why must the arms share one validation set? Answer: if each arm had its own val, a lower loss could just mean an easier val, and the arms would no longer be comparable.</div>
+</section>
+
+<section id="ft-noise">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 6: baselines, noise, and the "6 net wins" rule</h2>
+  <p class="lead"><b>The idea in plain words.</b> Two runs of the same model do not score the same. Before we call a fine-tune better, we need to know how much a score moves by chance alone.</p>
+  <table>
+    <tr><th>Model (frozen dev, n=136)</th><th>dev1</th><th>dev2</th></tr>
+    <tr><td>Qwen3-4B-Instruct-2507 Q4_K_M</td><td>67.6%</td><td>69.1%</td></tr>
+    <tr><td>Qwen2.5-Coder-1.5B-Instruct Q4_K_M</td><td>36.8%</td><td>36.8%</td></tr>
+  </table>
+  <p><b>Measured (entry 023).</b> The 4B run-to-run gap is +1.5 points, from 2 items that flip (0 against 2). The 1.5B runs are identical. The 4B beats the 1.5B by 32.4 points: 48 items only the 4B gets right, 4 only the 1.5B.</p>
+  <p><b>The precise term.</b> McNemar's exact test looks only at disagreeing items. With b wins for one run and c for the other, and no difference, each disagreement is a fair coin. Two-sided p = 2 x P(X &le; min(b, c)) for X from Binomial(b + c, 0.5).</p>
+  <p><b>Worked out (COMPUTED).</b> The 2-against-0 flip gives p = 2 x (1/2)^2 = 0.5, the 4B noise result. For a run that wins 6 items and loses none, p = 2 x (1/2)^6 = 0.031, the first result below 0.05. Five wins and none lost gives 0.0625, not significant. So "6 net wins, no losses" is the threshold only when every disagreement goes one way.</p>
+  <div class="callout warn"><b>Gotcha.</b> The 6-item rule is not a fixed threshold. Nine wins against three losses (12 disagreements) gives p = 0.146, which is noise, even though the net gap is also 6. Read the disagreement counts, not the percentage.</div>
+  <div class="callout tip"><b>Check yourself.</b> What is the exact two-sided p for 6 wins and 0 losses? Answer: 2 x (1/2)^6 = 0.031.</div>
+</section>
+
+<section id="ft-failures">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 7: failure classes, and not trusting an undecomposed metric</h2>
+  <p class="lead"><b>The idea in plain words.</b> "The model failed" is not one thing. A missing bracket, a column that does not exist, and a right-looking query with the wrong rows need different fixes. One number hides which fix to make.</p>
+  <table>
+    <tr><th>Class (dev n=136)</th><th>Qwen3-4B (dev2)</th><th>Qwen2.5-Coder-1.5B</th></tr>
+    <tr><td>Correct</td><td>94</td><td>50</td></tr>
+    <tr><td>Wrong rows (runs, wrong answer)</td><td>26</td><td>43</td></tr>
+    <tr><td>Invented column</td><td>8</td><td>36</td></tr>
+    <tr><td>Guard or EXPLAIN reject</td><td>8</td><td>6</td></tr>
+    <tr><td>JSON failure</td><td>0</td><td>1</td></tr>
+  </table>
+  <p><b>Measured (entry 023).</b> Decomposing the failures shows that the 1.5B's main problem is invented columns (36), a class that a schema-specific fine-tune should reduce most directly.</p>
+  <p><b>The precise term.</b> Stage bookkeeping: each item is tagged with the stage where it ended (json, guard, exec, wrong_rows, match). The tag decides which bucket a failure counts in.</p>
+  <div class="callout warn"><b>Gotcha (a real bug we hit, MEASURED).</b> The runner left an item at stage <code>json</code> whenever the model returned valid JSON but the Guard or plain EXPLAIN rejected the SQL, so invented columns were counted as "JSON failures". On the saved v2 dev runs (n=96) that looked like 13 JSON failures and 0 invented columns; decomposed by error text it was 8 invented columns and 6 Guard/EXPLAIN rejects, with 0 real JSON failures (JSON validity 100%). The runner now writes stage <code>verify</code> for these, and old files are classified by their error text. Decompose before you trust a bucket.</div>
+  <div class="callout tip"><b>Check yourself.</b> Why can one bucket mislead? Answer: it mixes unrelated errors, so a fix for one error type looks like a fix for the whole bucket, and a bookkeeping error moves items silently between buckets.</div>
+</section>
+
+<section id="ft-ctrl">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 8: a regex that became a backspace</h2>
+  <p class="lead"><b>The idea in plain words.</b> A text file can be changed in transit by the tools that write it. Here a regex word-boundary code (a backslash followed by the letter b) reached a file as a single invisible backspace character. The regex then quietly stopped matching.</p>
+  <p><b>What happened (MEASURED, entry 020).</b> The control-character guard failed on <code>tests/unit/test_data_gen_templates.py</code>, which held one stray byte with value 0x08. Later the same guard passed. The guard is <code>tests/unit/test_no_control_chars.py</code>, and it scans the project for control characters.</p>
+  <p><b>The precise term.</b> Transport bug: the character changed between the author's intent and the bytes on disk. The fix is to write the sequence from its code points (a backslash is code point 92, followed by a letter b), not to type it literally.</p>
+  <div class="callout warn"><b>Gotcha.</b> Nothing crashes. The regex compiles, the test suite may still pass, and the matching is wrong. Only a byte-level check catches it, which is why the guard test exists and why it runs in the unit suite.</div>
+  <div class="callout tip"><b>Check yourself.</b> How do you find a stray control byte in the repo? Answer: run <code>python -m pytest -q tests/unit/test_no_control_chars.py</code>. It names the file and the byte count, as it did for <code>test_data_gen_templates.py</code>.</div>
+</section>
+
+<section id="ft-serve">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 9: train/serve shift and the VRAM budget</h2>
+  <p class="lead"><b>The idea in plain words.</b> A model learns the situation it was trained in. If training shows it a different kind of context than the one it gets in production, the score can move for reasons unrelated to SQL skill.</p>
+  <p><b>The shift we know about (from the code, not measured).</b> Training rows show the gold tables plus 1 to 3 BM25 distractors, with about 10% of rows showing all tables (the manifest's <code>fallback_share</code> is 0.1). Serving uses retrieval (the 023 matrix runs use retrieved context). We have not measured the effect.</p>
+  <p><b>The VRAM math.</b> The KV cache stores keys and values for every token in the context:</p>
+  <div class="callout"><b>KV bytes</b> = 2 x layers x kv_heads x head_dim x context_tokens x bytes_per_value. Using the Qwen3-4B values 36, 8 and 128 (from the model config, NOT VERIFIED here) with fp16 (2 bytes): 576 MiB at 4096 tokens, 1152 MiB at 8192.</div>
+  <p><b>Measured (entry 016).</b> Peak VRAM was 3165 MiB at CTX 4096 and 3741 MiB at CTX 8192. The difference is 576 MiB, exactly the formula's value for 4096 extra tokens. That match supports the architecture values. The 4 GB card leaves about 930 MiB headroom at 4096.</p>
+  <div class="callout warn"><b>Gotcha.</b> Peak VRAM is not a fixed number. Two identical 4B runs in entry 023 peaked at 3411 and 3223 MiB. Measure with the sampler, over several runs, and keep the margin.</div>
+  <div class="callout tip"><b>Check yourself.</b> Why is CTX 4096 the default? Answer: going to 8192 costs about 576 MiB more on the 4 GB card (measured), which leaves too little headroom for the model's other buffers and the retrieval context.</div>
+</section>
+
+<section id="ft-qlora-run">
+  <span class="lvl l-a">Advanced</span>
+  <h2>Fine-tuning prep 10: what QLoRA training actually does on a T4</h2>
+  <p class="lead"><b>The idea in plain words.</b> The big model stays frozen and squeezed to 4 bits. We train only small add-on matrices (adapters) that nudge its answers toward our SQL. Then we merge the adapter into the weights and export a GGUF for the laptop.</p>
+  <ul>
+    <li><b>Frozen 4-bit base.</b> NF4 weights with double quantisation. The T4 has no bfloat16, so compute is fp16 (<code>training/sweep.yaml</code>).</li>
+    <li><b>LoRA adapters.</b> r = 16, alpha = 2r, dropout 0.05, on the attention and MLP projections. Only these are trained.</li>
+    <li><b>Completion-only loss.</b> The loss is counted only on the final assistant answer and its end marker (<code>training/masking.py</code>). The prompt is context, not a target.</li>
+    <li><b>Long rows are dropped, not cut.</b> Rows over 4096 tokens are removed and counted, because truncation would remove the answer.</li>
+    <li><b>Checkpoint and resume.</b> A checkpoint is saved every 50 steps and copied to the backends. A re-run resumes from the newest complete one (<code>training/storage.py</code>).</li>
+  </ul>
+  <p><b>The precise term.</b> Quantised low-rank adaptation: W stays fixed in 4 bits, and the learned change is a low-rank product B times A added on top.</p>
+  <div class="callout warn"><b>Gotcha.</b> This is UNTESTED on a GPU. The first run will need library and dtype fixes. A silent mask bug still lets the loss fall, so the smoke run prints the trained text to check by eye.</div>
+  <div class="callout tip"><b>Check yourself.</b> Why is the loss restricted to the answer? Answer: otherwise the model is also graded on predicting the prompt, which is the schema text we give it, and that wastes capacity on text it never has to produce.</div>
+</section>
+
 </main>
 </div>
 <script>

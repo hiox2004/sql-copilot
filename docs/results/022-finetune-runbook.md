@@ -1,149 +1,123 @@
 # 022 - Fine-tune runbook (end to end)
 
-Status: **UNTESTED end to end.** Every step that touches a GPU, Colab, Kaggle, the GGUF converter or the
-bundle is marked UNTESTED. Nothing here has been run as one sequence. Flags are copied from the files
-named in each step; anything not in those files is called out as NOT IMPLEMENTED.
+Status: **UNTESTED on GPU.** Every Colab, Kaggle, GGUF-converter and training step is UNTESTED. The PC steps (data, freeze, bundle, matrix) are MEASURED where entries 020 and 023 say so. Flags below come from the files named; nothing is invented.
 
-Sources read for this runbook: `training/qlora_colab.py`, `training/sweep.yaml`, `training/storage.py`,
-`training/README.md`, `scripts/make_colab_bundle.py`, `scripts/run_model_matrix.py`, `training/data_gen/build_dataset.py`,
-and entries 017, 018, 020.
+Baselines are already taken (entry 023, commit bf4faca). Do not rerun them unless the code hashes change.
 
-## 0. Preconditions (all must hold before the first GPU minute)
+## 0. Preconditions
 
-- [ ] **Data is final.** `data/training/train.jsonl` is the assembled file, not the placeholder described in entry 020. Rebuild with `python -m training.data_gen.build_dataset --assemble --verbalized <kept file> --repair data/training/repair.jsonl` after the verbalizer run is complete (UNTESTED as a full run).
-- [ ] **Audit passes.** `python -m training.data_gen.audit` exits 0 (UNTESTED on the final file).
-- [ ] **Paraphrase hold-out exists.** `data/training/val_paraphrase.jsonl` is non-empty. As of entry 020 it is 0 bytes. Without it the phrasing-memorisation check in section 5 cannot run.
-- [ ] **Eval is frozen with code hashes.** `python scripts/freeze_eval.py --check` prints OK. **Code hashes are NOT in the freeze yet** (planned `code_sha256`, not in `scripts/freeze_eval.py`). Until it is, record the git commit (`git rev-parse HEAD`) in every result entry.
-- [ ] **Baselines for both models on the same commit.** `python scripts/run_model_matrix.py` (dev, two runs per model) for `qwen3-4b` and `qwen2.5-coder-1.5b`. Both must have been run from the same commit as the data bundle. Entry 020 says no full baseline has been run yet.
-- [ ] **Bundle built.** `python scripts/make_colab_bundle.py --strict` succeeds. See section 1, because the bundle has a gap (below).
-- [ ] **Clean tree.** `python -m pytest -q tests/unit/test_no_control_chars.py` passes.
-
-**Known bundle gap (from the code):** `make_colab_bundle.py` packs only `train.jsonl`, `val.jsonl`, `train_25.jsonl`, `train_50.jsonl`. It does **not** pack `val_paraphrase.jsonl`, `repair.jsonl` or `abstain.jsonl`. The trainer reads only `train.jsonl` and `val.jsonl`. Each arm in section 3 therefore needs its own `train.jsonl` (and its own bundle), built with a separate `--out-dir`. Use `build_dataset --assemble --out-dir <dir>` for that; it is UNTESTED.
+- [x] Baselines for both models on the frozen eval: `eval/results/matrix_summary_20261107-100900.md`, entry 023 (MEASURED).
+- [x] Arms A1, A2, A3 exist under `data/training/arms/<ARM>/` with `manifest.json` and pass the audit (per entry 020 and the manifests; re-run the audit before a run).
+- [ ] A4 (abstention) is **BLOCKED**: the refusal prompt contract in entry 018 is not implemented. Do not run it.
+- [x] Per-arm bundles: `python scripts/make_colab_bundle.py --arm A1` (and A2, A3) writes `dist/colab_bundle_<ARM>.zip` and a `.sha256` file.
+- [ ] Before each run: `python scripts/freeze_eval.py --check` prints OK. The freeze now hashes the code that shapes a run (`code_sha256`).
+- [ ] Before comparing a run: `python scripts/run_model_matrix.py` records provenance (git commit, dirty files, code hashes). Use `--strict` to refuse a comparison when the code differs.
 
 ## 1. Where to run
 
-| Option | Use it for | Durability (from `training/storage.py`, `qlora_colab.py` Cell 2c) |
+| Option | Use | Durability |
 |---|---|---|
-| Colab (T4, 16 GB) | Primary. Clone or upload the repo, run `training/qlora_colab.py` cell by cell | Local `/content/out/...`, then Drive `/content/drive/MyDrive/sql_copilot/ckpts/<RUN_ID>` when Drive is mounted |
-| Kaggle GPU | Second runtime for the same script | Local, then `/kaggle/working/ckpts/<RUN_ID>` (Kaggle output) |
-| HF Hub private repo | Optional third copy of checkpoints, so a Colab loss does not lose the run | Only when `HF_TOKEN` is set; repo name from `HF_REPO` (default `your-user/sql-copilot-ckpts`) |
+| Colab, T4 16 GB | Primary for Qwen3-4B | Local `/content/out/...`; Drive `ckpts/<RUN_ID>` when Drive is mounted |
+| Kaggle GPU | When Colab quota is gone | Local; `/kaggle/working/ckpts/<RUN_ID>`, durable only within the session unless downloaded |
+| HF Hub private repo | Optional extra copy | Only with `HF_TOKEN` set; repo from `HF_REPO` |
 
-Settings to set before running (from the file, not from memory):
+Settings, read from the environment in `training/qlora_colab.py`:
 
-- **`MODEL`** (env): `qwen3-4b` (default) or `qwen2.5-coder-1.5b`. Keys in `training/sweep.yaml`.
-- **`LR`, `R`, `EPOCHS`** (env): defaults `2e-4`, `16`, `2`. These match the single starting config in section 3.
-- **`SAVE_EVERY`** (env): default `50` optimizer steps.
-- **`SMOKE`** (env): `1` for the smoke run, default `0`.
-- **`HF_TOKEN`** (env, optional): private HF write token. Read from the environment and never printed. Store it as a Colab secret or Kaggle secret, never in the notebook text.
-- **`HF_REPO`** (env, optional): the private HF repo name.
-- **`RUN_ID` is NOT an env var.** The script computes it as `<MODEL>_lr<LR>_r<R>_e<EPOCHS>` with `_smoke` appended in smoke mode. Read it from Cell 1's printout.
-- **`REPO_URL`** in the file is a placeholder (`https://github.com/YOUR_USER/SQL_generator.git`). Edit it before Cell 2, or upload the repo folder to `/content/SQL_generator` yourself.
-- **Data in the clone.** Cell 2 asserts that `data/training/train.jsonl` and `val.jsonl` exist in the cloned repo. `data/training/` is gitignored, so a plain `git clone` does **not** contain them. Upload the bundle contents (or the two files) into `/content/SQL_generator/data/training/` before Cell 2.
+- `MODEL`: `qwen3-4b` (default) or `qwen2.5-coder-1.5b`.
+- `ARM`: `A1`, `A2`, `A3` (the run ID starts with it). Default `adhoc`.
+- `DATA_DIR`: the unzipped bundle folder. Default is the repo's `data/training`, which is gitignored and absent from a fresh clone, so set it on Colab.
+- `LR` (default `2e-4`), `R` (`16`), `EPOCHS` (`2`), `SAVE_EVERY` (`50`), `SMOKE` (`0`).
+- `HF_TOKEN` (optional, secret, never printed) and `HF_REPO`.
+- `RUN_ID` is computed as `<ARM>_<MODEL>_lr<LR>_r<R>_e<EPOCHS>`, with `_smoke` appended in smoke mode. It is not an env var.
+- `REPO_URL` in the file is a placeholder: edit it, or upload the repo folder to `/content/SQL_generator`.
 
-Colab notes, from the code: Cell 2b mounts Drive only on Colab. Cell 4 asserts a GPU is present (choose T4 or the Kaggle GPU). The file's fp16 setting is for T4. On an A100 or L4, the file comments say to change to bf16 (not done by the code; UNTESTED).
+Upload the arm's zip to Drive, unzip it, and point `DATA_DIR` at it.
 
 ## 2. Smoke run first (UNTESTED)
 
-Set `SMOKE=1`, `MODEL=qwen3-4b`, and run cells 1 to 8 (cell 9+ is shell commands, skip for smoke).
+`SMOKE=1`, `MODEL=qwen3-4b`, `ARM=A1`. Run the training cells. Smoke uses 50 train rows, 20 steps, and evals every 10 steps.
 
-Expected (from `qlora_colab.py`):
-- Cell 3 prints `kept N, dropped M over 4096 tokens` for train and val, and the longest tokenized example in smoke mode.
-- Cell 3 prints `TRAINED TEXT ...`. It must show the assistant JSON ending with `<|im_end|>`. The script asserts this. Check it by eye.
-- Cell 5 prints `trainable params`.
-- Cell 6 trains 20 steps (`max_steps` 20 from `sweep.yaml` smoke block), with eval every 10 steps and a checkpoint every 10 steps.
-- The last print is `SMOKE peak GPU memory (GB): ...`.
+Expected:
+- Dropped-row counts per split (over-long rows are dropped, never truncated). Record them.
+- The `TRAINED TEXT` printout ends with the end-of-turn marker. The script asserts this.
+- An eval line with `eval_val` and `eval_val_paraphrase` losses (the smoke run requires the paraphrase file).
+- `SMOKE peak GPU memory (GB)` at the end. Record it.
 
-**Record:** peak GPU memory (GB), steps per second (from the Trainer log), the number of dropped rows per split, longest example in tokens, and whether `new best val loss` printed.
+Pass: no OOM, loss decreased, checkpoints published to the backends. Smoke also runs the merge, so it checks disk and RAM (about 9 GB system RAM for the 4B).
 
-**Pass:** no OOM, loss went down, checkpoints appeared in the durable backends, the merge in Cell 8 completes (smoke also runs the merge). Cell 8 needs about 9 GB of system RAM for the 4B model.
+Failure patterns:
+- `no GPU` assert: runtime is CPU.
+- `missing ... train.jsonl` or `val.jsonl`: `DATA_DIR` is wrong.
+- `chat template ... lacks <|im_start|>`: wrong base model name.
+- `mask boundary wrong`: stop; check `training/masking.py`.
+- `every row is over the length limit`: data problem.
+- OOM: report the memory numbers and stop. Do not change settings silently.
 
-**Failure patterns:**
-- `no GPU` assert: the runtime is CPU. Change the runtime type.
-- `missing ...train.jsonl`: section 1 data step was skipped.
-- `chat template ... lacks <|im_start|>`: the tokenizer is not ChatML. Stop and check the base model name.
-- `mask boundary wrong`: the trained text does not end at `<|im_end|>`. Do not train. Check `training/masking.py`.
-- `every row is over the length limit`: the data is wrong. Check the row lengths.
-- OOM on the 4B model: the file's batch is 1 with gradient checkpointing. Lower nothing else first; report the memory and stop.
-- `publish` or `fetch_newest` errors: printed, not fatal. A failing backend is skipped. Check the backend list printed in Cell 2c.
+## 3. Experiment arms
 
-## 3. Experiment arms, in order
+Same single config for every arm first: `LR=2e-4`, `R=16`, `EPOCHS=2`. The `sweep.yaml` grid (lr 1e-4, r 64, epochs 3) is for later and only if time allows.
 
-Every arm trains the same model with the same single config first. Do not sweep until the first config is done and recorded.
+| Arm | Data | Status |
+|---|---|---|
+| A1 | template + paraphrase rows | Built (`data/training/arms/A1`, 3066 train rows) |
+| A2 | A1 + schema_shuffle | Built (3739 train rows) |
+| A3 | A2 + repair rows | Built (4241 train rows) |
+| A4 | A3 + abstain rows | **BLOCKED** (refusal contract, entry 018, not implemented) |
 
-**Starting config (the only one to run first):** `LR=2e-4`, `R=16`, `EPOCHS=2`, `MODEL=qwen3-4b`. Grid from `sweep.yaml` (`lr` 1e-4 and 2e-4, `r` 16 and 64, `epochs` 2 and 3) is for later and only if time allows.
+Learning curve: the same arm's `train_25.jsonl` and `train_50.jsonl` against the full `train.jsonl`. The bundle contains all three.
 
-| Arm | Data | Status | Decision use |
-|---|---|---|---|
-| **Arm 1 (main)** | template + paraphrase rows | **NOT IMPLEMENTED as a flag.** `build_dataset` composes schema-shuffle rows automatically (`TARGET_SHARES` schema_shuffle 0.15) whenever templates or paraphrases exist. There is no switch to leave them out. A build variant is needed first | Baseline for the fine-tune |
-| **Arm 2** | Arm 1 + schema_shuffle | Built in, same as Arm 1; separating Arm 1 from Arm 2 needs the same build variant | Tests whether shuffling the schema helps |
-| **Arm 3** | Arm 2 + repair rows | `build_dataset --assemble --repair data/training/repair.jsonl` (flag exists; repair share 0.10) | Tests the repair-pair idea |
-| **Arm 4 (optional ablation)** | Arm 3 + abstain rows | **BLOCKED.** `--with-abstain` and `--abstain` exist, but the refusal prompt contract (entry 018) is not implemented, so the target rows have no agreed prompt. Do not run | Refusal behaviour |
-| **Learning curve** | `train_25`, `train_50`, `train` of the same arm | Files produced by `build_dataset` (`make_colab_bundle.py` packs them). Run the same config on each | Is more data still helping? |
+All arms share the same `val.jsonl` and `val_paraphrase.jsonl` (built from the same held-out templates), so val losses are comparable across arms. The best adapter per run is chosen by `eval_val_loss` only.
 
-Models, in order: **Qwen3-4B first** (`MODEL=qwen3-4b`), then **Qwen2.5-Coder-1.5B** (`MODEL=qwen2.5-coder-1.5b`) on the same data bundle. Batch and accumulation for each are in `sweep.yaml`.
+Models: Qwen3-4B first, then Qwen2.5-Coder-1.5B on the same arm.
 
-Rule for each arm: take the best adapter by val loss (the file keeps the best epoch, not the last step), merge, quantise, evaluate with section 4. Record every arm in a new numbered `docs/results/` entry, never by editing an old one.
+Decision after each run: evaluate the served GGUF (section 4) and compare with the matching base in entry 023 using the thresholds in section 5.
 
 ## 4. After training (UNTESTED)
 
-1. **Merge** (Cell 8) writes `/content/out/<RUN_ID>/merged-fp16`.
-2. **GGUF** (Cell 9+, shell commands in the notebook): `convert_hf_to_gguf.py --outtype f16`, then `llama-quantize` to `Q8_0` and `Q4_K_M`. The converter is pinned to llama.cpp `b12175` (the same tag as `scripts/setup_llama.sh`). The optional imatrix step is not done by default.
-3. **Download** the two GGUFs and `best_adapter` from Drive. Do not commit them. Place the GGUFs under `models/<name>/` (gitignored).
-4. **Serve one GGUF at a time** on the PC: `MODEL=models/<name>/model-Q4_K_M.gguf bash scripts/start_llama.sh`, then evaluate.
-5. **Evaluate with the matrix:**
-   `python scripts/run_model_matrix.py --model "<LABEL>=models/<name>/model-Q4_K_M.gguf" --only "<LABEL>"`
-   (flags from `run_model_matrix.py`: `--model LABEL=PATH` repeatable, `--only LABEL` repeatable, `--limit N` dry runs only, `--include-test`.)
-6. **Test split: ONCE, at the very end, for the single chosen model only** (`--include-test`). Do not run it for each arm.
+1. The notebook's merge cell writes the merged fp16 model (CPU, about 9 GB RAM).
+2. GGUF export (shell cells in the notebook): `convert_hf_to_gguf.py --outtype f16`, then `llama-quantize` to `Q8_0` and `Q4_K_M`. The converter is llama.cpp tag `b12175`, the same engine the laptop serves.
+3. Download the two GGUFs and `best_adapter` from Drive. Put the GGUFs under `models/<name>/` (gitignored). Do not commit them.
+4. Serve one GGUF at a time: `MODEL=models/<name>/<file>.gguf bash scripts/start_llama.sh`.
+5. Evaluate: the notebook's last cell prints the command, which is `python scripts/run_model_matrix.py --model LABEL=PATH --only LABEL`. Run it for Q4_K_M (the served format) and Q8_0 to measure quantisation drift.
+6. The test split is spent **once**, at the end, for the single chosen model, with `--include-test`.
 
-Also evaluate Q8_0 the same way, to measure quantisation drift between the two formats.
+## 5. Reading results
 
-Cell 10 of the notebook prints these commands for you.
+Use the matrix summary and its `compare_runs.py` verdicts. All numbers are estimates until a run is done.
 
-## 5. How to read results
-
-Use the matrix summary (`eval/results/matrix_summary_<time>.md`) and the `compare_runs.py` verdicts. Thresholds, as estimates:
-
-- **Noise.** One dev item = 0.74 points on n = 136. Discordant pairs decide significance (exact McNemar, two-sided, p < 0.05). Checked here: 6 disagreements all one way gives p = 0.031 (significant); 9 to 3 gives p = 0.146 (not). So "about 6 net items" is a rough noise estimate, not a rule. Use the compare_runs verdict.
-- **Same-setting noise.** The matrix's two dev runs of the same model show the run-to-run noise. A gap smaller than that is no change.
-- **Latency.** p95 under 10 s (CLAUDE.md success criterion).
-- **Peak VRAM.** Must stay under 4 GB with headroom (entry 016: about 930 MiB headroom at CTX 4096). The matrix records it.
-- **JSON-valid rate and invented-column rate.** Read them from the result JSON. **Field names not checked here**: open one `eval/results/*.json` after the first run and confirm the keys before using them in a decision.
-- **val_paraphrase gap.** The gap between template-phrased val loss and paraphrase val loss (entry 005). `qlora_colab.py` does not read `val_paraphrase.jsonl`; this check is manual (UNTESTED).
+- **Noise floor**: the two dev runs of the same model (entry 023): 4B +1.5 points (2 items, McNemar p = 0.5), 1.5B identical.
+- **Significance**: a net gap of about 6 items on dev n = 136 is the first p < 0.05 result when the disagreements are one-sided (6 to 0 gives p = 0.031). With disagreements split (9 to 3, p = 0.146) the same gap is noise. Use the compare_runs verdict, not a percentage.
+- **Latency**: p95 under 10 s (CLAUDE.md success criterion). Entry 023 shows a p95 spread of 14.1 s and 8.2 s between two identical 4B runs, so judge on repeated runs.
+- **Peak VRAM**: must stay under 4 GB with headroom (entry 016: about 930 MiB headroom at CTX 4096).
+- **JSON failure rate** and **invented-column rate**: reported in the matrix and entry 023 failure classes (4B: 0 JSON failures, 8 invented columns; 1.5B: 1 and 36).
+- **Paraphrase gap**: `eval_val_paraphrase_loss` minus `eval_val_loss`, printed per epoch. A large positive gap means memorised wording.
 
 ## 6. Decision table (proposal, not agreed)
 
 | Pattern | Suggests | Next |
 |---|---|---|
-| Dev up clearly (beyond noise), val_paraphrase up too | The fine-tune helps and the gain is not just wording | Check test once; ship candidate |
-| Dev up, val_paraphrase flat | Phrasing memorised: the model learned template wording | More paraphrase variety, cap copies per SQL, retrain |
-| Dev flat, val loss down | Training fits but does not transfer | Check the train/serve context shift (section 7); try schema_shuffle |
-| Dev down vs baseline | Bad data or a bad mask | Audit again; check the masked text; do not ship |
-| JSON-valid rate down | Output format drift | Check the prompt output contract (v2: `sql`, `assumptions`) and the training targets |
-| Peak VRAM over the limit at CTX 4096 | Model too big for the card | Use Q4_K_M only, or a smaller model |
-| Learning curve still rising at `train` | More data would help | Build a larger pool, same arm |
-| Learning curve flat from 50% | Data is not the bottleneck | Change the arm or the model, not the size |
+| Dev up beyond noise, paraphrase gap small | Real gain | Test split once; ship candidate |
+| Dev up, paraphrase gap large | Wording memorised | More paraphrase variety, fewer copies per SQL, retrain |
+| Dev flat, val loss down | Fit without transfer | Check the train/serve context shift (training shows gold tables plus distractors; serving uses retrieval) |
+| Dev down vs baseline | Bad data or mask | Re-audit; check the trained text; do not ship |
+| Invented columns down, wrong_rows flat | Schema grounding fixed, SQL logic not | Work on the logic data, not the size |
+| Peak VRAM over the limit | Model too big | Q4_K_M only, or the 1.5B |
+| Learning curve still rising at `train` | More data would help | Bigger pool, same arm |
+| Learning curve flat from 50% | Data is not the bottleneck | Change arm or model |
 
-## 7. Things that go wrong (and the fix)
+## 7. Things that go wrong
 
-| Problem | Fix (from the code, UNTESTED) |
+| Problem | Fix |
 |---|---|
-| Colab disconnects | Re-run Cell 6. It resumes from the newest COMPLETE checkpoint on any backend (`fetch_newest`). Partial copies with no COMPLETE marker are ignored |
-| Drive mount fails | Cell 2b prints an error; local and Kaggle/HF backends still run. The checkpoint copy is logged and skipped |
-| Over-long rows | Rows over 4096 tokens are dropped, never truncated (truncation removes the answer). Read the dropped count in Cell 3; a large number means the prompt context is too big |
-| Wrong chat template | Cell 3 and Cell 6 assert the ChatML tags and the `<|im_end|>` ending. A failure stops the run |
-| Mask wrong | Cell 3 `TRAINED TEXT` printout. Check by eye before the full run |
-| Data missing in the clone | Section 1: upload the bundle into `data/training/` |
-| Run ID collision | Checkpoints are per RUN_ID; a smoke run cannot resume a full run |
-| Loss goes up | Lower the LR (the grid has 1e-4) before changing anything else |
-| Q4_K_M or Q8_0 converter fails | Check the llama.cpp tag (b12175) and the converter requirements file. Record the fix in a new entry |
-| Matrix refuses (exit 2) | `freeze_eval.py --check` failed: the eval changed. Re-freeze and re-run every baseline (section 0) |
-| Matrix refuses (exit 3) | A server already listens on 8080. `taskkill //IM llama-server.exe //F` |
-| Notebook edits lost | Keep the edited notebook in Drive or the repo; the file is untested as a notebook |
-
-## Open items (not yet in the code)
-
-- Build switch to leave out schema_shuffle or paraphrase rows (Arm 1 vs Arm 2).
-- Per-arm bundle (the bundle packs only four fixed files).
-- `code_sha256` in `freeze_eval.py`.
-- Refusal prompt contract for Arm 4 (entry 018).
-- Trainer reads only train and val; the paraphrase check is manual.
+| Colab disconnects | Re-run the training cell. It resumes from the newest COMPLETE checkpoint on any backend |
+| Drive mount fails | Printed and skipped; local and other backends continue |
+| Over-long rows | Dropped and counted, never truncated. A large count means the context is too big for 4096 |
+| Wrong chat template | Asserted at the start; the run stops |
+| Trained text wrong | Check the printout by eye before the full run |
+| Data missing in a fresh clone | Set `DATA_DIR` to the unzipped arm bundle |
+| Smoke checkpoint resumed by a full run | Cannot happen: checkpoints are per `RUN_ID`, which includes `_smoke` |
+| Loss goes up | Lower the LR (1e-4) before changing anything else |
+| Converter or quantise fails | Check tag `b12175` and the converter requirements; record the fix |
+| Matrix refuses on freeze | `freeze_eval.py --check` failed: re-freeze and re-run baselines (deliberate step) |
+| Matrix refuses with `--strict` | Code differs between compared runs: re-run on one commit |
+| Server port busy | `taskkill //IM llama-server.exe //F` |
