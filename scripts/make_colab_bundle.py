@@ -42,6 +42,7 @@ CODE_FILES = [
     "training/qlora_colab.py",
     "training/masking.py",
     "training/storage.py",
+    "training/merge_adapter.py",
     "training/sweep.yaml",
 ]
 # Pins: verify before use. Checked by web search 2026-11-07 for peft, transformers, accelerate

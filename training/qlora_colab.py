@@ -31,6 +31,8 @@ from pathlib import Path
 
 import yaml
 
+# Less GPU memory wasted between allocations (the T4 ran near full in the smoke test).
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 MODEL = os.environ.get("MODEL", "qwen3-4b")  # or "qwen2.5-coder-1.5b"
 SMOKE = os.environ.get("SMOKE", "0") == "1"  # True: 50 rows, 20 steps, prints peak memory
 REPO_URL = "https://github.com/YOUR_USER/SQL_generator.git"
@@ -333,22 +335,12 @@ tokenizer.save_pretrained(str(BEST_ADAPTER))
 trainer.state.save_to_json(str(TRAINER_STATE))
 print("best adapter at", BEST_ADAPTER, "(kept by DurableCheckpoints.on_evaluate)")
 
-# %% Cell 8: merge the best adapter into fp16 weights. Done on CPU from a fresh fp16 base.
-# RAM: about 9 GB for a 4B model (Colab high-RAM runtimes are enough). Output stays local
-# (about 8 GB, too big for Drive quota).
-os.system("pip -q uninstall -y torchao")  # Colab's old torchao makes peft raise ImportError
-from peft import PeftModel  # noqa: E402
-
-del trainer, model
-torch.cuda.empty_cache()
-base = AutoModelForCausalLM.from_pretrained(M["base"], dtype=torch.float16, device_map="cpu")
-# BEST_ADAPTER holds the best epoch by val loss, not the last step.
-merged = PeftModel.from_pretrained(base, str(BEST_ADAPTER)).merge_and_unload()
-MERGED_DIR = LOCAL_DIR / "merged-fp16"
-MERGED_DIR.mkdir(parents=True, exist_ok=True)
-merged.save_pretrained(str(MERGED_DIR), safe_serialization=True)
-tokenizer.save_pretrained(str(MERGED_DIR))
-print("merged fp16 model at", MERGED_DIR)
+# %% Cell 8: merge is a SEPARATE step now (training/merge_adapter.py).
+# The in-process merge crashed free Colab (RAM). After training: Runtime > Restart session, then run
+#   os.environ.update(RUN_ID="<the run: value printed above>", MODEL="qwen3-4b")
+#   %run /content/SQL_generator/training/merge_adapter.py
+print("training done. best adapter on Drive:", BEST_ADAPTER)
+print("next: Runtime > Restart session, then run training/merge_adapter.py with RUN_ID =", RUN_ID)
 
 # %% [markdown]
 # ## Cell 9+: GGUF export (SHELL commands, not Python; run each in its own Colab cell)
