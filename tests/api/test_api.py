@@ -5,14 +5,20 @@ Tests marked `integration` need the Docker database. They skip cleanly when it i
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import psycopg
 import pytest
 from api.main import create_app
 from fastapi.testclient import TestClient
 
+from api import main as api_main
 from t2sql.core.config import REPO_ROOT, Settings
+from t2sql.core.schema_models import ColumnInfo, SchemaInfo, TableInfo
 from t2sql.generation.client import Completion, ModelServerError
+from t2sql.graph import pipeline
+from t2sql.retrieval.example_service import ExampleService
+from t2sql.retrieval.examples import Example
 from t2sql.validation.redteam import load_redteam
 
 SETTINGS = Settings.from_env()
@@ -142,3 +148,38 @@ def test_redteam_guard_set_is_big_enough():
 
 def _with_model_url(url: str) -> Settings:
     return replace(SETTINGS, llm_base_url=url)
+
+
+def test_retrieved_examples_reach_the_model_prompt(monkeypatch):
+    """No database needed: a fake connection, a one-table schema, a fake verify and run."""
+    schema = SchemaInfo((TableInfo("organizations", (ColumnInfo("id", "integer", False),)),))
+
+    def fake_open(self):
+        self._schema = schema
+        return SimpleNamespace(rollback=lambda: None)
+
+    monkeypatch.setattr(api_main.Copilot, "_open", fake_open)
+    monkeypatch.setattr(
+        pipeline, "verify_sql", lambda conn, sql, **kw: SimpleNamespace(ok=True, sql=sql, error="")
+    )
+    monkeypatch.setattr(
+        pipeline, "run_guarded", lambda conn, sql: SimpleNamespace(columns=["n"], rows=[(7,)])
+    )
+    service = ExampleService(
+        [Example(question="how many customers are there", sql="SELECT 1 AS example_marker")],
+        selector="lexical",
+        k=3,
+    )
+    sent: list = []
+    model = fake_model(sql="SELECT count(*) FROM organizations")
+
+    def ask(messages):
+        sent.append(messages)
+        return model(messages)
+
+    app = create_app(ask=ask, examples=service)
+    with TestClient(app) as client:
+        response = client.post("/ask", json={"question": "How many customers are there?"})
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+    assert "SELECT 1 AS example_marker" in json.dumps(sent[0])

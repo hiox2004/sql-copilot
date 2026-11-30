@@ -53,7 +53,7 @@ def test_ordinary_columns_and_counts_still_work(conn):
 
 
 def test_committed_grants_file_matches_what_the_generator_would_write(conn):
-    schema = PostgresDialect().introspect(conn, "public")
+    schema = PostgresDialect().introspect(conn, "public", include_views=True)  # as the generator
     expected = render_readonly_grants(schema, DICTIONARY.blocked_columns())
     committed = (REPO_ROOT / "data" / "schema" / "grants" / "copilot_ro.sql").read_text("utf-8")
     assert committed == expected, "run: python scripts/gen_column_grants.py"

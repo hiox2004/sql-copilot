@@ -32,8 +32,8 @@ class PostgresDialect:
         r"column \w+\.(\w+) does not exist",
     )
 
-    def introspect(self, conn: Any, schema_name: str) -> SchemaInfo:
-        return introspect_schema(conn, schema_name)
+    def introspect(self, conn: Any, schema_name: str, include_views: bool = False) -> SchemaInfo:
+        return introspect_schema(conn, schema_name, include_views=include_views)
 
     def explain_statement(self, sql: str) -> str:
         # Plain EXPLAIN only plans the query. Never ANALYZE: that would actually run it.

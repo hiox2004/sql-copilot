@@ -3,7 +3,7 @@
 Everything needed to get this project running on a fresh Windows machine, and how each piece works.
 **This file is a living document:** every new setup step (tools, services, environments) is appended here when it is introduced.
 
-Last updated: 2026-11-07 (baselines for both models at commit bf4faca, arms A1-A3 and per-arm bundles, fine-tune runbook 022, code hashes in freeze_eval, matrix provenance and --strict).
+Last updated: 2026-11-24 (W8: `PROFILE_ID` setting, the API serves `saas` or `saas_sem` with the views in its schema; audit scripts, self-consistency runner, feedback promotion, hand and merged example stores, sql-auditor agent and the `docs/audit/` auditor and manual folders added; W6 wiring: trust layer settings `TRUST_SAMPLES`/`TRUST_TEMPERATURE`, clarification step, `POST /feedback`, trust badge and thumbs in the UI, `FEEDBACK_PATH`, comma-separated `EXAMPLES_STORE`; see [Trust, feedback and clarification](#trust-feedback-and-clarification-added-2026-11-23); semantic layer: five friendly views, `saas_sem` profile and dictionary, `run_rag_eval.py --profile`; API uses retrieved few-shot examples: `EXAMPLES_K`, `EXAMPLES_STORE`, `EXAMPLES_SELECTOR`; previously 2026-11-07, baselines for both models at commit bf4faca, arms A1-A3 and per-arm bundles, fine-tune runbook 022, code hashes in freeze_eval, matrix provenance and --strict).
 
 ## Status at a glance
 
@@ -28,6 +28,9 @@ Last updated: 2026-11-07 (baselines for both models at commit bf4faca, arms A1-A
 | Training data generator (`training/data_gen/`) | Written, not yet run in this setup | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
 | QLoRA fine-tune script (`training/qlora_colab.py`) for Colab/Kaggle | Written, **UNTESTED** (no GPU on the PC) | [Training data and QLoRA](#training-data-and-qlora-added-2026-11-07) |
 | Retrieved few-shot examples (`run_baseline.py --examples K`, `answer_question`) | Built, unmeasured (see `docs/results/006`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
+| Trust layer, feedback and clarification in the live API and UI (`TRUST_SAMPLES`, `TRUST_TEMPERATURE`, `FEEDBACK_PATH`, `POST /feedback`) | Wired 2026-11-23 with fakes in tests. Agreement sampling is **off** (`TRUST_SAMPLES=0`) and **not run against a model server**; without it every answer shows "Check this" | [Trust, feedback and clarification](#trust-feedback-and-clarification-added-2026-11-23) |
+| Few-shot examples in the live API (`EXAMPLES_K`, `EXAMPLES_STORE`, `EXAMPLES_SELECTOR`; `retrieval/example_service.py`) | Wired 2026-11-23, unit and API tested with fakes; **API path not yet measured** (eval numbers come from `run_rag_eval.py`) | [Few-shot examples in the API](#few-shot-examples-in-the-api) |
+| Semantic layer: views `v_revenue`, `v_mrr`, `v_customers`, `v_churn_events`, `v_ticket_resolution` (`data/schema/50_semantic_views.sql`), profile `saas_sem` | Built and applied to the live DB 2026-11-23; equivalence with raw SQL verified (5 of 5). Not measured by the model yet; the API serves it when `PROFILE_ID=saas_sem` (default `saas`) | [Semantic layer](#semantic-layer-added-2026-11-23) |
 | Deterministic column pre-repair (`--prerepair`, default on with `--repair`) | Built, unmeasured (see `docs/results/008`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
 | Value hints in the context (`--value-hints`) | Built, unmeasured (see `docs/results/009`, `012`) | [Measuring the model](#local-model-serving-llamacpp) |
 | Abstention eval (`data/eval/unanswerable.yaml`, scorer) | Built, unmeasured (see `docs/results/011`) | [Measuring the model](#local-model-serving-llamacpp) |
@@ -41,6 +44,13 @@ Last updated: 2026-11-07 (baselines for both models at commit bf4faca, arms A1-A
 | Checkpoint storage (`training/storage.py`) | Written, unit tested with temp dirs; not run on Colab | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
 | Training data pipeline (verbalize, qfilter, repair pairs, abstain rows, assumptions, audit, coverage) | Each step written; end-to-end run not verified as one sequence (see `docs/results/020`) | [Training data pipeline](#training-data-pipeline-added-2026-11-07) |
 | Server settings `CTX` and `LLAMA_EXTRA` (`scripts/start_llama.sh`) | Built; `CTX` default 4096 | [Pre-fine-tune tooling](#pre-fine-tune-tooling-added-2026-11-07) |
+| Offline audit scripts (`scripts/audit/eval_signal_*.py`, `eval_trust_offline.py`) | Run on dev (entries 029 and the W1-W3 notes); the sanity script needs the DB | [Audit and evaluation scripts](#audit-and-evaluation-scripts-added-2026-11-23) |
+| Hand example checker (`scripts/audit/check_hand_examples.py`) | Built; needs the DB up to execute rows | [Audit and evaluation scripts](#audit-and-evaluation-scripts-added-2026-11-23) |
+| Self-consistency runner (`scripts/run_consistency_eval.py`) | Run once on dev (entry 029, n=136); GPU job; `--analyze` is offline | [Audit and evaluation scripts](#audit-and-evaluation-scripts-added-2026-11-23) |
+| Feedback promotion (`scripts/promote_feedback.py`) | Built and tested with fakes; no real feedback yet, `data/feedback/` does not exist | [Audit and evaluation scripts](#audit-and-evaluation-scripts-added-2026-11-23) |
+| Hand example store (`data/training/examples_hand.jsonl`, 98 rows) | Built; no eval entry measures it yet | [Hand and merged example stores](#hand-and-merged-example-stores-added-2026-11-23) |
+| Merged example store (`data/training/examples_b1_hand.jsonl`, 2,496 rows) | Built by `cat`; not evaluated | [Hand and merged example stores](#hand-and-merged-example-stores-added-2026-11-23) |
+| sql-auditor agent (`.claude/agents/sql-auditor.md`) | Written; no report yet (`docs/audit/reports/` does not exist) | [Claude Code](#claude-code) |
 
 ## Prerequisites
 
@@ -121,6 +131,13 @@ Optional overrides (all have defaults; read by `t2sql.core.config.Settings`):
 | `LLM_BASE_URL` | `http://127.0.0.1:8080/v1` | OpenAI-compatible model server (llama.cpp, later) |
 | `LLM_READ_TIMEOUT_S` | `60` | Max seconds the API waits for the model server to send data (must be in (0, 600]). The connect timeout is fixed at 3 s. A question that exceeds it returns 503 |
 | `LLM_CONTEXT_TOKENS` | `4096` | Model context window in tokens (prompt + reply), must match `CTX` in `scripts/start_llama.sh`. Before each model call the API estimates tokens (chars / 3.5 + the 512-token reply) and shrinks the prompt (value hints, then examples, then the lowest-ranked tables). If it still does not fit, `/ask` returns 413. Must be in [256, 131072] |
+| `PROFILE_ID` | `saas` | Database profile the API serves: `data/profiles/<id>.yaml` (dialect, schema, dictionary, `include_views`). `saas_sem` adds the five semantic views to the schema and uses `saas_sem.yaml`. Must be lower case letters, digits and underscores, and name an existing profile file; otherwise the API refuses to start with the list of available profiles. Read only by `Settings` |
+| `EXAMPLES_K` | `3` | Retrieved few-shot examples shown to the model per question. `0` turns them off. Must be in [0, 3] (the prompt builder's `MAX_EXAMPLES`) |
+| `EXAMPLES_STORE` | `data/training/examples_b1.jsonl` | Example store (chat-row JSONL), relative paths resolve from the repo root. The file is gitignored; if it is missing or empty the API starts and answers with no examples (a warning is logged) |
+| `TRUST_SAMPLES` | `0` | Extra sampled answers per question for the agreement check (0 = off, max 4). Each sample is one more model call; they run four at a time |
+| `TRUST_TEMPERATURE` | `0.7` | Temperature of the trust samples, in [0, 2]. The greedy answer is always at temperature 0 |
+| `FEEDBACK_PATH` | `data/feedback/feedback.jsonl` | Append-only thumbs log, relative paths from the repo root. Never read by the prompt |
+| `EXAMPLES_SELECTOR` | `hybrid` | How examples are picked: `lexical`, `tables`, `mmr`, `shape` or `hybrid` (see `retrieval/examples_v2.py`). Unknown names fail at start-up |
 
 ## Docker Compose
 
@@ -299,6 +316,60 @@ UI features (`app/`): status lights from `/health` (cached 15 s), example questi
 
 The API holds one read-only database connection and answers one question at a time (a lock). `API_URL` is read only by the UI. Tests: `pytest tests/api -q` (uses a fake model, so no model server is needed; DB tests skip when the DB is down).
 
+## Audit and evaluation scripts (added 2026-11-23)
+
+Run from the repo root with the venv active. Notes live in `docs/audit/`; measured runs live in `docs/results/` and `eval/results/`.
+
+| Script | Question it answers | Run | Output and needs |
+|---|---|---|---|
+| `scripts/audit/check_hand_examples.py FILE` | Is each hand-written example valid? Runs the Guard, executes twice, flags duplicates and golden-set collisions | `python scripts/audit/check_hand_examples.py data/training/examples_hand.jsonl` | Lists failing rows; non-zero exit if any fails. Needs the DB |
+| `scripts/audit/eval_signal_sanity.py` | Do result-sanity flags (empty result, row cap) separate right from wrong dev answers? | `python scripts/audit/eval_signal_sanity.py` (`--run PATH` for another run file) | Prints a 2x2 table. Re-runs each item's SQL read-only to get the rows, so needs the DB; no model |
+| `scripts/audit/eval_signal_definitions.py` | Does the definition checker's flag predict a wrong answer? | `python scripts/audit/eval_signal_definitions.py [--results PATH]` | Prints a 2x2 table and rule counts. No model, no DB |
+| `scripts/audit/eval_signal_retrieval.py` | Which cheap signals (SQL length and similar) predict a wrong answer? | `python scripts/audit/eval_signal_retrieval.py` | Writes `docs/audit/auditor/W3-retrieval-signals.md`. No model, no DB |
+| `scripts/audit/eval_trust_offline.py` | Trust states (confident, check this, could not answer) on dev, from saved runs | `python scripts/audit/eval_trust_offline.py` | Prints state counts and accuracy per state, reading `eval/results/consistency_s1.json`. No model, no DB |
+
+### Self-consistency runner (GPU job)
+
+`scripts/run_consistency_eval.py` gives the greedy answer plus extra samples at temperature 0.7 for each dev item, runs each SQL read-only, and compares result rows. Entry 029 used it.
+
+1. Start the model server for the model you measure: `MODEL=models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf bash scripts/start_llama.sh`.
+2. Run it: `python scripts/run_consistency_eval.py --label s1 --cool-every 20 --cool-seconds 120`. That is 136 dev items with 3 samples each, about 20 s per item in entry 029. Output: `eval/results/consistency_s1.json`, plus a `.partial.jsonl` that `--resume` continues from after a stop.
+3. Analyse a finished or partial run offline: `python scripts/run_consistency_eval.py --analyze eval/results/consistency_s1.json`.
+4. Stop the server afterwards to free the GPU.
+
+Defaults: greedy answers from `eval/results/rag_b1_hybrid_ex3.json` (`--greedy-from`), examples from `data/training/examples_b1.jsonl` (`--store`), selector `hybrid`, K=3 (`--examples`). The samples are not seeded, so a rerun will differ; the raw samples are kept in the file.
+
+### Feedback promotion (`scripts/promote_feedback.py`)
+
+The only path from user feedback to the example store. Nothing reaches a prompt unless a person approves it here. The seven acceptance rules are listed in the docstring of `src/t2sql/feedback/promote.py`; the study guide section "Feedback loop and poisoning" explains them.
+
+| Command | Effect |
+|---|---|
+| `python scripts/promote_feedback.py --list` | Numbered list of feedback items (read only) |
+| `python scripts/promote_feedback.py --review --approve 3 7 --reject 5` | Writes decisions to `data/feedback/feedback.reviews.jsonl`. Never edits the feedback log |
+| `python scripts/promote_feedback.py --promote` | Dry run (the default): nothing is written |
+| `python scripts/promote_feedback.py --promote --write` | Appends accepted rows to `data/training/examples_feedback.jsonl` |
+
+To use approved rows in the API, add that file to the comma list in `EXAMPLES_STORE` (see [Trust, feedback and clarification](#trust-feedback-and-clarification-added-2026-11-23)). No feedback has been collected yet, so `data/feedback/` does not exist.
+
+### Hand and merged example stores (added 2026-11-23)
+
+- `data/training/examples_hand.jsonl`: 98 hand-written rows in the same chat row format as `examples_b1.jsonl`. The sources sit in `data/training/hand/` (four files of 25 lines, 100 lines in total). The store has 98 rows because the merge step dropped 2 weak examples whose answer is a single zero (one on failed logins, one on new customers this month) and also filters near-copies of the manual probe cases (none were found).
+- `data/training/examples_b1_hand.jsonl` (2,496 rows = 2,398 + 98) is a plain concatenation, built with `cat data/training/examples_b1.jsonl data/training/examples_hand.jsonl > data/training/examples_b1_hand.jsonl`. No script builds it. Rebuild it whenever either source changes.
+- The same effect needs no copy: `EXAMPLES_STORE=data/training/examples_b1.jsonl,data/training/examples_hand.jsonl` (the API reads the files in order). Use the merged file only if you want one path.
+- Both are gitignored (`data/training/`). Not yet measured: no entry in `docs/results/` uses them.
+
+### Auditor and manual folders
+
+- `docs/audit/auditor/`: working notes on the trust and sanity signals (W1 to W6), the trust design (C1), feedback (F1), semantic views (V1) and RAG (RAG1, RAG2). The `R-A` to `R-E` files are background research for the auditor; their claims are not verified.
+- `docs/audit/manual/`: `001-manual-cases.md` (11 probe questions with reference SQL, expected rows, the product's answer and a verdict, 2026-11-23) and `api_answers_2026-11-23.json` (the raw API answers behind it).
+
+### sql-auditor agent
+
+`.claude/agents/sql-auditor.md` is an independent auditor for accuracy, robustness and safety claims. Its rules: write the questions and reference SQL before reading the system, freeze them with a hash, report every accuracy with n and a 95% interval, and never edit `src/`, `api/`, `scripts/`, `data/`, `eval/FROZEN.json` or the prompts. It writes only to `docs/audit/reports/` (not created yet) and to the scratchpad. It does not spend the test split unless you say so.
+
+Invoke it in Claude Code by asking for an audit and naming the agent, for example "use the sql-auditor agent to check revenue questions against the database", or by calling the Agent tool with `subagent_type: "sql-auditor"`. Its tools are Read, Grep, Glob, Bash and Write.
+
 ## Claude Code
 
 | File | Role |
@@ -306,6 +377,7 @@ The API holds one read-only database connection and answers one question at a ti
 | `CLAUDE.md` | Project memory loaded every session: pipeline, layout, conventions, commands |
 | `.claude/settings.json` | `"agent": "tutor"`: default agent for new sessions (restart Claude Code in this folder to apply) |
 | `.claude/agents/tutor.md` | Teaching-first agent: explain, build, recap, check question |
+| `.claude/agents/sql-auditor.md` | Independent auditor (see below): writes its own questions before reading the system and never edits the system under test |
 | `.claude/skills/teach/SKILL.md` | Lesson format and rules for extending the study guide; invoke with `/teach` |
 
 Study material: open `docs/study-guide.html` in a browser (single self-contained file).
@@ -342,6 +414,34 @@ The generator fills templates from the introspected schema, executes every candi
 
 Known to need checking on the first run: trl and peft API versions, fp16 on T4 (bf16 on A100/L4), and Colab disk space for the merged model (about 8 GB). Record every fix in `docs/results/`.
 
+## Semantic layer (added 2026-11-23)
+
+Friendly views so a small model writes simple SQL. Money is dollars (`cents / 100.0`), and no view exposes a pii column.
+
+| File | What |
+|---|---|
+| `data/schema/50_semantic_views.sql` | `v_revenue`, `v_mrr`, `v_customers`, `v_churn_events`, `v_ticket_resolution`, with comments. Loads before `99_checks.sql`. Re-runnable (drops first). |
+| `data/schema/99_checks.sql` | 13 new checks (views agree with raw totals, one row per org, no pii names in views) |
+| `data/schema/grants/copilot_ro.sql` | Regenerated by `scripts/gen_column_grants.py`, which now also grants the views |
+| `data/dictionaries/saas_sem.yaml` | Copy of `saas.yaml` plus the five views (41 tables). Four raw descriptions point to the views. Metrics unchanged. |
+| `data/profiles/saas_sem.yaml` | Same database, `include_views: true` (views are read as tables) |
+
+Apply to an existing database (additive; no data change):
+```bash
+export MSYS_NO_PATHCONV=1
+docker exec t2sql-postgres psql -U admin -d saas -v ON_ERROR_STOP=1 -f /schema/50_semantic_views.sql
+docker exec t2sql-postgres psql -U admin -d saas -v ON_ERROR_STOP=1 -v ro_user=copilot_ro -f /schema/grants/copilot_ro.sql
+docker exec t2sql-postgres psql -U admin -d saas -v ref_now="'2026-11-05 12:00:00+00'" -f /schema/99_checks.sql
+```
+A fresh volume gets all of this from the init scripts.
+
+Use the profile:
+- Try SQL: `python scripts/run_sql.py --profile saas_sem "SELECT ... FROM v_revenue"`
+- Eval: `python scripts/run_rag_eval.py --profile saas_sem --split dev` (default is `saas`; a `_saas_sem` label suffix is added unless `--label` is given). Golden expected rows still come from the raw SQL.
+- API: switchable with `PROFILE_ID=saas_sem` (see `docs/audit/auditor/W8-profile-switch.md` and the env table). Default `saas`.
+
+Equivalence results and the full view SQL: `docs/audit/auditor/V1-semantic-views.md`.
+
 ## Planned setups (not done yet)
 
 These are decided but not installed. Each gets a full section above when it is done.
@@ -356,6 +456,24 @@ These are decided but not installed. Each gets a full section above when it is d
 
 Everything below runs from the repo root, venv active, database up for the scripts that need it.
 The status of each piece is in [`docs/results/020`](results/020-prefinetune-status.md).
+
+### Few-shot examples in the API
+
+When the API starts it loads the example store once (`EXAMPLES_STORE`) and keeps it in memory.
+For each question, after the table retrieval has picked the tables, the selector (`EXAMPLES_SELECTOR`)
+picks up to `EXAMPLES_K` examples from those same tables, and the prompt shows them as "Similar
+solved questions". If the prompt is too big for `LLM_CONTEXT_TOKENS`, examples are dropped before
+tables.
+
+Production uses the full store with two filters only: examples whose question equals a golden
+question are dropped (golden items must never reach the model), and examples whose question or SQL
+names a PII column (`pii: true` in the dictionary) are dropped. The eval runner's near-duplicate SQL
+filter is not applied. A missing store, an empty store, or an unreadable golden directory means the
+API serves with no examples and logs a warning; it never stops.
+
+Status: wired and tested with fakes (`tests/unit/test_example_service.py`,
+`tests/api/test_api.py`). The numbers in `docs/results/` still come from `scripts/run_rag_eval.py`;
+the live API path has not been measured yet.
 
 ### Frozen eval and the model matrix
 
@@ -432,6 +550,46 @@ The `--assemble` step takes the verbalized output as qfilter's kept file (`--ver
 **Lessons from review (2026-11-07):**
 - Base and tuned runs are comparable only when their code hashes match, not just the eval hashes. `scripts/freeze_eval.py` today hashes eval, dictionary, profile and prompt files only. A `code_sha256` field is planned but **is not in the script yet**.
 - Training context is not serving context. Training rows show the gold tables plus 1-3 BM25 distractors (about a fixed share of rows show all tables, the fallback case). Serving uses retrieval. This is a known train/serve shift, not yet measured.
+
+## Trust, feedback and clarification (added 2026-11-23)
+
+What the user sees on each answer, and what each part does.
+
+| Piece | Where | What it does |
+|---|---|---|
+| Trust badge | `app/streamlit_app.py`, `app/view.py` | **Confident** (green), **Check this** (orange), **Could not answer** (gray). Colours are Streamlit's own directives, so they follow light and dark themes. One sentence under the badge; the full list of reasons is in the Details tab under "Trust checks" |
+| Clarification box | same | When the question has a vague word the dictionary does not define (for example "recent", "best", "top"), the API writes no SQL and asks one question. Typing an answer and pressing "Use this answer as a clarification" re-asks with the answer appended to the question |
+| Thumbs | same | "Helpful" posts an up vote at once. "Not helpful" opens an optional box for the corrected SQL and a comment, then "Send feedback". After one vote the answer shows a thank-you line only |
+| Examples used | Details tab | How many retrieved few-shot examples were in the prompt |
+| Extra checks time | Details tab | Shown only when sampling ran (`sample_seconds`), kept apart from the model time |
+
+**Trust rule** (`src/t2sql/core/trust.py`): `none` if no usable answer; `check` if agreement was not measured; `confident` only when every sampled answer agrees with the greedy rows and no check raised a flag; otherwise `check`. Flags come from `check_units`, `check_definitions` and `check_result` (see `validation/`). With `TRUST_SAMPLES=0` no agreement is measured, so **every answer is "Check this"** until sampling is switched on and measured.
+
+**Sampling** (`TRUST_SAMPLES=n`, `n` from 1 to 4): the greedy answer is followed by `n` more answers at `TRUST_TEMPERATURE`, drawn concurrently (the llama-server runs 4 slots, so `n` above 3 queues). Each one goes through the Guard and the read-only executor. A failed sample counts as a disagreement. Agreement is the share of all `n+1` answers whose rows match the greedy rows (`core/consistency.py`). Setting `TRUST_SAMPLES` costs `n` extra model calls per question (about `n` times the model time, spread across the slots). Do not turn it on without the measurement in the audit notes.
+
+**Multiple example stores:** `EXAMPLES_STORE` takes a comma-separated list, for example `data/training/examples_b1.jsonl,data/training/examples_feedback.jsonl`. The files are read in order and concatenated. A missing or unreadable file is skipped with a warning; the others still count. Nothing reads feedback into the examples yet: promotion (`scripts/promote_feedback.py`) writes a separate file, and it only counts once it is listed here and evaluated.
+
+### `POST /feedback`
+
+Body (JSON):
+
+| Field | Required | Limit | Notes |
+|---|---|---|---|
+| `question` | yes | 1 to 500 characters | Control characters are removed |
+| `sql` | yes | 1 to 4000 characters | The SQL the answer showed |
+| `verdict` | yes | `up` or `down` | Anything else is 422 |
+| `corrected_sql` | no | up to 4000 | Usually with `down` |
+| `comment` | no | up to 500 | Stored for human review only |
+
+Responses: `200 {"ok": true, "id": "<uuid>"}`; `422` for an empty, over-long or invalid field (generic message, nothing echoed); `503` with `Retry-After: 5` when another writer holds the log lock. Nothing is executed and nothing goes into a prompt. The append is one line under a lock file (`<log>.lock`). No authentication was added (none exists for `/ask` either).
+
+`data/feedback/` holds user text and must be gitignored. That line is now in `.gitignore` (added 2026-11-23).
+
+### What is verified and what is not
+
+- Unit and API tests use fakes only: no model server, and the database is patched. Pipeline tests cover: default behaviour unchanged, agreement share, failed samples, unsafe sample SQL, unanimous and confident, flags keep an answer out of confident, clarification with no model call, bad parameters.
+- **Not verified:** the agreement path against a real llama-server with 4 slots, and whether the trust badge helps on real questions. Use a dev-split run before enabling `TRUST_SAMPLES` in any configuration you report.
+- The clarification words are a list (`retrieval/ambiguity.py`); on the eval set it fired on no question, so its precision and recall on real wording are unknown.
 
 ## Windows tip: stop a server
 

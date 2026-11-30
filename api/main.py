@@ -14,7 +14,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 import psycopg
@@ -32,14 +32,23 @@ from t2sql.core.profile import load_profile
 from t2sql.core.schema_models import SchemaInfo
 from t2sql.dialects import get_dialect
 from t2sql.dialects.base import Dialect
+from t2sql.feedback.store import (
+    MAX_COMMENT_CHARS,
+    MAX_QUESTION_CHARS,
+    MAX_SQL_CHARS,
+    FeedbackError,
+    append_feedback,
+    make_record,
+)
 from t2sql.generation.client import (
     Completion,
     ModelServerError,
     ModelTruncatedError,
     chat,
 )
-from t2sql.graph.pipeline import PromptTooLarge, answer_question
+from t2sql.graph.pipeline import PromptTooLarge, SampleFn, answer_question
 from t2sql.retrieval.dictionary import load_dictionary
+from t2sql.retrieval.example_service import ExampleService, load_example_service
 
 Ask = Callable[[list[dict[str, str]]], Completion]
 MODEL_CHECK_TIMEOUT_S = 2.0
@@ -52,11 +61,28 @@ MSG_NO_DB = "The database is not reachable. Start it and try again."
 MSG_TRUNCATED = "The model's answer was cut off before it finished. Try a shorter question."
 MSG_TOO_LARGE = "The question is too long for the model's context window. Ask a shorter question."
 MSG_BUSY = "The copilot is busy answering another question. Try again in a few seconds."
+MSG_FEEDBACK_REFUSED = (
+    "The feedback was refused: a field is empty, too long, or the verdict is unknown."
+)
+MSG_FEEDBACK_BUSY = "The feedback log is busy. Try again in a few seconds."
 LOCK_WAIT_S = 5.0  # a second question waits this long for the lock, then gets 503 "busy"
 
 
 class AskBody(BaseModel):
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+
+
+class FeedbackBody(BaseModel):
+    """Thumbs up or down on one answer. Sizes match t2sql.feedback.store (refused, not cut)."""
+
+    question: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_QUESTION_CHARS),
+    ]
+    sql: Annotated[str, StringConstraints(min_length=1, max_length=MAX_SQL_CHARS)]
+    verdict: Literal["up", "down"]
+    corrected_sql: Annotated[str | None, StringConstraints(max_length=MAX_SQL_CHARS)] = None
+    comment: Annotated[str | None, StringConstraints(max_length=MAX_COMMENT_CHARS)] = None
 
 
 class CopilotBusy(Exception):
@@ -66,12 +92,38 @@ class CopilotBusy(Exception):
 class Copilot:
     """What one API process holds: profile, dictionary, dialect, and ONE read-only connection."""
 
-    def __init__(self, settings: Settings, ask: Ask) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        ask: Ask,
+        examples: ExampleService | None = None,
+        sample: SampleFn | None = None,
+    ) -> None:
         self.settings = settings
         self.ask = ask
-        self.profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
+        # Trust samples use the trust temperature, so they are never the greedy answer repeated.
+        self.sample: SampleFn = sample or (
+            lambda msgs, temperature: chat(
+                settings.llm_base_url,
+                msgs,
+                temperature=temperature,
+                timeout_s=settings.llm_read_timeout_s,
+            )
+        )
+        # PROFILE_ID picks the profile (default saas); the dictionary and schema follow from it.
+        self.profile = load_profile(settings.profile_path)
         self.dictionary: Dictionary = load_dictionary(REPO_ROOT / self.profile.dictionary)
         self.dialect: Dialect = get_dialect(self.profile.dialect)
+        # Loaded once at start-up; None means "no examples" (tests may pass their own service).
+        if examples is None:
+            examples = load_example_service(
+                paths=settings.examples_stores,
+                k=settings.examples_k,
+                selector=settings.examples_selector,
+                golden_dir=REPO_ROOT / "data" / "eval" / "golden",
+                pii_names={c.lower() for _, c in self.dictionary.blocked_columns()},
+            )
+        self.examples: ExampleService = examples
         self.lock = threading.Lock()
         self._conn: psycopg.Connection | None = None
         self._schema: SchemaInfo | None = None
@@ -81,7 +133,9 @@ class Copilot:
         if self._conn is None or self._conn.closed:
             self._conn = psycopg.connect(self.settings.ro_dsn)
         if self._schema is None:
-            self._schema = self.dialect.introspect(self._conn, self.profile.schema_name)
+            self._schema = self.dialect.introspect(
+                self._conn, self.profile.schema_name, include_views=self.profile.include_views
+            )
         return self._conn
 
     def _drop(self) -> None:
@@ -146,7 +200,12 @@ class Copilot:
                         dialect=self.dialect,
                         today=self.settings.ref_now,
                         ask=self.ask,
+                        example_selector=self.examples.select if self.examples.enabled else None,
                         context_tokens=self.settings.llm_context_tokens,
+                        trust_samples=self.settings.trust_samples,
+                        trust_temperature=self.settings.trust_temperature,
+                        sample=self.sample,
+                        check_ambiguity=True,
                     )
                     return answer_to_json(result)
                 except psycopg.OperationalError:
@@ -201,7 +260,8 @@ def _withhold_pii(payload: dict, dictionary: Dictionary, dialect: Dialect) -> di
     pii_tables = {t.lower() for t, _ in dictionary.blocked_columns()}
     leaked = any(str(c).lower() in pii_names for c in payload.get("columns") or [])
     if leaked or _sql_selects_pii(payload.get("sql"), pii_names, pii_tables, dialect):
-        payload.update(ok=False, columns=[], rows=[], error=MSG_PII)
+        withheld_trust = {"state": "none", "reasons": [MSG_PII], "agreement": None}
+        payload.update(ok=False, columns=[], rows=[], error=MSG_PII, trust=withheld_trust)
     return payload
 
 
@@ -214,13 +274,20 @@ def _model_ok(base_url: str) -> bool:
         return False
 
 
-def create_app(ask: Ask | None = None, settings: Settings | None = None) -> FastAPI:
-    """Build the app. Tests pass a fake `ask`; production uses the real model server."""
+def create_app(
+    ask: Ask | None = None,
+    settings: Settings | None = None,
+    examples: ExampleService | None = None,
+    sample: SampleFn | None = None,
+) -> FastAPI:
+    """Build the app. Tests pass a fake `ask` (and optionally their own example service and
+    trust sampler); production uses the real model server and the stores named by EXAMPLES_STORE.
+    """
     settings = settings or Settings.from_env()
     default_ask: Ask = lambda msgs: chat(  # noqa: E731  # a named lambda reads better here
         settings.llm_base_url, msgs, timeout_s=settings.llm_read_timeout_s
     )
-    copilot = Copilot(settings, ask or default_ask)
+    copilot = Copilot(settings, ask or default_ask, examples, sample)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -276,6 +343,30 @@ def create_app(ask: Ask | None = None, settings: Settings | None = None) -> Fast
         except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
             raise HTTPException(status_code=503, detail=MSG_NO_DB) from exc
         return JSONResponse(_withhold_pii(payload, copilot.dictionary, copilot.dialect))
+
+    @app.post("/feedback")
+    def feedback(body: FeedbackBody) -> dict[str, object]:
+        """Record a thumbs up or down. Stored only: nothing is executed, and the text never
+        reaches a prompt. Reviewed examples are promoted later by scripts/promote_feedback.py."""
+        try:
+            # Validate first, so a refused input is 422 and a busy log is 503.
+            make_record(body.question, body.sql, body.verdict, body.corrected_sql, body.comment)
+        except FeedbackError as exc:
+            raise HTTPException(status_code=422, detail=MSG_FEEDBACK_REFUSED) from exc
+        try:
+            record = append_feedback(
+                settings.feedback_path,
+                body.question,
+                body.sql,
+                body.verdict,
+                body.corrected_sql,
+                body.comment,
+            )
+        except FeedbackError as exc:  # only the lock can fail after validation
+            raise HTTPException(
+                status_code=503, detail=MSG_FEEDBACK_BUSY, headers={"Retry-After": "5"}
+            ) from exc
+        return {"ok": True, "id": record.id}
 
     return app
 

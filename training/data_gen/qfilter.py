@@ -39,6 +39,7 @@ from typing import Any
 import sqlglot
 import yaml
 from sqlglot import exp
+from training.data_gen.gates import gate_reject, snake_leaks
 from training.data_gen.verify import sql_shape
 
 REPO = Path(__file__).resolve().parents[2]
@@ -351,13 +352,16 @@ def hard_reject(
     pii: Iterable[str],
     raw: str | None = None,
     facts: Any = None,
+    template_question: str | None = None,
 ) -> str | None:
     """Return the reason a cleaned question must be dropped, or None if it passes.
 
     `raw` is the question before clean() (clean strips backticks, so quoted table names are
     checked on it). Plain English nouns that happen to be table names (orders, users) pass.
     `pii` phrases of one word are ignored (see load_pii_phrases). `facts` is the row's optional
-    facts list.
+    facts list. `template_question` is the template question the paraphrase came from; the
+    deterministic gates in training/data_gen/gates.py use it (reasons 'definition:*', 'value:*',
+    'window:*', 'negation:*', 'aggregate:*').
     """
     words = question.split()
     if not question:
@@ -370,7 +374,7 @@ def hard_reject(
         return "mojibake"
     if SQL_KEYWORDS.search(question) or SQL_PHRASES.search(question):
         return "sql_keyword"
-    if SNAKE_CASE.search(question):
+    if snake_leaks(question, sql):
         return "snake_case"
     text = question if raw is None else raw
     for table in tables:
@@ -392,7 +396,7 @@ def hard_reject(
         return "missing_fact"
     if boundary_reject(question, sql) is not None:
         return "boundary_word"
-    return None
+    return gate_reject(question, sql, template_question=template_question)
 
 
 class GoldenGuard:
@@ -509,7 +513,15 @@ def select_questions(
             style = str(cand.get("style") or "unknown").strip().lower()
             question = clean(cand.get("question"))
             raw = str(cand.get("question") or "")
-            reason = hard_reject(question, sql, tables, pii, raw=raw, facts=facts)
+            reason = hard_reject(
+                question,
+                sql,
+                tables,
+                pii,
+                raw=raw,
+                facts=facts,
+                template_question=row.get("template_question"),
+            )
             if reason is None and guard.hits(question):
                 reason = "golden_overlap"
             if reason is not None:

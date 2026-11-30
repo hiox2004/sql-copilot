@@ -103,7 +103,14 @@ def test_health_does_not_block_behind_a_long_question(monkeypatch):
 
 def test_startup_and_shutdown_give_up_on_a_held_lock(monkeypatch):
     monkeypatch.setattr(api_main, "LOCK_WAIT_S", 0.2)
-    copilot = api_main.Copilot(SimpleNamespace(ro_dsn="postgresql://x@127.0.0.1/none"), ask=None)
+    fake_settings = SimpleNamespace(
+        ro_dsn="postgresql://x@127.0.0.1/none",
+        examples_k=0,
+        examples_stores=(),
+        examples_selector="lexical",
+        profile_path=api_main.REPO_ROOT / "data" / "profiles" / "saas.yaml",
+    )
+    copilot = api_main.Copilot(fake_settings, ask=None)
     holder_release = threading.Event()
     holder = threading.Thread(
         target=lambda: (copilot.lock.acquire(), holder_release.wait(10), copilot.lock.release()),

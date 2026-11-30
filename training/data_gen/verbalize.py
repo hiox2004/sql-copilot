@@ -39,6 +39,7 @@ from typing import Any
 
 import sqlglot
 from sqlglot import exp
+from training.data_gen.gates import gate_reject, snake_leaks
 
 from t2sql.core.config import REPO_ROOT
 
@@ -47,11 +48,13 @@ ChatFn = Callable[[list[dict[str, str]]], str]  # messages -> reply text
 STYLES: tuple[str, ...] = (
     "formal",
     "colloquial",
-    "imperative",
     "interrogative",
     "concise",
-    "conversational",
     "typo-abbreviation",
+    "multi-clause",
+    "output-shape",
+    "for-each",
+    "which-question",
 )
 QUESTIONS_PER_SQL = 4
 MAX_RETRIES = 2  # so at most 3 model calls per record
@@ -59,20 +62,39 @@ TEMPERATURE = 0.7
 DEFAULT_MODEL_LABEL = "local-qwen3-4b"
 PROGRESS_EVERY = 25
 SEED = 0
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 PINNED_NOW_TEXT = "2026-11-05 12:00 UTC"
 
 STYLE_GUIDE = {
-    "formal": "polite, complete sentences, business-report tone",
+    "formal": "complete sentences, business-report tone, no 'please'",
     "colloquial": "casual everyday wording, like a manager talking to an analyst",
-    "imperative": "a command, e.g. 'Show me ...' or 'List ...'",
     "interrogative": "a direct question ending with '?'",
     "concise": "very short, telegraphic, under 10 words if possible",
-    "conversational": "friendly, first person, may start with 'I want to know' or 'Can you'",
     "typo-abbreviation": "one realistic typo in a word that is NOT a fact (never in a value, "
     "number, column meaning, or comparison); no invented abbreviations",
+    "multi-clause": "two or three clauses: the filter or exclusion, then the grouping, then the "
+    "ordering or output shape",
+    "output-shape": "says the output shape: the columns in a final 'Columns: <alias>, <alias>' "
+    "clause, plus rounding and 'in dollars' when the FACTS have them",
+    "for-each": "opens with 'For each ...' or 'Per ...' and names the grouping",
+    "which-question": "opens with 'Which ...' and asks which entity or value has the top, bottom "
+    "or a condition",
 }
 
+# Sampling weights for the 4-of-9 draw in styles_for (audit 09 targets, as relative weights).
+# The targets (33, 20, 40, 25, 5 x 15 percent) add to 193 percent, so they cannot all be exact
+# per-SQL shares; the realised shares are measured and reported, not forced.
+STYLE_WEIGHTS: dict[str, float] = {
+    "for-each": 0.33,
+    "which-question": 0.20,
+    "multi-clause": 0.40,
+    "output-shape": 0.25,
+    "formal": 0.15,
+    "colloquial": 0.15,
+    "interrogative": 0.15,
+    "concise": 0.15,
+    "typo-abbreviation": 0.15,
+}
 # Fixed wording for comparisons (v2 rule 4).
 COMPARISON_WORDS: dict[type, str] = {
     exp.EQ: "is",
@@ -93,7 +115,6 @@ NUMBER_WORDS = (
 ).split()
 _AGG_WORDS = {exp.Sum: "sum", exp.Avg: "average", exp.Min: "minimum", exp.Max: "maximum"}
 
-_SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 _NUMBER = re.compile(r"(?<![A-Za-z_])\d+(?:\.\d+)?")
 _TEMPORAL = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
@@ -127,9 +148,11 @@ def append_jsonl(path: Path, row: dict[str, Any]) -> None:
 
 
 def styles_for(sql: str, seed: int = SEED) -> list[str]:
-    """Seeded rotation: 4 distinct styles per SQL, stable for a given seed and SQL."""
+    """Weighted draw of 4 distinct styles per SQL (Efraimidis-Spirakis keys), deterministic for a
+    given seed and SQL. A style with weight w wins its place with probability rising in w."""
     rng = random.Random(f"{seed}:{sql_key(sql)}")
-    return rng.sample(list(STYLES), QUESTIONS_PER_SQL)
+    keys = {style: rng.random() ** (1.0 / STYLE_WEIGHTS[style]) for style in STYLES}
+    return sorted(STYLES, key=lambda style: -keys[style])[:QUESTIONS_PER_SQL]
 
 
 # ---------- SQL facts (sqlglot, generic dialect) ----------
@@ -444,23 +467,35 @@ def build_messages(
         f"Write exactly {len(styles)} different questions, one per style below. Rules:\n"
         "- Every FACT must be expressible from the question. Do not add any condition, time "
         "window, ordering, or limit that is not in the FACTS. Do not drop any ordering or limit.\n"
+        "- Write like an analyst's request, not a command: most questions have two or three "
+        "clauses (the filter or exclusion, the grouping, the ordering or output shape).\n"
+        "- If the FACTS have a time window, state its length and its anchor in words, e.g. 'in the "
+        "last 90 days up to today' or 'in the 30 days up to and including today'. Never leave a "
+        "window implied.\n"
         "- Name every filter, including NULL / missing checks, in plain words. Do not drop one.\n"
         "- Name the counted entity and the aggregate (e.g. 'number of subscriptions', "
         "'average of ... in dollars'). Say 'rate' only if the FACTS divide, and 'percentage' only "
         "if they multiply by 100.\n"
+        "- If the SQL rounds, say 'rounded to N decimals' with the N in the SQL; if it divides "
+        "cents by 100.0, say 'in dollars'.\n"
         "- Comparisons use fixed words: 'at least' for >=, 'more than' for >, 'at most' for <=, "
         "'below' for <. Name every bucket of a split exactly as the FACTS do.\n"
         f"- Never use these scope words unless a FACT or the definitions use them: "
         f"{BANNED_SCOPE_WORDS}.\n"
         "- Keep every value from the FACTS (names, status words, numbers) in the question. "
         "Write status values in plain words (underscores become spaces).\n"
-        "- If the SQL renames output columns (AS ...), say in plain words what columns the answer "
-        "has.\n"
+        "- For the output-shape style, end the question with a clause 'Columns: <alias>, <alias>' "
+        "using the SQL's exact AS names, then any sort order. Other styles name output columns "
+        "in plain words.\n"
         "- No abbreviations, no glosses, no parentheses, no comments about the question, and no "
         "invented abbreviations such as 'rev'.\n"
-        "- Do not use column or table names in snake_case; use plain words instead.\n"
+        "- Do not use schema table or column names in snake_case; use plain words instead. The "
+        "only exception is an output alias inside the final 'Columns:' clause.\n"
         "- Do not mention SQL, queries, joins, or table names.\n"
         "- Use a number only if it appears in the SQL.\n"
+        "- Do not open with 'Please', 'Can you' or 'I want'. The for-each style opens with 'For "
+        "each' or 'Per', the which-question style with 'Which'. Avoid command openers (List, "
+        "Show, Give) unless the style is concise.\n"
         f"Styles:\n{style_lines}\n\n"
         'Reply with a JSON list only, e.g. [{"style": "formal", "question": "..."}].'
     )
@@ -495,7 +530,7 @@ def parse_candidates(text: str, styles: Sequence[str]) -> list[dict[str, str]] |
 def leak_problems(question: str, sql: str, tables: Sequence[str]) -> list[str]:
     """Reasons to reject a question. Empty list means it passes."""
     problems = []
-    for word in sorted(set(_SNAKE.findall(question.lower()))):
+    for word in snake_leaks(question, sql):
         problems.append(f"snake_case leak: {word}")
     for table in tables:
         if "_" in table and re.search(rf"\b{re.escape(table)}\b", question, re.IGNORECASE):
@@ -523,8 +558,10 @@ def generate_for_record(
     """Up to MAX_RETRIES retries. Returns (candidates or None, last error note).
 
     Whole-reply problems (leaks, bad shape) trigger a retry. Single candidates that omit a WHERE
-    literal are dropped and counted in `drops` under 'missing_literal'; the record passes with the
-    survivors and fails only when none survive.
+    literal are dropped and counted in `drops` under 'missing_literal'; candidates that fail a
+    deterministic gate (training/data_gen/gates.py) are counted under the gate reason, e.g.
+    'definition:mrr_status_set'. The record passes with the survivors and fails only when none
+    survive.
     """
     styles = styles_for(record["sql"], seed)
     facts = sql_facts(record["sql"], hints)  # raises ParseError on unparseable SQL
@@ -552,6 +589,14 @@ def generate_for_record(
                 if drops is not None:
                     drops["missing_literal"] += 1
                 error = f"missing literal {missing}"
+                continue
+            gate = gate_reject(
+                cand["question"], record["sql"], template_question=record.get("question")
+            )
+            if gate is not None:
+                if drops is not None:
+                    drops[gate] += 1
+                error = f"gate {gate}"
                 continue
             kept.append(cand)
         if kept:
@@ -612,6 +657,12 @@ def run(
 ) -> dict[str, int]:
     """Sequential loop with resume. context_for(record) -> (context_text, definitions_text)."""
     failed_path = output.with_name(output.stem + ".failed.jsonl")
+    stale = {str(row.get("prompt_version")) for row in load_jsonl(output)} - {PROMPT_VERSION}
+    if stale:
+        raise ValueError(
+            f"{output} holds rows from prompt {sorted(stale)}; this is {PROMPT_VERSION}. "
+            "Use a new --output path so the old and new caches do not mix."
+        )
     done = done_keys(output)
     todo = [r for r in records if sql_key(r["sql"]) not in done]
     skipped_degenerate = sum(1 for r in todo if r.get("degenerate"))

@@ -57,4 +57,9 @@ def test_answer_serialises_to_json_text():
     assert payload["rows"] == [[9.99, "2026-11-05", None]]
     assert payload["attempts"] == 0
     assert json.loads(json.dumps(payload)) == payload
-    assert set(payload) == {f.name for f in dataclasses.fields(Answer)}
+    # The three flat trust fields are grouped under one `trust` key; everything else is as-is.
+    grouped = {"trust_state", "trust_reasons", "agreement"}
+    flat = {f.name for f in dataclasses.fields(Answer)} - grouped
+    assert set(payload) == flat | {"trust"}
+    assert payload["trust"] == {"state": "none", "reasons": [], "agreement": None}
+    assert payload["clarification"] is None

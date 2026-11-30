@@ -1,0 +1,508 @@
+{
+ "C1": {
+  "ok": true,
+  "question": "Which 5 countries bring in the most revenue, and how many paying organizations are in each?",
+  "sql": "SELECT g.country, SUM(p.amount_cents) / 100.0 AS revenue_dollars, COUNT(DISTINCT s.org_id) AS paying_organizations FROM payments AS p JOIN invoices AS i ON p.invoice_id = i.id JOIN subscriptions AS s ON i.subscription_id = s.id JOIN organizations AS g ON s.org_id = g.id WHERE p.status = 'succeeded' GROUP BY g.country ORDER BY revenue_dollars DESC NULLS LAST LIMIT 5",
+  "columns": [
+   "country",
+   "revenue_dollars",
+   "paying_organizations"
+  ],
+  "rows": [
+   [
+    "DE",
+    595033.0,
+    12
+   ],
+   [
+    "IN",
+    456957.0,
+    20
+   ],
+   [
+    "UK",
+    291455.0,
+    16
+   ],
+   [
+    "BR",
+    280062.0,
+    14
+   ],
+   [
+    "US",
+    272118.0,
+    10
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "payments",
+   "invoices",
+   "subscriptions",
+   "organizations"
+  ],
+  "assumptions": [
+   "Today is 2026-11-05 12:00 UTC, and 'this month' refers to the calendar month of 2026-11.",
+   "Revenue is defined as successful payments (status = 'succeeded') from invoices.",
+   "A paying organization is one with an active subscription (status = 'active') linked to an invoice via a payment, and we count distinct orgs,"
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 7.26,
+  "error": null,
+  "_secs": 7.5
+ },
+ "C2": {
+  "ok": false,
+  "question": "For each plan tier, how many paying organizations (active or past due) do we have, what is their total MRR, and how many open or pending tickets do those organizations have?",
+  "sql": null,
+  "columns": [],
+  "rows": [],
+  "truncated": false,
+  "tables_used": [],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "A paying organization is defined as one with an active or past_due subscription status.",
+   "Open or pending tickets are counted per organization and joined via org_id from subscriptions to support_tickets."
+  ],
+  "attempts": 3,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 18.04,
+  "error": "Could not produce a safe, valid query: not allowed: cannot parse the SQL: Invalid expression / Unexpected token. Line 1, Col: 8.\n  SELECT \u001b[4m\\\u001b[0mn  s.plan_tier, \\n  COUNT(DISTINCT s.org_id) AS paying_organizations, \\n  SUM(s.mrr_cents) / 100.0 A",
+  "_secs": 18.2
+ },
+ "C3": {
+  "ok": true,
+  "question": "How many customers churned in the last 30 days by plan tier, and how much MRR did we lose?",
+  "sql": "SELECT s.plan_tier, COUNT(DISTINCT s.org_id) AS churned_customers_by_tier, COALESCE(SUM(s.mrr_cents), 0) AS mrr_lost_dollars FROM subscriptions AS s WHERE s.status = 'canceled' AND s.canceled_at > CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) - INTERVAL '30 DAYS' AND s.canceled_at <= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) GROUP BY s.plan_tier ORDER BY s.plan_tier LIMIT 1000",
+  "columns": [
+   "plan_tier",
+   "churned_customers_by_tier",
+   "mrr_lost_dollars"
+  ],
+  "rows": [
+   [
+    "enterprise",
+    6,
+    3000000
+   ],
+   [
+    "free",
+    2,
+    0
+   ],
+   [
+    "pro",
+    6,
+    55400
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "subscriptions"
+  ],
+  "assumptions": [
+   "This month is November 2026, as today is 2026-11-05 UTC.",
+   "Churned customers are defined as organizations with a canceled subscription within the last 30 days.",
+   "MRR lost is calculated as the sum of mrr_cents from canceled subscriptions, converted to dollars by dividing by 100.0, and grouped by plan_t"
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 8.25,
+  "error": null,
+  "_secs": 8.4
+ },
+ "C4": {
+  "ok": true,
+  "question": "For each country, who is our single biggest customer by revenue? Show country, customer name and revenue.",
+  "sql": "SELECT o.country, o.name, SUM(p.amount_cents) / 100.0 AS revenue FROM organizations AS o JOIN subscriptions AS s ON o.id = s.org_id JOIN payments AS p ON s.id = p.invoice_id WHERE p.status = 'succeeded' GROUP BY o.country, o.name ORDER BY revenue DESC NULLS LAST LIMIT 10",
+  "columns": [
+   "country",
+   "name",
+   "revenue"
+  ],
+  "rows": [
+   [
+    "IN",
+    "Org 114",
+    10000.0
+   ],
+   [
+    "IN",
+    "Org 45",
+    10000.0
+   ],
+   [
+    "IN",
+    "Org 134",
+    9500.0
+   ],
+   [
+    "IN",
+    "Org 46",
+    9500.0
+   ],
+   [
+    "DE",
+    "Org 65",
+    9500.0
+   ],
+   [
+    "BR",
+    "Org 115",
+    9500.0
+   ],
+   [
+    "UK",
+    "Org 104",
+    9500.0
+   ],
+   [
+    "CA",
+    "Org 38",
+    9500.0
+   ],
+   [
+    "BR",
+    "Org 107",
+    9500.0
+   ],
+   [
+    "UK",
+    "Org 35",
+    9500.0
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "organizations",
+   "subscriptions",
+   "payments"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "Revenue is defined as succeeded payments from invoices linked to subscriptions.",
+   "A customer is an organization, and we count by org_id, not users or other identifiers."
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 5.53,
+  "error": null,
+  "_secs": 5.7
+ },
+ "C5": {
+  "ok": true,
+  "question": "Which enterprise customers with an active subscription have not had a successful login in the last 30 days?",
+  "sql": "SELECT COUNT(DISTINCT s.org_id) AS enterprise_customers_no_login FROM subscriptions AS s JOIN organizations AS o ON s.org_id = o.id LEFT JOIN users AS u ON u.org_id = o.id LEFT JOIN login_events AS l ON l.user_id = u.id AND l.occurred_at > CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) - INTERVAL '30 DAYS' AND l.occurred_at <= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) WHERE s.plan_tier = 'enterprise' AND s.status = 'active' AND l.user_id IS NULL LIMIT 1000",
+  "columns": [
+   "enterprise_customers_no_login"
+  ],
+  "rows": [
+   [
+    20
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "subscriptions",
+   "organizations",
+   "users",
+   "login_events"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "A customer is an organization, not a user.",
+   "An enterprise customer with an active subscription is defined by plan_tier = 'enterprise' and status = 'active'."
+  ],
+  "attempts": 2,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 14.51,
+  "error": null,
+  "_secs": 14.8
+ },
+ "C6": {
+  "ok": true,
+  "question": "What percentage of payments failed or were refunded for each payment method, worst first?",
+  "sql": "SELECT method, ROUND(CAST(100.0 * COUNT(CASE WHEN status = 'failed' OR status = 'refunded' THEN 1 END) / COUNT(*) AS DECIMAL), 2) AS failure_refund_rate FROM payments GROUP BY method ORDER BY failure_refund_rate DESC, method LIMIT 1000",
+  "columns": [
+   "method",
+   "failure_refund_rate"
+  ],
+  "rows": [
+   [
+    "paypal",
+    18.63
+   ],
+   [
+    "card",
+    18.51
+   ],
+   [
+    "bank_transfer",
+    6.32
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "payments"
+  ],
+  "assumptions": [
+   "Today is 2026-11-05 12:00 UTC",
+   "This month refers to the calendar month of today in UTC",
+   "A payment failure or refund is counted as a failed or refunded status, regardless of the associated order or invoice"
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 5.01,
+  "error": null,
+  "_secs": 5.2
+ },
+ "C7": {
+  "ok": true,
+  "question": "Show monthly revenue from June 2026 up to now, with the change in dollars from the previous month.",
+  "sql": "SELECT DATE_TRUNC('MONTH', i.paid_at) AS month, SUM(i.amount_cents) / 100.0 AS revenue_dollars, LAG(SUM(i.amount_cents) / 100.0) OVER (ORDER BY DATE_TRUNC('MONTH', i.paid_at)) AS prev_month_revenue, (SUM(i.amount_cents) / 100.0 - LAG(SUM(i.amount_cents) / 100.0) OVER (ORDER BY DATE_TRUNC('MONTH', i.paid_at))) AS revenue_change_dollars FROM invoices AS i WHERE i.paid_at IS NOT NULL AND i.paid_at >= '2026-06-01 00:00:00+00' AND i.paid_at <= '2026-11-05 12:00:00+00' GROUP BY DATE_TRUNC('MONTH', i.paid_at) ORDER BY month ASC LIMIT 1000",
+  "columns": [
+   "month",
+   "revenue_dollars",
+   "prev_month_revenue",
+   "revenue_change_dollars"
+  ],
+  "rows": [
+   [
+    "2026-06-01T00:00:00+00:00",
+    121610.0,
+    null,
+    null
+   ],
+   [
+    "2026-07-01T00:00:00+00:00",
+    152596.0,
+    121610.0,
+    30986.0
+   ],
+   [
+    "2026-08-01T00:00:00+00:00",
+    150383.0,
+    152596.0,
+    -2213.0
+   ],
+   [
+    "2026-09-01T00:00:00+00:00",
+    147743.0,
+    150383.0,
+    -2640.0
+   ],
+   [
+    "2026-10-01T00:00:00+00:00",
+    150720.0,
+    147743.0,
+    2977.0
+   ],
+   [
+    "2026-11-01T00:00:00+00:00",
+    50030.0,
+    150720.0,
+    -100690.0
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "invoices"
+  ],
+  "assumptions": [
+   "This month is November 2026, as today is 2026-11-05 12:00 UTC.",
+   "Monthly revenue is calculated from paid invoices in the calendar month, starting from June 2026.",
+   "Revenue change is computed as the difference between current month and previous month revenue in dollars (after converting cents to dollars,"
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 9.47,
+  "error": null,
+  "_secs": 9.7
+ },
+ "C8": {
+  "ok": true,
+  "question": "What is our MRR right now, how much of it is from past-due subscriptions, and what share is that?",
+  "sql": "SELECT SUM(CASE WHEN status = 'active' THEN mrr_cents ELSE 0 END) / 100.0 AS mrr_active_dollars, SUM(CASE WHEN status = 'past_due' THEN mrr_cents ELSE 0 END) / 100.0 AS mrr_past_due_dollars, ROUND(SUM(CASE WHEN status = 'past_due' THEN mrr_cents ELSE 0 END) * 100.0 / NULLIF(SUM(mrr_cents), 0), 2) AS share_past_due_percent FROM subscriptions WHERE status IN ('active', 'past_due') LIMIT 1000",
+  "columns": [
+   "mrr_active_dollars",
+   "mrr_past_due_dollars",
+   "share_past_due_percent"
+  ],
+  "rows": [
+   [
+    122586.0,
+    3900.0,
+    3.08
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "subscriptions"
+  ],
+  "assumptions": [
+   "Today is 2026-11-05 12:00 UTC, and 'this month' refers to the calendar month of that date.",
+   "MRR is calculated only from active and past_due subscriptions as per business rules.",
+   "The share of past-due MRR is computed as a percentage of total MRR (active + past_due), avoiding division by zero with NULLIF."
+  ],
+  "attempts": 2,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 14.09,
+  "error": null,
+  "_secs": 14.3
+ },
+ "C9": {
+  "ok": true,
+  "question": "Which industries have more than 5 customers, and what is the average MRR per customer in each?",
+  "sql": "SELECT o.industry, AVG(s.mrr_cents) / 100.0 AS avg_mrr_dollars FROM organizations AS o JOIN subscriptions AS s ON o.id = s.org_id WHERE s.status = 'active' GROUP BY o.industry HAVING COUNT(o.id) > 5 ORDER BY avg_mrr_dollars DESC LIMIT 1000",
+  "columns": [
+   "industry",
+   "avg_mrr_dollars"
+  ],
+  "rows": [
+   [
+    "health",
+    2079.6
+   ],
+   [
+    "logistics",
+    1340.9333333333334
+   ],
+   [
+    "media",
+    1201.9615384615386
+   ],
+   [
+    "fintech",
+    1115.1333333333334
+   ],
+   [
+    "education",
+    1037.9444444444443
+   ],
+   [
+    "retail",
+    883.2352941176471
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "organizations",
+   "subscriptions"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "Only active subscriptions are considered for MRR and customer count, as per business rules.",
+   "A customer is an organization, so we count distinct org_id per industry based on active subscriptions."
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 5.88,
+  "error": null,
+  "_secs": 6.1
+ },
+ "C10": {
+  "ok": true,
+  "question": "What is the average time to resolve tickets in hours by category, for tickets created in the last 90 days?",
+  "sql": "SELECT t.category, AVG(EXTRACT(EPOCH FROM (t.resolved_at - t.created_at)) / 3600.0) AS avg_resolution_hours FROM support_tickets AS t WHERE t.created_at >= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) - INTERVAL '90 DAYS' AND t.created_at <= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) AND t.status = 'resolved' GROUP BY t.category LIMIT 1000",
+  "columns": [
+   "category",
+   "avg_resolution_hours"
+  ],
+  "rows": [
+   [
+    "feature_request",
+    55.898339247025255
+   ],
+   [
+    "how_to",
+    56.223506048353656
+   ],
+   [
+    "bug",
+    56.1924259648106
+   ],
+   [
+    "billing",
+    59.20628856246111
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "support_tickets"
+  ],
+  "assumptions": [
+   "This month refers to the calendar month of today in UTC: November 2026.",
+   "Only resolved tickets are considered for resolution time calculation.",
+   "Time to resolve is calculated as the difference between resolved_at and created_at in hours, using epoch difference divided by 3600.0 to get"
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 7.18,
+  "error": null,
+  "_secs": 7.4
+ },
+ "C11": {
+  "ok": true,
+  "question": "Show our 5 biggest accounts and what they pay.",
+  "sql": "SELECT DISTINCT s.org_id, s.plan_tier, SUM(s.mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions AS s WHERE s.plan_tier = 'enterprise' AND s.status = 'active' GROUP BY s.org_id, s.plan_tier ORDER BY mrr_dollars DESC LIMIT 5",
+  "columns": [
+   "org_id",
+   "plan_tier",
+   "mrr_dollars"
+  ],
+  "rows": [
+   [
+    108,
+    "enterprise",
+    10000.0
+   ],
+   [
+    86,
+    "enterprise",
+    9500.0
+   ],
+   [
+    147,
+    "enterprise",
+    9500.0
+   ],
+   [
+    142,
+    "enterprise",
+    9000.0
+   ],
+   [
+    30,
+    "enterprise",
+    8500.0
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "subscriptions"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "Big accounts are defined as organizations on an active enterprise subscription.",
+   "MRR is calculated in dollars by dividing cents by 100.0 as per business rules."
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 5.5,
+  "error": null,
+  "_secs": 5.6
+ }
+}

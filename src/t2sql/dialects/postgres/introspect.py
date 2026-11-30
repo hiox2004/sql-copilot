@@ -15,7 +15,7 @@ SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), NOT a.attnotn
 FROM pg_attribute a
 JOIN pg_class c ON c.oid = a.attrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = %s AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+WHERE n.nspname = %s AND c.relkind::text = ANY(%s) AND a.attnum > 0 AND NOT a.attisdropped
 ORDER BY c.relname, a.attnum
 """
 
@@ -70,10 +70,15 @@ def parse_enum_check(definition: str) -> tuple[str, tuple[str, ...]] | None:
     return (column, values) if values else None
 
 
-def introspect_schema(conn: Any, schema_name: str) -> SchemaInfo:
-    """Describe every ordinary table in `schema_name`, sorted by name."""
+def introspect_schema(conn: Any, schema_name: str, include_views: bool = False) -> SchemaInfo:
+    """Describe every ordinary table in `schema_name`, sorted by name.
+
+    `include_views=True` also lists views (the semantic layer). Off by default so the
+    plain-table prompts and the frozen baselines do not change.
+    """
+    kinds = ["r", "v"] if include_views else ["r"]
     with conn.cursor() as cur:
-        cur.execute(_COLUMNS_SQL, (schema_name,))
+        cur.execute(_COLUMNS_SQL, (schema_name, kinds))
         column_rows = cur.fetchall()
         cur.execute(_PRIMARY_KEYS_SQL, (schema_name,))
         pk_rows = cur.fetchall()

@@ -46,7 +46,11 @@ def test_bundle_has_data_manifest_requirements_and_checksum(tmp_path):
         assert "src/t2sql/generation/prompt.py" in names
         assert "requirements-train.txt" in names
         manifest = json.loads(zf.read("manifest.json"))
-    assert manifest["missing"] == ["data/training/train_25.jsonl", "data/training/train_50.jsonl"]
+    assert manifest["missing"] == [
+        "data/training/val_devlike.jsonl",
+        "data/training/train_25.jsonl",
+        "data/training/train_50.jsonl",
+    ]
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     checksum = (out / "colab_bundle.zip.sha256").read_text(encoding="utf-8")
     assert checksum.split()[0] == digest

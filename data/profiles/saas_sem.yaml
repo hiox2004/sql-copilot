@@ -1,0 +1,7 @@
+# Profile for the demo SaaS database (the one in data/schema/).
+id: saas_sem
+dialect: postgres
+schema_name: public
+dictionary: data/dictionaries/saas_sem.yaml
+# The semantic layer: the views are described as tables (see CLAUDE.md and docs/setup.md).
+include_views: true

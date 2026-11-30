@@ -34,5 +34,15 @@ def to_jsonable(value: Any) -> Any:
 
 
 def answer_to_json(answer: Any) -> dict[str, Any]:
-    """Serialise a pipeline Answer dataclass to a JSON-safe dict."""
-    return to_jsonable(dataclasses.asdict(answer))
+    """Serialise a pipeline Answer dataclass to a JSON-safe dict.
+
+    The trust fields are grouped as `trust: {state, reasons, agreement}`; `clarification` stays at
+    the top level (None unless the question needs a definition first).
+    """
+    payload = to_jsonable(dataclasses.asdict(answer))
+    payload["trust"] = {
+        "state": payload.pop("trust_state"),
+        "reasons": payload.pop("trust_reasons"),
+        "agreement": payload.pop("agreement"),
+    }
+    return payload

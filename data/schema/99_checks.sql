@@ -99,7 +99,32 @@ BEGIN
     ('email funnel degenerate (need >= 20 opened and >= 5 clicked events, and fewer opens than sends)',
      'SELECT ((count(*) FILTER (WHERE event_type = ''opened'') < 20) OR (count(*) FILTER (WHERE event_type = ''clicked'') < 5) OR (count(*) FILTER (WHERE event_type = ''opened'') >= count(*) FILTER (WHERE event_type = ''sent'')))::int FROM email_events'),
     ('too few upgrades/downgrades/reactivations (need >= 10 / 3 / 3)',
-     'SELECT ((count(*) FILTER (WHERE event_type = ''upgraded'') < 10) OR (count(*) FILTER (WHERE event_type = ''downgraded'') < 3) OR (count(*) FILTER (WHERE event_type = ''reactivated'') < 3))::int FROM subscription_events')
+     'SELECT ((count(*) FILTER (WHERE event_type = ''upgraded'') < 10) OR (count(*) FILTER (WHERE event_type = ''downgraded'') < 3) OR (count(*) FILTER (WHERE event_type = ''reactivated'') < 3))::int FROM subscription_events'),
+    -- ===== semantic views (50_semantic_views.sql) =====
+    ('v_revenue total differs from raw succeeded payments',
+     'SELECT (abs(COALESCE((SELECT sum(amount_usd) FROM v_revenue), 0) - COALESCE((SELECT sum(amount_cents) FROM payments WHERE status = ''succeeded'') / 100.0, 0)) > 0.001)::int'),
+    ('v_revenue row count differs from raw succeeded payments',
+     'SELECT (abs((SELECT count(*) FROM v_revenue) - (SELECT count(*) FROM payments WHERE status = ''succeeded'')))::int'),
+    ('v_revenue payment without an organization',
+     'SELECT count(*) FROM v_revenue WHERE org_id IS NULL'),
+    ('v_mrr total differs from raw MRR (active + past_due)',
+     'SELECT (abs(COALESCE((SELECT sum(mrr_usd) FROM v_mrr), 0) - COALESCE((SELECT sum(mrr_cents) FROM subscriptions WHERE status IN (''active'', ''past_due'')) / 100.0, 0)) > 0.001)::int'),
+    ('v_customers is not one row per organization',
+     'SELECT (count(*) <> (SELECT count(*) FROM organizations) OR count(DISTINCT org_id) <> count(*))::int FROM v_customers'),
+    ('v_customers MRR total differs from v_mrr',
+     'SELECT (abs(COALESCE((SELECT sum(mrr_usd) FROM v_customers), 0) - COALESCE((SELECT sum(mrr_usd) FROM v_mrr), 0)) > 0.001)::int'),
+    ('v_customers flags inconsistent (active must also be paying)',
+     'SELECT count(*) FROM v_customers WHERE is_active_customer AND NOT is_paying'),
+    ('organization with more than one subscription (v_customers assumes one; see the view comment)',
+     'SELECT count(*) FROM (SELECT org_id FROM subscriptions GROUP BY org_id HAVING count(*) > 1) multi'),
+    ('v_churn_events total differs from raw canceled subscriptions',
+     'SELECT (abs(COALESCE((SELECT sum(mrr_lost_usd) FROM v_churn_events), 0) - COALESCE((SELECT sum(mrr_cents) FROM subscriptions WHERE status = ''canceled'') / 100.0, 0)) > 0.001 OR (SELECT count(*) FROM v_churn_events) <> (SELECT count(*) FROM subscriptions WHERE status = ''canceled''))::int'),
+    ('v_ticket_resolution row count differs from raw resolved tickets',
+     'SELECT (abs((SELECT count(*) FROM v_ticket_resolution) - (SELECT count(*) FROM support_tickets WHERE resolved_at IS NOT NULL)))::int'),
+    ('v_ticket_resolution has a negative resolution time',
+     'SELECT count(*) FROM v_ticket_resolution WHERE hours_to_resolve < 0'),
+    ('semantic view exposes a personal-data column name (postal_code, email, full_name, salary_cents, contact_email, subject, body)',
+     'SELECT count(*) FROM information_schema.columns WHERE table_schema = ''public'' AND left(table_name, 2) = ''v_'' AND column_name IN (''postal_code'', ''email'', ''full_name'', ''salary_cents'', ''contact_email'', ''subject'', ''body'')')
   ) AS t(name, q)
   LOOP
     EXECUTE r.q INTO n;

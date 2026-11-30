@@ -1,0 +1,204 @@
+store: 1640 examples after leak filter
+[1/136] commerce_02: MATCH (4.3s)
+[2/136] commerce_03: MATCH (5.6s)
+[3/136] commerce_04: MATCH (5.1s)
+[4/136] commerce_05: MATCH (4.7s)
+[5/136] commerce_07: MATCH (4.5s)
+[6/136] commerce_08: MATCH (6.3s)
+[7/136] commerce_10: MATCH (3.4s)
+[8/136] commerce_12: MATCH (3.3s)
+[9/136] commerce_15: MATCH (3.8s)
+[10/136] commerce_17: verify (6.4s)
+[11/136] commerce_19: MATCH (4.5s)
+[12/136] commerce_20: MATCH (6.3s)
+[13/136] commerce_21: MATCH (3.5s)
+[14/136] commerce_22: MATCH (3.6s)
+[15/136] commerce_23: MATCH (6.0s)
+[16/136] commerce_25: verify (8.7s)
+[17/136] commerce_26: wrong_rows (7.3s)
+[18/136] commerce_27: verify (5.2s)
+[19/136] xp_left_campaign_leads_a: MATCH (5.5s)
+[20/136] xp_left_campaign_leads_b: MATCH (4.5s)
+[21/136] xp_left_agent_open_tickets_a: MATCH (4.9s)
+[22/136] xp_left_agent_open_tickets_b: MATCH (4.6s)
+[23/136] xp_left_product_units_a: MATCH (3.8s)
+[24/136] xp_left_product_units_b: MATCH (4.3s)
+[25/136] xp_case_enterprise_mrr_pct_a: MATCH (5.2s)
+[26/136] xp_case_enterprise_mrr_pct_b: verify (4.9s)
+[27/136] xp_case_ticket_resolved_pct_a: MATCH (4.7s)
+[28/136] xp_case_ticket_resolved_pct_b: MATCH (5.2s)
+[29/136] xp_case_won_lost_value_pct_a: MATCH (6.0s)
+[30/136] xp_case_won_lost_value_pct_b: MATCH (6.1s)
+[31/136] xp_window_running_revenue_a: wrong_rows (6.3s)
+[32/136] xp_window_running_revenue_b: wrong_rows (6.7s)
+[33/136] xp_window_orders_mom_lag_a: wrong_rows (5.8s)
+[34/136] xp_window_orders_mom_lag_b: wrong_rows (6.2s)
+[35/136] xp_tiebreak_top_countries_a: MATCH (3.3s)
+[36/136] xp_tiebreak_top_countries_b: MATCH (2.8s)
+[37/136] xp_tiebreak_top_opps_a: MATCH (4.7s)
+[38/136] xp_tiebreak_top_opps_b: MATCH (4.2s)
+[39/136] xp2_support_orgs_with_open_distinct_a: MATCH (4.2s)
+[40/136] xp2_support_orgs_with_open_distinct_b: MATCH (4.1s)
+[41/136] xp2_support_urgent_last_14_days_a: MATCH (5.8s)
+[42/136] xp2_support_urgent_last_14_days_b: MATCH (7.1s)
+[43/136] xp2_support_unsurveyed_resolved_a: MATCH (4.0s)
+[44/136] xp2_support_unsurveyed_resolved_b: MATCH (4.5s)
+[45/136] xp2_support_team_agent_reply_tickets_a: MATCH (4.2s)
+[46/136] xp2_support_team_agent_reply_tickets_b: wrong_rows (4.5s)
+[47/136] xp2_sub_mrr_dollars_by_tier_a: MATCH (4.2s)
+[48/136] xp2_sub_mrr_dollars_by_tier_b: MATCH (4.3s)
+[49/136] xp2_sub_trial_only_orgs_a: MATCH (4.8s)
+[50/136] xp2_sub_trial_only_orgs_b: MATCH (4.4s)
+[51/136] xp2_sub_past_due_only_orgs_a: MATCH (4.1s)
+[52/136] xp2_sub_past_due_only_orgs_b: MATCH (4.1s)
+[53/136] xp2_sub_net_mrr_change_events_a: MATCH (6.2s)
+[54/136] xp2_sub_net_mrr_change_events_b: MATCH (6.0s)
+[55/136] xp2_sub_overdue_open_invoices_a: MATCH (5.3s)
+[56/136] xp2_sub_overdue_open_invoices_b: MATCH (6.0s)
+[57/136] xp2_sub_revenue_this_month_a: wrong_rows (7.1s)
+[58/136] xp2_sub_revenue_this_month_b: MATCH (5.7s)
+[59/136] sales_hr_02: MATCH (6.5s)
+[60/136] sales_hr_03: MATCH (3.6s)
+[61/136] sales_hr_05: MATCH (5.9s)
+[62/136] sales_hr_07: MATCH (4.5s)
+[63/136] sales_hr_08: MATCH (4.2s)
+[64/136] sales_hr_10: MATCH (7.2s)
+[65/136] sales_hr_14: MATCH (3.1s)
+[66/136] sales_hr_17: MATCH (7.0s)
+[67/136] sales_hr_18: wrong_rows (7.5s)
+[68/136] sales_hr_19: wrong_rows (6.5s)
+[69/136] sales_hr_22: MATCH (4.2s)
+[70/136] sales_hr_23: MATCH (6.6s)
+[71/136] sales_hr_24: MATCH (6.1s)
+[72/136] sales_hr_25: MATCH (7.5s)
+[73/136] sales_hr_27: MATCH (7.0s)
+[74/136] subscriptions_01: MATCH (3.8s)
+[75/136] subscriptions_02: MATCH (4.2s)
+[76/136] subscriptions_03: wrong_rows (3.6s)
+[77/136] subscriptions_07: MATCH (5.4s)
+[78/136] subscriptions_09: MATCH (4.0s)
+[79/136] subscriptions_10: MATCH (4.4s)
+[80/136] subscriptions_11: MATCH (3.8s)
+[81/136] subscriptions_13: MATCH (4.1s)
+[82/136] subscriptions_14: wrong_rows (3.6s)
+[83/136] subscriptions_17: MATCH (4.9s)
+[84/136] subscriptions_18: MATCH (5.5s)
+[85/136] subscriptions_19: wrong_rows (6.6s)
+[86/136] subscriptions_20: MATCH (7.2s)
+[87/136] subscriptions_21: MATCH (4.9s)
+[88/136] subscriptions_22: MATCH (3.7s)
+[89/136] subscriptions_23: MATCH (6.8s)
+[90/136] subscriptions_24: MATCH (10.7s)
+[91/136] subscriptions_26: MATCH (7.4s)
+[92/136] subscriptions_27: wrong_rows (6.7s)
+[93/136] subscriptions_28: wrong_rows (8.8s)
+[94/136] subscriptions_30: wrong_rows (7.0s)
+[95/136] support_01: MATCH (4.5s)
+[96/136] support_02: MATCH (4.8s)
+[97/136] support_03: MATCH (3.3s)
+[98/136] support_04: MATCH (4.4s)
+[99/136] support_05: MATCH (5.1s)
+[100/136] support_07: MATCH (4.9s)
+[101/136] support_08: wrong_rows (5.1s)
+[102/136] support_09: MATCH (3.0s)
+[103/136] support_10: MATCH (5.4s)
+[104/136] support_12: MATCH (3.5s)
+[105/136] support_13: wrong_rows (5.9s)
+[106/136] support_14: wrong_rows (4.0s)
+[107/136] support_15: MATCH (2.8s)
+[108/136] support_16: MATCH (6.3s)
+[109/136] support_17: MATCH (4.0s)
+[110/136] support_18: MATCH (3.3s)
+[111/136] support_19: MATCH (3.9s)
+[112/136] support_20: MATCH (6.0s)
+[113/136] support_21: verify (3.5s)
+[114/136] support_22: MATCH (7.2s)
+[115/136] support_23: MATCH (5.4s)
+[116/136] support_24: wrong_rows (6.7s)
+[117/136] support_26: wrong_rows (6.5s)
+[118/136] support_28: MATCH (8.7s)
+[119/136] support_29: MATCH (6.8s)
+[120/136] support_30: MATCH (6.4s)
+[121/136] usage_02: wrong_rows (3.7s)
+[122/136] usage_05: MATCH (5.7s)
+[123/136] usage_06: wrong_rows (5.9s)
+[124/136] usage_08: guard (6.5s)
+[125/136] usage_10: verify (4.6s)
+[126/136] usage_11: wrong_rows (3.8s)
+[127/136] usage_12: MATCH (4.4s)
+[128/136] usage_13: MATCH (3.3s)
+[129/136] usage_14: MATCH (5.6s)
+[130/136] usage_15: MATCH (6.2s)
+[131/136] usage_17: MATCH (6.6s)
+[132/136] usage_18: MATCH (5.5s)
+[133/136] usage_22: MATCH (5.7s)
+[134/136] usage_27: MATCH (6.4s)
+[135/136] usage_29: wrong_rows (6.3s)
+[136/136] usage_30: MATCH (7.4s)
+{
+  "label": "rag_validate_ex3",
+  "mode": "retrieved",
+  "split": "dev",
+  "repair": false,
+  "retries": 0,
+  "prerepair": false,
+  "prerepaired": 0,
+  "prompt_version": "v3",
+  "value_hints": false,
+  "constrained_json": false,
+  "constrained_applied": 0,
+  "examples_k": 3,
+  "items_with_examples": 136,
+  "date": "2026-11-22T17:15:02+00:00",
+  "n": 136,
+  "json_valid_pct": 100.0,
+  "guard_pass_pct": 95.6,
+  "executes_pct": 94.9,
+  "execution_accuracy_pct": 77.2,
+  "by_difficulty": {
+    "easy": "23/29",
+    "hard": "26/43",
+    "medium": "56/64"
+  },
+  "latency_s": {
+    "p50": 5.1,
+    "p95": 7.42
+  },
+  "avg_prompt_tokens": 1555.0,
+  "errors": [
+    [
+      "verify:column o.name does not exist",
+      1
+    ],
+    [
+      "verify:not allowed: cannot parse the SQL: Found multiple 'WHERE' clauses. Line 1, Col: 423.\n  PARTITION BY o.org_id ORDER BY o.total_cents DESC ROWS BETWEEN ",
+      1
+    ],
+    [
+      "verify:column o.org_name does not exist",
+      1
+    ],
+    [
+      "verify:column \"subscriptions.mrr_cents\" must appear in the GROUP BY clause or be used in an aggregate function",
+      1
+    ],
+    [
+      "verify:column \"ticket_id\" does not exist",
+      1
+    ],
+    [
+      "more than one row returned by a subquery used as an expression",
+      1
+    ],
+    [
+      "verify:not allowed: table 'customer_locations' is not in the dictionary",
+      1
+    ]
+  ],
+  "store_path": "C:\\Users\\hiox2\\Desktop\\PROJECTS\\SQL_generator\\data\\training\\train.jsonl",
+  "store_sha256_12": "89139738fa8f",
+  "store_size": 13219974,
+  "selector": "lexical",
+  "git_head": "59d7172"
+}
+exit 0

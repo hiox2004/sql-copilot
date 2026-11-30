@@ -1,0 +1,555 @@
+{
+ "C1": {
+  "ok": false,
+  "question": "Which 5 countries bring in the most revenue, and how many paying organizations are in each?",
+  "sql": null,
+  "columns": [],
+  "rows": [],
+  "truncated": false,
+  "tables_used": [],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "Revenue is calculated from both orders and invoices where payment status is succeeded.",
+   "Paying organizations are defined as those with an active subscription (status = 'active')."
+  ],
+  "attempts": 3,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 35.19,
+  "error": "Could not produce a safe, valid query: column \"a.country\" must appear in the GROUP BY clause or be used in an aggregate function",
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "none",
+   "reasons": [
+    "The model did not return a usable answer."
+   ],
+   "agreement": null
+  },
+  "_secs": 35.9
+ },
+ "C2": {
+  "ok": false,
+  "question": "For each plan tier, how many paying organizations (active or past due) do we have, what is their total MRR, and how many open or pending tickets do those organizations have?",
+  "sql": null,
+  "columns": [],
+  "rows": [],
+  "truncated": false,
+  "tables_used": [],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "A paying organization is defined as one with an active or past_due subscription.",
+   "Open or pending tickets are counted per organization, aggregated by plan tier, using a LEFT JOIN to include organizations even if they have "
+  ],
+  "attempts": 3,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 32.11,
+  "error": "Could not produce a safe, valid query: not allowed: cannot parse the SQL: Invalid expression / Unexpected token. Line 1, Col: 8.\n  SELECT \u001b[4m\\\u001b[0mn  s.plan_tier, \\n  COUNT(DISTINCT s.org_id) AS paying_organizations, \\n  SUM(s.mrr_cents) / 100.0 A",
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "none",
+   "reasons": [
+    "The model did not return a usable answer."
+   ],
+   "agreement": null
+  },
+  "_secs": 32.5
+ },
+ "C3": {
+  "ok": true,
+  "question": "How many customers churned in the last 30 days by plan tier, and how much MRR did we lose?",
+  "sql": "SELECT s.plan_tier, COUNT(DISTINCT s.org_id) AS churned_customers, SUM(s.mrr_cents) / 100.0 AS lost_mrr_dollars FROM subscriptions AS s WHERE s.status = 'canceled' AND s.canceled_at >= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) - INTERVAL '30 DAYS' AND s.canceled_at <= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) GROUP BY s.plan_tier LIMIT 1000",
+  "columns": [
+   "plan_tier",
+   "churned_customers",
+   "lost_mrr_dollars"
+  ],
+  "rows": [
+   [
+    "enterprise",
+    6,
+    30000.0
+   ],
+   [
+    "free",
+    2,
+    0.0
+   ],
+   [
+    "pro",
+    6,
+    554.0
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "subscriptions"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "Churned customers are defined as organizations with a canceled subscription within the last 30 days.",
+   "MRR lost is calculated from the mrr_cents of the canceled subscriptions, converted to dollars by dividing by 100.0."
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 10.72,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "MRR includes ['canceled']; excluded by definition",
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 11.1
+ },
+ "C4": {
+  "ok": true,
+  "question": "For each country, who is our single biggest customer by revenue? Show country, customer name and revenue.",
+  "sql": "SELECT o.country, o.name, SUM(COALESCE(oa.total_cents, 0)) / 100.0 AS revenue_dollars FROM organizations AS o JOIN orders AS oa ON o.id = oa.org_id WHERE oa.status = 'completed' GROUP BY o.country, o.name ORDER BY o.country, revenue_dollars DESC LIMIT 1000",
+  "columns": [
+   "country",
+   "name",
+   "revenue_dollars"
+  ],
+  "rows": [],
+  "truncated": false,
+  "tables_used": [
+   "organizations",
+   "orders"
+  ],
+  "assumptions": [
+   "This month means the calendar month of November 2026 in UTC.",
+   "A customer is an organization, and we count organizations, not users.",
+   "Revenue is derived from completed orders (status = 'completed') as the only source of revenue linked to organizations in the schema. No invo"
+  ],
+  "attempts": 2,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 19.65,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "The query returned no rows.",
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 19.9
+ },
+ "C5": {
+  "ok": true,
+  "question": "Which enterprise customers with an active subscription have not had a successful login in the last 30 days?",
+  "sql": "SELECT DISTINCT o.name FROM organizations AS o JOIN subscriptions AS s ON o.id = s.org_id WHERE s.plan_tier = 'enterprise' AND s.status = 'active' AND NOT EXISTS(SELECT 1 FROM login_events AS le WHERE le.user_id IN (SELECT u.id FROM users AS u WHERE u.org_id = o.id) AND le.success AND le.occurred_at > CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) - INTERVAL '30 DAYS' AND le.occurred_at <= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ)) LIMIT 1000",
+  "columns": [
+   "name"
+  ],
+  "rows": [
+   [
+    "Org 11"
+   ],
+   [
+    "Org 129"
+   ],
+   [
+    "Org 13"
+   ],
+   [
+    "Org 131"
+   ],
+   [
+    "Org 148"
+   ],
+   [
+    "Org 73"
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "organizations",
+   "subscriptions",
+   "login_events",
+   "users"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "A successful login is defined by the success = true in login_events.",
+   "An enterprise customer is one with plan_tier = 'enterprise' in subscriptions and status = 'active'."
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 7.73,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 8.2
+ },
+ "C6": {
+  "ok": true,
+  "question": "What percentage of payments failed or were refunded for each payment method, worst first?",
+  "sql": "SELECT method, ROUND(CAST(100.0 * COUNT(CASE WHEN status = 'failed' OR status = 'refunded' THEN 1 END) / COUNT(*) AS DECIMAL), 2) AS failure_refund_rate FROM payments GROUP BY method ORDER BY failure_refund_rate DESC, method LIMIT 1000",
+  "columns": [
+   "method",
+   "failure_refund_rate"
+  ],
+  "rows": [
+   [
+    "paypal",
+    18.63
+   ],
+   [
+    "card",
+    18.51
+   ],
+   [
+    "bank_transfer",
+    6.32
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "payments"
+  ],
+  "assumptions": [
+   "Today is 2026-11-05 12:00 UTC",
+   "This month refers to the calendar month of today in UTC",
+   "A payment failure or refund is counted as a failed or refunded status, regardless of the method used"
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 5.11,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 5.3
+ },
+ "C7": {
+  "ok": true,
+  "question": "Show monthly revenue from June 2026 up to now, with the change in dollars from the previous month.",
+  "sql": "WITH monthly_revenue AS (SELECT DATE_TRUNC('MONTH', i.paid_at AT TIME ZONE 'UTC') AS month_start, SUM(i.amount_cents) AS revenue_cents FROM invoices AS i WHERE i.paid_at IS NOT NULL AND i.paid_at AT TIME ZONE 'UTC' >= '2026-06-01 00:00:00+00' AND i.paid_at AT TIME ZONE 'UTC' <= '2026-11-05 12:00:00+00' GROUP BY 1) SELECT CAST(month_start AS DATE) AS month, ROUND(revenue_cents / 100.0, 2) AS revenue_dollars, LAG(revenue_cents, 1) OVER (ORDER BY month_start) AS prev_month_revenue_cents, ROUND((revenue_cents - LAG(revenue_cents, 1) OVER (ORDER BY month_start)) / NULLIF(LAG(revenue_cents, 1) OVER (ORDER BY month_start), 0), 2) AS revenue_change_dollars FROM monthly_revenue ORDER BY month_start LIMIT 1000",
+  "columns": [
+   "month",
+   "revenue_dollars",
+   "prev_month_revenue_cents",
+   "revenue_change_dollars"
+  ],
+  "rows": [
+   [
+    "2026-06-01",
+    121610.0,
+    null,
+    null
+   ],
+   [
+    "2026-07-01",
+    152596.0,
+    12161000,
+    0.0
+   ],
+   [
+    "2026-08-01",
+    150383.0,
+    15259600,
+    0.0
+   ],
+   [
+    "2026-09-01",
+    147743.0,
+    15038300,
+    0.0
+   ],
+   [
+    "2026-10-01",
+    150720.0,
+    14774300,
+    0.0
+   ],
+   [
+    "2026-11-01",
+    50030.0,
+    15072000,
+    0.0
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "invoices"
+  ],
+  "assumptions": [
+   "This month means the calendar month of today in UTC, which is November 2026.",
+   "Monthly revenue is calculated from invoices with paid_at timestamps in the UTC month range from June 1, 2026 to November 5, 2026.",
+   "Revenue change is computed in dollars from the previous month, using the difference in cents divided by 100.0, and rounded to two decimal pl"
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 12.68,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 13.0
+ },
+ "C8": {
+  "ok": true,
+  "question": "What is our MRR right now, how much of it is from past-due subscriptions, and what share is that?",
+  "sql": "SELECT SUM(CASE WHEN status = 'active' THEN mrr_cents ELSE 0 END) / 100.0 AS active_mrr_dollars, SUM(CASE WHEN status = 'past_due' THEN mrr_cents ELSE 0 END) / 100.0 AS past_due_mrr_dollars, ROUND((SUM(CASE WHEN status = 'past_due' THEN mrr_cents ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN status = 'active' THEN mrr_cents ELSE 0 END) + SUM(CASE WHEN status = 'past_due' THEN mrr_cents ELSE 0 END), 0)), 2) AS past_due_mrr_share FROM subscriptions WHERE status IN ('active', 'past_due') LIMIT 1000",
+  "columns": [
+   "active_mrr_dollars",
+   "past_due_mrr_dollars",
+   "past_due_mrr_share"
+  ],
+  "rows": [
+   [
+    122586.0,
+    3900.0,
+    3.08
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "subscriptions"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "MRR is calculated from active and past-due subscriptions as per business rules.",
+   "The share of past-due MRR is computed as a percentage of total MRR (active + past-due), avoiding division by zero with NULLIF."
+  ],
+  "attempts": 2,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 21.53,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 21.8
+ },
+ "C9": {
+  "ok": true,
+  "question": "Which industries have more than 5 customers, and what is the average MRR per customer in each?",
+  "sql": "SELECT o.industry, AVG(s.mrr_cents) / 100.0 AS avg_mrr_dollars, COUNT(DISTINCT o.id) AS customer_count FROM organizations AS o JOIN subscriptions AS s ON o.id = s.org_id WHERE s.status = 'active' GROUP BY o.industry HAVING COUNT(DISTINCT o.id) > 5 ORDER BY avg_mrr_dollars DESC LIMIT 1000",
+  "columns": [
+   "industry",
+   "avg_mrr_dollars",
+   "customer_count"
+  ],
+  "rows": [
+   [
+    "health",
+    2079.6,
+    10
+   ],
+   [
+    "logistics",
+    1340.9333333333334,
+    15
+   ],
+   [
+    "media",
+    1201.9615384615386,
+    26
+   ],
+   [
+    "fintech",
+    1115.1333333333334,
+    15
+   ],
+   [
+    "education",
+    1037.9444444444443,
+    18
+   ],
+   [
+    "retail",
+    883.2352941176471,
+    17
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "organizations",
+   "subscriptions"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "Only active subscriptions are considered for MRR and customer count, as per business rules.",
+   "A customer is an organization, so we count distinct org_id per industry, not users or other entities."
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 46368.58,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "Hard warning: MRR counts only active subscriptions; past_due should count too.",
+    "MRR filters status to ['active']; definition is active and past_due",
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 46366.7
+ },
+ "C10": {
+  "ok": true,
+  "question": "What is the average time to resolve tickets in hours by category, for tickets created in the last 90 days?",
+  "sql": "SELECT AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 3600.0) AS avg_resolve_hours_by_category FROM support_tickets WHERE resolved_at IS NOT NULL AND created_at >= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) - MAKE_INTERVAL(days => 90) AND created_at <= CAST('2026-11-05 12:00:00+00' AS TIMESTAMPTZ) GROUP BY category LIMIT 1000",
+  "columns": [
+   "avg_resolve_hours_by_category"
+  ],
+  "rows": [
+   [
+    58.34516095588542
+   ],
+   [
+    55.61450661947665
+   ],
+   [
+    57.967849645943076
+   ],
+   [
+    60.55009893352924
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "support_tickets"
+  ],
+  "assumptions": [
+   "This month means the calendar month of 2026-11-05 in UTC.",
+   "The time period for tickets is the last 90 days from today (2026-11-05 12:00:00+00).",
+   "Only tickets with a resolved_at timestamp are considered for resolution time calculation, and the difference is computed in hours."
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 13.9,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 14.4
+ },
+ "C11": {
+  "ok": true,
+  "question": "Show our 5 biggest accounts and what they pay.",
+  "sql": "WITH org_rev AS (SELECT o.id AS org_id, SUM(p.amount_cents) AS revenue_cents FROM organizations AS o JOIN subscriptions AS sub ON o.id = sub.org_id JOIN invoices AS inv ON sub.id = inv.subscription_id JOIN payments AS p ON inv.id = p.invoice_id WHERE p.status = 'succeeded' GROUP BY o.id), shares AS (SELECT org_id, revenue_cents, ROUND(100.0 * revenue_cents / SUM(revenue_cents) OVER (), 2) AS share_percent, ROW_NUMBER() OVER (ORDER BY revenue_cents DESC, org_id ASC) AS rn FROM org_rev) SELECT o.name AS customer, ROUND(s.revenue_cents / 100.0, 2) AS revenue_dollars, s.share_percent FROM shares AS s JOIN organizations AS o ON o.id = s.org_id WHERE s.rn <= 5 ORDER BY s.rn ASC LIMIT 1000",
+  "columns": [
+   "customer",
+   "revenue_dollars",
+   "share_percent"
+  ],
+  "rows": [
+   [
+    "Org 131",
+    232000.0,
+    11.1
+   ],
+   [
+    "Org 148",
+    165000.0,
+    7.89
+   ],
+   [
+    "Org 86",
+    142500.0,
+    6.82
+   ],
+   [
+    "Org 10",
+    140000.0,
+    6.7
+   ],
+   [
+    "Org 30",
+    136000.0,
+    6.51
+   ]
+  ],
+  "truncated": false,
+  "tables_used": [
+   "organizations",
+   "subscriptions",
+   "invoices",
+   "payments"
+  ],
+  "assumptions": [
+   "This month is November 2026 in UTC, as today is 2026-11-05 12:00 UTC.",
+   "Revenue is calculated from successful payments linked to subscriptions via invoices.",
+   "The five biggest accounts are defined by total revenue from all successful payments, ranked in descending order of revenue, with ties broken"
+  ],
+  "attempts": 1,
+  "fallback": false,
+  "prerepaired": false,
+  "seconds": 9.96,
+  "error": null,
+  "examples_used": 3,
+  "sample_seconds": 0.0,
+  "clarification": null,
+  "trust": {
+   "state": "check",
+   "reasons": [
+    "Agreement was not measured, so this answer is not confident."
+   ],
+   "agreement": null
+  },
+  "_secs": 10.4
+ }
+}

@@ -146,12 +146,54 @@ def chat(
     )
 
 
+_BACKSLASH = chr(92)
+_ESCAPE_LETTERS = frozenset("nrt")  # the two-character sequences a model sometimes emits
+
+
+def normalise_sql_escapes(sql: str) -> str:
+    """Turn a literal backslash + n, r or t (two characters) outside quotes into one space.
+
+    Some replies carry SQL line breaks as the two characters backslash-n instead of a real newline,
+    which sqlglot cannot parse. Anything inside single or double quotes is left alone, and SQL
+    without such sequences is returned unchanged.
+    """
+    if _BACKSLASH not in sql:
+        return sql
+    out: list[str] = []
+    quote: str | None = None  # the quote character we are inside, if any
+    i = 0
+    while i < len(sql):
+        ch = sql[i]
+        if (
+            quote is None
+            and ch == _BACKSLASH
+            and i + 1 < len(sql)
+            and sql[i + 1] in _ESCAPE_LETTERS
+        ):
+            out.append(" ")
+            i += 2
+            continue
+        if ch in ("'", '"'):
+            if quote is None:
+                quote = ch
+            elif quote == ch:
+                quote = None  # a doubled quote closes and reopens, so the state stays right
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def parse_model_json(text: str) -> dict[str, Any] | None:
-    """Parse the model's reply; return None when it is not a JSON object with a string `sql`."""
+    """Parse the model's reply; return None when it is not a JSON object with a string `sql`.
+
+    The one shared extraction point (production, eval and repair all go through it), so the
+    literal-escape fix in `normalise_sql_escapes` applies to every path alike.
+    """
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
         return None
     if not isinstance(data, dict) or not isinstance(data.get("sql"), str):
         return None
+    data["sql"] = normalise_sql_escapes(data["sql"])
     return data

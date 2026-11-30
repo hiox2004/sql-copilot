@@ -58,13 +58,67 @@ def rows_to_csv(columns: list[str], rows: list[list[Any]]) -> bytes:
     return buffer.getvalue().encode("utf-8")
 
 
+TRUST_BADGES: dict[str, tuple[str, str]] = {
+    "confident": ("Confident", "green"),
+    "check": ("Check this", "orange"),
+    "none": ("Could not answer", "gray"),
+}
+AGREEMENT_NOT_MEASURED = "Agreement was not measured, so this answer is not confident."
+_NOT_A_FLAG = ("Only ", "Agreement was not measured")
+
+
+def trust_sentence(state: str, reasons: list[str], agreement: float | None) -> str:
+    """One short line under the badge. A flag reason wins over the agreement wording."""
+    if state == "confident":
+        return "All sampled answers agree and no checks were raised."
+    if state == "none":
+        return reasons[0] if reasons else "No query was produced."
+    flags = [r for r in reasons if not r.startswith(_NOT_A_FLAG)]
+    if flags:
+        return flags[0]
+    if agreement is not None and agreement < 1.0:
+        return "The model gave different answers when asked again."
+    return AGREEMENT_NOT_MEASURED
+
+
+def trust_view(result: dict) -> dict:
+    """Badge label, colour (a Streamlit colour name), sentence and reasons for one answer.
+
+    A result without a `trust` block (older API, or a withheld answer) is read as 'check' when it
+    ran and 'none' when it did not, so an unknown state never looks confident.
+    """
+    trust = result.get("trust") or {}
+    state = trust.get("state") or ("check" if result.get("ok") else "none")
+    if state not in TRUST_BADGES:
+        state = "check"
+    reasons = [str(r) for r in trust.get("reasons") or []]
+    agreement = trust.get("agreement")
+    label, colour = TRUST_BADGES[state]
+    return {
+        "state": state,
+        "label": label,
+        "colour": colour,
+        "sentence": trust_sentence(state, reasons, agreement),
+        "reasons": reasons,
+    }
+
+
+def clarification_text(result: dict) -> str | None:
+    """The one clarifying question for the user, or None."""
+    text = result.get("clarification")
+    return str(text) if text else None
+
+
 def detail_lines(result: dict) -> list[str]:
     """Plain facts about how the answer was made, for the Details tab."""
     lines = [
         f"Tables used: {', '.join(result.get('tables_used') or []) or 'none'}",
         f"Model attempts: {result.get('attempts', 0)}",
+        f"Examples used: {result.get('examples_used', 0)}",
         f"Time: {seconds_text(float(result.get('seconds', 0.0)))}",
     ]
+    if result.get("sample_seconds"):
+        lines.append(f"Extra checks took: {seconds_text(float(result['sample_seconds']))}")
     if result.get("prerepaired"):
         lines.append("The SQL was fixed automatically by a rule (no extra model call).")
     elif result.get("attempts", 0) > 1:

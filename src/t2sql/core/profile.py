@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated
 
 import yaml
-from pydantic import BaseModel, ConfigDict, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, ValidationError
 
 _Name = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-z][a-z0-9_]*$", max_length=64)]
 
@@ -20,6 +20,8 @@ class Profile(BaseModel):
     dialect: _Name
     schema_name: _Name  # the database schema to read (a namespace), usually "public"
     dictionary: Annotated[str, StringConstraints(strict=True, min_length=1)]  # repo-relative path
+    # True when the schema's views (the semantic layer) are described to the model as tables.
+    include_views: StrictBool = False
 
 
 def load_profile(path: Path) -> Profile:

@@ -5,7 +5,11 @@ dictionary, walks the foreign-key graph and fills pattern templates. Personal-da
 columns are never used. Dates are anchored to the pinned "today", never to the clock.
 """
 
+import difflib
+import functools
 import random
+import re
+import zlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -37,6 +41,68 @@ _DATE_STEMS = {
     "opened": "open date",
 }
 _MASS_NOUN_ENDINGS = ("usage", "history", "pricing", "engagement", "adoption")
+
+# Output and table alias vocabularies. Templates write markers (<n>, <v>, <c>, <p>, <g>); add()
+# replaces them with a choice made from crc32 of the candidate itself, so the same candidate
+# always gets the same names and no single alias dominates the pool.
+COUNT_ALIASES = ("n", "cnt", "row_count", "num_rows", "total_count")
+VALUE_ALIASES = ("total", "amount", "total_value", "sum_value")
+AVG_ALIASES = ("average", "avg_value", "mean_value", "avg_amount")
+TABLE_ALIASES = (
+    ("c", "p", "g"),
+    ("t", "o", "k"),
+    ("s", "v", "d"),
+    ("a", "b", "e"),
+    ("r", "q", "j"),
+)
+SINGLE_TABLE_TEMPLATE_CAP = 25  # rows kept per single-table template in the training pool
+
+# Children whose join shapes are weighted up (golden joins lean on these tables).
+_PRIORITY_CHILDREN = frozenset(
+    {
+        "support_tickets",
+        "payments",
+        "ticket_comments",
+        "csat_surveys",
+        "invoices",
+        "orders",
+        "subscriptions",
+    }
+)
+# Scope of money/volume tables (CLAUDE.md definitions): successful payments, paid invoices/orders.
+_SCOPE = {
+    "payments": ("status", "succeeded", "successful"),
+    "invoices": ("status", "paid", "paid"),
+    "orders": ("status", "paid", "paid"),
+}
+
+
+def _fill(question: str, sql: str, pattern: str, tables: tuple[str, ...]) -> tuple[str, str]:
+    """Replace the alias markers with names chosen from the candidate's own key (crc32)."""
+    key = f"{pattern}|{'|'.join(tables)}|{sql}"
+    names = {
+        "<n>": COUNT_ALIASES[zlib.crc32(key.encode()) % len(COUNT_ALIASES)],
+        "<v>": VALUE_ALIASES[zlib.crc32(("v" + key).encode()) % len(VALUE_ALIASES)],
+        "<a>": AVG_ALIASES[zlib.crc32(("a" + key).encode()) % len(AVG_ALIASES)],
+    }
+    triple = TABLE_ALIASES[zlib.crc32(("t" + key).encode()) % len(TABLE_ALIASES)]
+    names.update({"<c>": triple[0], "<p>": triple[1], "<g>": triple[2]})
+    spare = [x for x in ("h", "m", "w", "z", "y") if x not in triple]
+    names["<h>"] = spare[zlib.crc32(("h" + key).encode()) % len(spare)]
+    for marker, name in names.items():
+        question = question.replace(marker, name)
+        sql = sql.replace(marker, name)
+    # Without LIMIT the sort order does not change the rows, so ASC is used unless the
+    # question asks for a ranking (most, top, highest...). Spreads the DESC idiom out.
+    sql = re.sub(r"GROUP BY ([^,\s]+), \1(?=[ ,]|$)", r"GROUP BY \1", sql)
+    if " LIMIT " not in sql and not _ORDER_WORDS.search(question):
+        sql = re.sub(r"ORDER BY (\S+) DESC", r"ORDER BY \1 ASC", sql)
+    return question, sql
+
+
+def template_row_cap(cand: "Candidate") -> int | None:
+    """Max training rows per template: 25 for single-table templates, no cap for joins."""
+    return SINGLE_TABLE_TEMPLATE_CAP if len(set(cand.tables)) == 1 else None
 
 
 def humanise(col: str) -> str:
@@ -126,6 +192,7 @@ class _Ctx:
         return self.rng.choice(options)
 
     def add(self, q: str, sql: str, pattern: str, *tables: str) -> None:
+        q, sql = _fill(q, sql, pattern, tuple(tables))
         self.out.append(Candidate(q, sql, pattern, tuple(tables)))
 
 
@@ -196,10 +263,10 @@ def _simple(ctx: _Ctx, t: TableInfo) -> None:
                 f"How many {n} are there?",
                 f"Count the {n}.",
                 f"What is the total number of {n}?",
-                f"How many {n} are there? Return the count as n.",
+                f"How many {n} are there? Return the count as <n>.",
             ]
         ),
-        f"SELECT COUNT(*) AS n FROM {t.name}",
+        f"SELECT COUNT(*) AS <n> FROM {t.name}",
         "count",
         t.name,
     )
@@ -214,7 +281,7 @@ def _simple(ctx: _Ctx, t: TableInfo) -> None:
                     f"Number of {n} with {w} '{v}'",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = '{v}'",
+            f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} = '{v}'",
             "filtered_count",
             t.name,
         )
@@ -224,11 +291,11 @@ def _simple(ctx: _Ctx, t: TableInfo) -> None:
                     f"How many {n} are there per {w}?",
                     f"Break down {n} by {w}.",
                     f"Count of {n} for each {w}",
-                    f"Show each {w} with its count of {n}, as n.",
+                    f"Show each {w} with its count of {n}, as <n>.",
                 ]
             ),
-            f"SELECT {c.name}, COUNT(*) AS n FROM {t.name} "
-            f"GROUP BY {c.name} ORDER BY n DESC, {c.name}",
+            f"SELECT {c.name}, COUNT(*) AS <n> FROM {t.name} "
+            f"GROUP BY {c.name} ORDER BY <n> DESC, {c.name}",
             "group_count",
             t.name,
         )
@@ -299,7 +366,7 @@ def _measure_patterns(ctx: _Ctx, t: TableInfo) -> None:
                     f"Number of {n} whose {w} falls in the last {days} days",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {t.name} "
+            f"SELECT COUNT(*) AS <n> FROM {t.name} "
             f"WHERE {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' "
             f"AND {ts.name} <= {PINNED_NOW}",
             "last_n_days",
@@ -313,7 +380,7 @@ def _measure_patterns(ctx: _Ctx, t: TableInfo) -> None:
                     f"Show the number of {n} for each month of {w}.",
                 ]
             ),
-            f"SELECT to_char(date_trunc('month', {ts.name}), 'YYYY-MM') AS month, COUNT(*) AS n "
+            f"SELECT to_char(date_trunc('month', {ts.name}), 'YYYY-MM') AS month, COUNT(*) AS <n> "
             f"FROM {t.name} WHERE {ts.name} IS NOT NULL GROUP BY 1 ORDER BY 1",
             "month_bucket",
             t.name,
@@ -340,9 +407,9 @@ def _join_patterns(ctx: _Ctx, t: TableInfo) -> None:
                         f"List the 5 {pn} with the most {n}.",
                     ]
                 ),
-                f"SELECT p.{lab}, COUNT(*) AS n FROM {t.name} c "
-                f"JOIN {parent.name} p ON c.{fkc} = p.{rc} "
-                f"GROUP BY p.{lab}, p.{rc} ORDER BY n DESC, p.{lab} ASC LIMIT 5",
+                f"SELECT <p>.{lab}, COUNT(*) AS <n> FROM {t.name} <c> "
+                f"JOIN {parent.name} <p> ON <c>.{fkc} = <p>.{rc} "
+                f"GROUP BY <p>.{lab}, <p>.{rc} ORDER BY <n> DESC, <p>.{lab} ASC LIMIT 5",
                 "fk_join",
                 t.name,
                 parent.name,
@@ -355,8 +422,8 @@ def _join_patterns(ctx: _Ctx, t: TableInfo) -> None:
                     f"Number of {pn} without {n}",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {parent.name} p WHERE NOT EXISTS "
-            f"(SELECT 1 FROM {t.name} c WHERE c.{fkc} = p.{rc})",
+            f"SELECT COUNT(*) AS <n> FROM {parent.name} <p> WHERE NOT EXISTS "
+            f"(SELECT 1 FROM {t.name} <c> WHERE <c>.{fkc} = <p>.{rc})",
             "anti_join",
             parent.name,
             t.name,
@@ -365,13 +432,13 @@ def _join_patterns(ctx: _Ctx, t: TableInfo) -> None:
         ctx.add(
             ctx.phrase(
                 [
-                    f"Which {pn} have more than {k} {n}? Show the top 20.",
-                    f"List {pn} with over {k} {n}, top 20.",
+                    f"Which {pn} have more than {k} {n}? Show the first 20 by id, with the count.",
+                    f"List {pn} with over {k} {n}, first 20 by id.",
                     f"{pn.capitalize()} that have more than {k} {n}",
                 ]
             ),
-            f"SELECT {fkc}, COUNT(*) AS n FROM {t.name} WHERE {fkc} IS NOT NULL "
-            f"GROUP BY {fkc} HAVING COUNT(*) > {k} ORDER BY n DESC, {fkc} ASC LIMIT 20",
+            f"SELECT {fkc}, COUNT(*) AS <n> FROM {t.name} WHERE {fkc} IS NOT NULL "
+            f"GROUP BY {fkc} HAVING COUNT(*) > {k} ORDER BY {fkc} ASC LIMIT 20",
             "having",
             t.name,
         )
@@ -394,10 +461,10 @@ def _join_patterns(ctx: _Ctx, t: TableInfo) -> None:
                         f"Count {n} per {gn} (via {pn}).",
                     ]
                 ),
-                f"SELECT g.{glab}, COUNT(*) AS n FROM {t.name} c "
-                f"JOIN {parent.name} p ON c.{fkc} = p.{rc} "
-                f"JOIN {gp.name} g ON p.{gcol} = g.{grc} "
-                f"GROUP BY g.{glab}, g.{grc} ORDER BY n DESC, g.{glab} ASC LIMIT 20",
+                f"SELECT <g>.{glab}, COUNT(*) AS <n> FROM {t.name} <c> "
+                f"JOIN {parent.name} <p> ON <c>.{fkc} = <p>.{rc} "
+                f"JOIN {gp.name} <g> ON <p>.{gcol} = <g>.{grc} "
+                f"GROUP BY <g>.{glab}, <g>.{grc} ORDER BY <n> DESC, <g>.{glab} ASC LIMIT 20",
                 "two_hop_join",
                 t.name,
                 parent.name,
@@ -410,7 +477,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
     P, add = ctx.phrase, ctx.add
     add(
         P([f"How many {n} have {w} {v}?", f"Count the {n} whose {w} is {v}."]),
-        f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = '{v}'",
+        f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} = '{v}'",
         "filtered_count",
         t.name,
     )
@@ -421,7 +488,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
                 f"Count {n} whose {w} is set (not NULL) and is not {v}.",
             ]
         ),
-        f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} <> '{v}'",
+        f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} <> '{v}'",
         "negation",
         t.name,
     )
@@ -434,13 +501,13 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
                     f"Count {n} with {w} neither {a} nor {b}.",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} NOT IN ('{a}', '{b}')",
+            f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} NOT IN ('{a}', '{b}')",
             "negation",
             t.name,
         )
         add(
             P([f"How many {n} have {w} {a} or {b}?", f"Count {n} with {w} {a} or {b}."]),
-            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} IN ('{a}', '{b}')",
+            f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} IN ('{a}', '{b}')",
             "multi_filter",
             t.name,
         )
@@ -452,7 +519,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
     )
     add(
         P([f"How many different {w} values do {n} have?", f"Number of distinct {w} in {n}."]),
-        f"SELECT COUNT(DISTINCT {c.name}) AS n FROM {t.name}",
+        f"SELECT COUNT(DISTINCT {c.name}) AS <n> FROM {t.name}",
         "distinct_count",
         t.name,
     )
@@ -463,8 +530,8 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
                 f"Top 3 {w} of {n} by count.",
             ]
         ),
-        f"SELECT {c.name}, COUNT(*) AS n FROM {t.name} WHERE {c.name} IS NOT NULL "
-        f"GROUP BY {c.name} ORDER BY n DESC, {c.name} ASC LIMIT 3",
+        f"SELECT {c.name}, COUNT(*) AS <n> FROM {t.name} WHERE {c.name} IS NOT NULL "
+        f"GROUP BY {c.name} ORDER BY <n> DESC, {c.name} ASC LIMIT 3",
         "group_count",
         t.name,
     )
@@ -502,7 +569,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
                     f"Count {n} where {w} is {v} and {mw}{sfx} is above the overall average.",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = '{v}' "
+            f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} = '{v}' "
             f"AND {expr_of(m)} > (SELECT AVG({expr_of(m)}) FROM {t.name})",
             "multi_filter",
             t.name,
@@ -516,7 +583,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
                     f"Count {n} where {w} is {v} and {tw} is within the past {days} days.",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = '{v}' "
+            f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} = '{v}' "
             f"AND {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' AND {ts.name} <= {PINNED_NOW}",
             "multi_filter",
             t.name,
@@ -533,7 +600,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
                         f"Count {n} where {w} is {v} {op.lower()} {w2} is {v2}.",
                     ]
                 ),
-                f"SELECT COUNT(*) AS n FROM {t.name} "
+                f"SELECT COUNT(*) AS <n> FROM {t.name} "
                 f"WHERE {c.name} = '{v}' {op} {c2.name} = '{v2}'",
                 "multi_filter",
                 t.name,
@@ -572,7 +639,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
                     f"Count {n} with {mw}{sfx} above the average.",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {t.name} "
+            f"SELECT COUNT(*) AS <n> FROM {t.name} "
             f"WHERE {expr_of(m)} > (SELECT AVG({expr_of(m)}) FROM {t.name})",
             "multi_filter",
             t.name,
@@ -604,20 +671,20 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
             adj = w[3:] if w.startswith("is ") else w
             add(
                 P([f"How many {n} are {adj}?", f"Count the {n} that are {adj}."]),
-                f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = TRUE",
+                f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} = TRUE",
                 "boolean_filter",
                 t.name,
             )
             add(
                 P([f"How many {n} are not {adj}?", f"Count the {n} that are not {adj}."]),
-                f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} = FALSE",
+                f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} = FALSE",
                 "boolean_filter",
                 t.name,
             )
         if c.nullable:
             add(
                 P([f"How many {n} have no {w}?", f"Count {n} where {w} is missing."]),
-                f"SELECT COUNT(*) AS n FROM {t.name} WHERE {c.name} IS NULL",
+                f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} IS NULL",
                 "negation",
                 t.name,
             )
@@ -629,7 +696,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
                         f"Count distinct {w} of {n}.",
                     ]
                 ),
-                f"SELECT COUNT(DISTINCT {c.name}) AS n FROM {t.name}",
+                f"SELECT COUNT(DISTINCT {c.name}) AS <n> FROM {t.name}",
                 "distinct_count",
                 t.name,
             )
@@ -639,7 +706,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         w = ctx.words(fkc)
         add(
             P([f"How many distinct {w} appear in {n}?", f"Number of different {w} among {n}."]),
-            f"SELECT COUNT(DISTINCT {fkc}) AS n FROM {t.name}",
+            f"SELECT COUNT(DISTINCT {fkc}) AS <n> FROM {t.name}",
             "distinct_count",
             t.name,
         )
@@ -653,7 +720,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
                     f"Count {n} with {w} before the last {days} days.",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {t.name} "
+            f"SELECT COUNT(*) AS <n> FROM {t.name} "
             f"WHERE {col} < {PINNED_NOW} - INTERVAL '{days} days'",
             "time_window",
             t.name,
@@ -665,7 +732,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
                     f"Count {n} with {w} in the current calendar month.",
                 ]
             ),
-            f"SELECT COUNT(*) AS n FROM {t.name} WHERE {col} >= {month} "
+            f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {col} >= {month} "
             f"AND {col} < {month} + INTERVAL '1 month'",
             "time_window",
             t.name,
@@ -689,14 +756,14 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
                     f"Monthly count of {n} by {w}, latest 12 months.",
                 ]
             ),
-            f"SELECT to_char(date_trunc('month', {col}), 'YYYY-MM') AS month, COUNT(*) AS n "
+            f"SELECT to_char(date_trunc('month', {col}), 'YYYY-MM') AS month, COUNT(*) AS <n> "
             f"FROM {t.name} WHERE {col} IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 12",
             "month_bucket",
             t.name,
         )
         add(
             P([f"How many {n} per year by {w}?", f"Yearly count of {n} based on {w}."]),
-            f"SELECT EXTRACT(YEAR FROM {col})::int AS year, COUNT(*) AS n FROM {t.name} "
+            f"SELECT EXTRACT(YEAR FROM {col})::int AS year, COUNT(*) AS <n> FROM {t.name} "
             f"WHERE {col} IS NOT NULL GROUP BY 1 ORDER BY 1",
             "month_bucket",
             t.name,
@@ -723,8 +790,8 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                         f"Count {pn} that have {_a(singular(n))} whose {w} is {v}.",
                     ]
                 ),
-                f"SELECT COUNT(*) AS n FROM {parent.name} p WHERE EXISTS (SELECT 1 FROM "
-                f"{t.name} c WHERE c.{fkc} = p.{rc} AND c.{c.name} = '{v}')",
+                f"SELECT COUNT(*) AS <n> FROM {parent.name} <p> WHERE EXISTS (SELECT 1 FROM "
+                f"{t.name} <c> WHERE <c>.{fkc} = <p>.{rc} AND <c>.{c.name} = '{v}')",
                 "exists_filter",
                 parent.name,
                 t.name,
@@ -736,17 +803,18 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                         f"Top 5 {pn} by number of {n} where {w} is {v}.",
                     ]
                 ),
-                f"SELECT p.{lab}, COUNT(*) AS n FROM {t.name} c JOIN {parent.name} p "
-                f"ON c.{fkc} = p.{rc} WHERE c.{c.name} = '{v}' "
-                f"GROUP BY p.{lab}, p.{rc} ORDER BY n DESC, p.{lab} ASC LIMIT 5",
+                f"SELECT <p>.{lab}, COUNT(*) AS <n> FROM {t.name} <c> JOIN {parent.name} <p> "
+                f"ON <c>.{fkc} = <p>.{rc} WHERE <c>.{c.name} = '{v}' "
+                f"GROUP BY <p>.{lab}, <p>.{rc} ORDER BY <n> DESC, <p>.{lab} ASC LIMIT 5",
                 "fk_join",
                 t.name,
                 parent.name,
             )
         add(
             P([f"Top 10 {pn} by number of {n}, with counts.", f"Which 10 {pn} have the most {n}?"]),
-            f"SELECT p.{lab}, COUNT(*) AS n FROM {t.name} c JOIN {parent.name} p "
-            f"ON c.{fkc} = p.{rc} GROUP BY p.{lab}, p.{rc} ORDER BY n DESC, p.{lab} ASC LIMIT 10",
+            f"SELECT <p>.{lab}, COUNT(*) AS <n> FROM {t.name} <c> JOIN {parent.name} <p> "
+            f"ON <c>.{fkc} = <p>.{rc} GROUP BY <p>.{lab}, <p>.{rc} "
+            f"ORDER BY <n> DESC, <p>.{lab} ASC LIMIT 10",
             "fk_join",
             t.name,
             parent.name,
@@ -758,8 +826,8 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                     f"Top 10 {pn} ids by {n} count, only those with over 1 {n}.",
                 ]
             ),
-            f"SELECT {fkc}, COUNT(*) AS n FROM {t.name} WHERE {fkc} IS NOT NULL "
-            f"GROUP BY {fkc} HAVING COUNT(*) > 1 ORDER BY n DESC, {fkc} ASC LIMIT 10",
+            f"SELECT {fkc}, COUNT(*) AS <n> FROM {t.name} WHERE {fkc} IS NOT NULL "
+            f"GROUP BY {fkc} HAVING COUNT(*) > 1 ORDER BY <n> DESC, {fkc} ASC LIMIT 10",
             "having",
             t.name,
         )
@@ -773,8 +841,8 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
             glab = _label(ctx, gp) or _pk(ctx, gp) or fk2.ref_columns[0]
             gn, gcol, grc = ctx.noun(gp.name), fk2.columns[0], fk2.ref_columns[0]
             base = (
-                f"FROM {t.name} c JOIN {parent.name} p ON c.{fkc} = p.{rc} "
-                f"JOIN {gp.name} g ON p.{gcol} = g.{grc}"
+                f"FROM {t.name} <c> JOIN {parent.name} <p> ON <c>.{fkc} = <p>.{rc} "
+                f"JOIN {gp.name} <g> ON <p>.{gcol} = <g>.{grc}"
             )
             tabs = (t.name, parent.name, gp.name)
             add(
@@ -784,8 +852,8 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                         f"Which 10 {gn} have the most {n} through their {pn}?",
                     ]
                 ),
-                f"SELECT g.{glab}, COUNT(*) AS n {base} GROUP BY g.{glab}, g.{grc} "
-                f"ORDER BY n DESC, g.{glab} ASC LIMIT 10",
+                f"SELECT <g>.{glab}, COUNT(*) AS <n> {base} GROUP BY <g>.{glab}, <g>.{grc} "
+                f"ORDER BY <n> DESC, <g>.{glab} ASC LIMIT 10",
                 "two_hop_join",
                 *tabs,
             )
@@ -796,7 +864,7 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                         f"Count {gn} that have {_a(singular(n))} via {pn}.",
                     ]
                 ),
-                f"SELECT COUNT(DISTINCT g.{grc}) AS n {base}",
+                f"SELECT COUNT(DISTINCT <g>.{grc}) AS <n> {base}",
                 "two_hop_join",
                 *tabs,
             )
@@ -809,15 +877,15 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                             f"Which 5 {gn} have the most {w} {v} {n} through their {pn}?",
                         ]
                     ),
-                    f"SELECT g.{glab}, COUNT(*) AS n {base} WHERE c.{c.name} = '{v}' "
-                    f"GROUP BY g.{glab}, g.{grc} ORDER BY n DESC, g.{glab} ASC LIMIT 5",
+                    f"SELECT <g>.{glab}, COUNT(*) AS <n> {base} WHERE <c>.{c.name} = '{v}' "
+                    f"GROUP BY <g>.{glab}, <g>.{grc} ORDER BY <n> DESC, <g>.{glab} ASC LIMIT 5",
                     "two_hop_join",
                     *tabs,
                 )
             for m in _measures(ctx, t)[:2]:
                 _, unit = _value_expr(m)
                 mw = ctx.words(m.name) + (f" in {unit}" if unit else "")
-                expr = f"c.{m.name} / 100.0" if unit else f"c.{m.name}"
+                expr = f"<c>.{m.name} / 100.0" if unit else f"<c>.{m.name}"
                 add(
                     P(
                         [
@@ -825,8 +893,8 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                             f"Which 5 {gn} have the highest total {mw} across {n} via {pn}?",
                         ]
                     ),
-                    f"SELECT g.{glab}, ROUND(SUM({expr}), 2) AS total {base} "
-                    f"GROUP BY g.{glab}, g.{grc} ORDER BY total DESC, g.{glab} ASC LIMIT 5",
+                    f"SELECT <g>.{glab}, ROUND(SUM({expr}), 2) AS total {base} "
+                    f"GROUP BY <g>.{glab}, <g>.{grc} ORDER BY total DESC, <g>.{glab} ASC LIMIT 5",
                     "two_hop_join",
                     *tabs,
                 )
@@ -951,6 +1019,599 @@ def _metric_patterns(ctx: _Ctx) -> None:
                     )
 
 
+def _where(clauses: list[str]) -> str:
+    return f" WHERE {' AND '.join(clauses)}" if clauses else ""
+
+
+def _join_mix(ctx: _Ctx, t: TableInfo) -> None:
+    """Join shapes the first generator lacked: aggregate per group, filter on the joined table,
+    HAVING, ORDER BY + LIMIT, LEFT JOIN anti-join, COUNT(DISTINCT), 3-table chains with a
+    grandparent filter and time-window joins. Priority children get every kind; others get two.
+    Questions state the scope (successful/paid), NULL handling and tie rule."""
+    n = ctx.noun(t.name)
+    P, add = ctx.phrase, ctx.add
+    priority = t.name in _PRIORITY_CHILDREN
+    pk = _pk(ctx, t)
+    scope = _SCOPE.get(t.name)
+    scope_clause, sw = "", ""
+    if scope and any(c.name == scope[0] for c in t.columns):
+        scope_clause = f"<c>.{scope[0]} = '{scope[1]}'"
+        sw = scope[2] + " "
+    ms = [m for m in _measures(ctx, t) if "mrr" not in m.name]
+    for fk in _single_fks(t):
+        if fk.ref_table == t.name or fk.ref_table not in ctx.schema.table_names:
+            continue
+        if ctx.pii(t.name, fk.columns[0]):
+            continue
+        parent = ctx.schema.table(fk.ref_table)
+        pn, fkc, rc = ctx.noun(parent.name), fk.columns[0], fk.ref_columns[0]
+        lab = _label(ctx, parent) or _pk(ctx, parent) or rc
+        frm = f"FROM {t.name} <c> JOIN {parent.name} <p> ON <c>.{fkc} = <p>.{rc}"
+        base_where = [scope_clause] if scope_clause else []
+        for m in ms[: 2 if priority else 1]:
+            _, unit = _value_expr(m)
+            expr = f"<c>.{m.name} / 100.0" if unit else f"<c>.{m.name}"
+            mw, sfx = ctx.words(m.name), (f" in {unit}" if unit else "")
+            k = P([5, 10])
+            add(
+                P(
+                    [
+                        f"Top {k} {pn} by total {mw}{sfx} of {sw}{n}; NULL {mw} values are "
+                        f"ignored, ties by {lab}."
+                    ]
+                ),
+                f"SELECT <p>.{lab}, ROUND(SUM({expr}), 2) AS <v> {frm}{_where(base_where)} "
+                f"GROUP BY <p>.{lab}, <p>.{rc} ORDER BY <v> DESC NULLS LAST, <p>.{lab} ASC "
+                f"LIMIT {k}",
+                "join_top_n",
+                t.name,
+                parent.name,
+            )
+            add(
+                P(
+                    [
+                        f"For each {singular(pn)}, the average {mw}{sfx} of {sw}{n}; "
+                        "NULL values are skipped. "
+                        f"Show {lab} and <a>, highest first, top 20."
+                    ]
+                ),
+                f"SELECT <p>.{lab}, ROUND(AVG({expr}), 2) AS <a> {frm}{_where(base_where)} "
+                f"GROUP BY <p>.{lab}, <p>.{rc} ORDER BY <a> DESC NULLS LAST, <p>.{lab} ASC "
+                "LIMIT 20",
+                "join_agg",
+                t.name,
+                parent.name,
+            )
+        for pe in _enums(ctx, parent)[: None if priority else 1]:
+            v = ctx.rng.choice(pe.enum_values)
+            pw = ctx.words(pe.name)
+            add(
+                P(
+                    [
+                        f"How many {sw}{n} belong to {_a(singular(pn))} whose {pw} is {v}?",
+                        f"Count {sw}{n} linked to {pn} with {pw} {v}.",
+                    ]
+                ),
+                f"SELECT COUNT(*) AS <n> {frm}" + _where(base_where + [f"<p>.{pe.name} = '{v}'"]),
+                "join_filter_parent",
+                t.name,
+                parent.name,
+            )
+        if not priority:
+            continue
+        k = P([2, 3, 5])
+        add(
+            P(
+                [
+                    f"Which {pn} have at least {k} {sw}{n}? Show the first 20 by {lab}, with "
+                    "the count as <n>."
+                ]
+            ),
+            f"SELECT <p>.{lab}, COUNT(*) AS <n> {frm}{_where(base_where)} "
+            f"GROUP BY <p>.{lab}, <p>.{rc} HAVING COUNT(*) >= {k} "
+            f"ORDER BY <p>.{lab} ASC LIMIT 20",
+            "join_having",
+            t.name,
+            parent.name,
+        )
+        if pk:
+            add(
+                P(
+                    [
+                        f"How many {pn} have zero {n} rows at all? Count every "
+                        f"{singular(pn)}, including ones with no match."
+                    ]
+                ),
+                f"SELECT COUNT(*) AS <n> FROM {parent.name} <p> LEFT JOIN {t.name} <c> "
+                f"ON <c>.{fkc} = <p>.{rc} WHERE <c>.{pk} IS NULL",
+                "join_left_anti",
+                t.name,
+                parent.name,
+            )
+        for ec in _enums(ctx, t)[:1]:
+            ew = ctx.words(ec.name)
+            add(
+                P(
+                    [
+                        f"For each {pn}, how many different {ew} values do its {sw}{n} have? "
+                        f"Show {lab} and <n>, most first, ties by {lab}, top 10."
+                    ]
+                ),
+                f"SELECT <p>.{lab}, COUNT(DISTINCT <c>.{ec.name}) AS <n> {frm}"
+                f"{_where(base_where)} GROUP BY <p>.{lab}, <p>.{rc} "
+                f"ORDER BY <n> DESC, <p>.{lab} ASC LIMIT 10",
+                "join_distinct",
+                t.name,
+                parent.name,
+            )
+        add(
+            P(
+                [
+                    f"How many different {pn} have at least one {sw}{n}?",
+                    f"Count the {pn} that have any {sw}{n}, each {singular(pn)} once.",
+                ]
+            ),
+            f"SELECT COUNT(DISTINCT <p>.{rc}) AS <n> {frm}{_where(base_where)}",
+            "join_distinct",
+            t.name,
+            parent.name,
+        )
+        for fk2 in _single_fks(parent):
+            if fk2.ref_table in (t.name, parent.name):
+                continue
+            if fk2.ref_table not in ctx.schema.table_names:
+                continue
+            gp = ctx.schema.table(fk2.ref_table)
+            gcol, grc = fk2.columns[0], fk2.ref_columns[0]
+            for ge in _enums(ctx, gp)[:1]:
+                gv = ctx.rng.choice(ge.enum_values)
+                add(
+                    P(
+                        [
+                            f"How many {sw}{n} come through a {singular(pn)} whose "
+                            f"{ctx.words(ge.name)} is {gv}?"
+                        ]
+                    ),
+                    f"SELECT COUNT(*) AS <n> {frm} JOIN {gp.name} <g> "
+                    f"ON <p>.{gcol} = <g>.{grc}" + _where(base_where + [f"<g>.{ge.name} = '{gv}'"]),
+                    "join_chain_filter",
+                    t.name,
+                    parent.name,
+                    gp.name,
+                )
+        for fk2 in _single_fks(parent):
+            if fk2.ref_table in (t.name, parent.name):
+                continue
+            if fk2.ref_table not in ctx.schema.table_names:
+                continue
+            gp = ctx.schema.table(fk2.ref_table)
+            grc, gcol = fk2.ref_columns[0], fk2.columns[0]
+            glab = _label(ctx, gp) or _pk(ctx, gp) or grc
+            gn = ctx.noun(gp.name)
+            chain = f"{frm} JOIN {gp.name} <g> ON <p>.{gcol} = <g>.{grc}"
+            tabs = (t.name, parent.name, gp.name)
+            add(
+                P(
+                    [
+                        f"For each {gn}, how many {sw}{n} come through its {pn}? Show "
+                        f"{glab} and <n>, most first, ties by {glab}, top 10."
+                    ]
+                ),
+                f"SELECT <g>.{glab}, COUNT(*) AS <n> {chain}{_where(base_where)} "
+                f"GROUP BY <g>.{glab}, <g>.{grc} ORDER BY <n> DESC, <g>.{glab} ASC LIMIT 10",
+                "join_chain_count",
+                *tabs,
+            )
+            if ms:
+                _, unit = _value_expr(ms[0])
+                expr = f"<c>.{ms[0].name} / 100.0" if unit else f"<c>.{ms[0].name}"
+                mw, sfx = ctx.words(ms[0].name), (f" in {unit}" if unit else "")
+                add(
+                    P(
+                        [
+                            f"Top 5 {gn} by total {mw}{sfx} of {sw}{n} through their {pn}; NULL "
+                            f"values are ignored, ties by {glab}."
+                        ]
+                    ),
+                    f"SELECT <g>.{glab}, ROUND(SUM({expr}), 2) AS <v> {chain}"
+                    f"{_where(base_where)} GROUP BY <g>.{glab}, <g>.{grc} "
+                    f"ORDER BY <v> DESC NULLS LAST, <g>.{glab} ASC LIMIT 5",
+                    "join_chain_sum",
+                    *tabs,
+                )
+            add(
+                P(
+                    [
+                        f"How many {gn} have at least one {sw}{n} through their {pn}? Count "
+                        "each one once."
+                    ]
+                ),
+                f"SELECT COUNT(DISTINCT <g>.{grc}) AS <n> {chain}{_where(base_where)}",
+                "join_chain_distinct",
+                *tabs,
+            )
+        for ts in _times(ctx, t)[:1]:
+            days, tw = P(_WINDOWS), ctx.words(ts.name)
+            window = [
+                f"<c>.{ts.name} >= {PINNED_NOW} - INTERVAL '{days} days'",
+                f"<c>.{ts.name} <= {PINNED_NOW}",
+            ]
+            add(
+                P(
+                    [
+                        f"Top 10 {pn} by number of {sw}{n} with {_a(tw)} in the last {days} "
+                        f"days; ties by {lab}."
+                    ]
+                ),
+                f"SELECT <p>.{lab}, COUNT(*) AS <n> {frm}"
+                + _where(base_where + window)
+                + f" GROUP BY <p>.{lab}, <p>.{rc} ORDER BY <n> DESC, <p>.{lab} ASC LIMIT 10",
+                "join_time_window",
+                t.name,
+                parent.name,
+            )
+
+
+_CHAIN_ALIASES = ("<c>", "<p>", "<g>", "<h>")
+# Question words that ask for an ordering: only these keep a DESC sort (see _fill).
+_ORDER_WORDS = re.compile(
+    r"\b(most|highest|largest|top|first|descending|biggest|latest|newest|rank|ranked|sorted|"
+    r"fewest|lowest)\b",
+    re.IGNORECASE,
+)
+_BUSINESS_JOINS = (
+    (
+        "Top 10 organizations by MRR (monthly recurring revenue: active and past_due "
+        "subscriptions only; trialing and canceled excluded), ties by name, as name and "
+        "mrr_dollars.",
+        "SELECT o.name, ROUND(SUM(s.mrr_cents) / 100.0, 2) AS mrr_dollars FROM subscriptions s "
+        "JOIN organizations o ON s.org_id = o.id WHERE s.status IN ('active', 'past_due') "
+        "GROUP BY o.name, o.id ORDER BY mrr_dollars DESC NULLS LAST, o.name ASC LIMIT 10",
+        ("subscriptions", "organizations"),
+    ),
+    (
+        "MRR by industry, counting only active and past_due subscriptions; show industry and "
+        "mrr_dollars, ties by industry.",
+        "SELECT o.industry, ROUND(SUM(s.mrr_cents) / 100.0, 2) AS mrr_dollars FROM subscriptions s "
+        "JOIN organizations o ON s.org_id = o.id WHERE s.status IN ('active', 'past_due') "
+        "GROUP BY o.industry ORDER BY mrr_dollars DESC NULLS LAST, o.industry ASC",
+        ("subscriptions", "organizations"),
+    ),
+    (
+        "How many customers are active? A customer is an organization with at least one "
+        "subscription whose status is exactly active (past_due does not count).",
+        "SELECT COUNT(DISTINCT o.id) AS active_customers FROM subscriptions s "
+        "JOIN organizations o ON s.org_id = o.id WHERE s.status = 'active'",
+        ("subscriptions", "organizations"),
+    ),
+    (
+        "Top 5 organizations by revenue in dollars: succeeded payments on their orders only "
+        "(failed and refunded payments excluded), ties by name.",
+        "SELECT g.name, ROUND(SUM(p.amount_cents) / 100.0, 2) AS revenue_dollars FROM payments p "
+        "JOIN orders o ON p.order_id = o.id JOIN organizations g ON o.org_id = g.id "
+        "WHERE p.status = 'succeeded' GROUP BY g.name, g.id "
+        "ORDER BY revenue_dollars DESC NULLS LAST, g.name ASC LIMIT 5",
+        ("payments", "orders", "organizations"),
+    ),
+    (
+        "Revenue in dollars per organization from succeeded payments on invoices (payments "
+        "that failed or were refunded are excluded); show name and revenue_dollars, ties by name.",
+        "SELECT g.name, ROUND(SUM(p.amount_cents) / 100.0, 2) AS revenue_dollars FROM payments p "
+        "JOIN invoices i ON p.invoice_id = i.id JOIN subscriptions s ON i.subscription_id = s.id "
+        "JOIN organizations g ON s.org_id = g.id WHERE p.status = 'succeeded' "
+        "GROUP BY g.name, g.id ORDER BY revenue_dollars DESC NULLS LAST, g.name ASC LIMIT 10",
+        ("payments", "invoices", "subscriptions", "organizations"),
+    ),
+    (
+        "Top 10 organizations by open tickets, where open tickets means status open or pending; "
+        "ties by name. Show name and open_tickets.",
+        "SELECT g.name, COUNT(*) AS open_tickets FROM support_tickets t "
+        "JOIN organizations g ON t.org_id = g.id WHERE t.status IN ('open', 'pending') "
+        "GROUP BY g.name, g.id ORDER BY open_tickets DESC, g.name ASC LIMIT 10",
+        ("support_tickets", "organizations"),
+    ),
+    (
+        "Open tickets (status open or pending) per support agent id, as agent_id and "
+        "open_tickets; agents with no open ticket are left out.",
+        "SELECT a.id AS agent_id, COUNT(*) AS open_tickets FROM support_tickets t "
+        "JOIN support_agents a ON t.assigned_agent_id = a.id "
+        "WHERE t.status IN ('open', 'pending') GROUP BY a.id "
+        "ORDER BY open_tickets DESC, a.id ASC",
+        ("support_tickets", "support_agents"),
+    ),
+)
+
+
+def _fk_paths(ctx: _Ctx, start: TableInfo, max_depth: int) -> list[tuple]:
+    """FK chains from `start` upward: each step is (from_table, fk_col, to_table, ref_col)."""
+    paths: list[tuple] = []
+
+    def go(path: list, cur: TableInfo, visited: frozenset) -> None:
+        if path:
+            paths.append(tuple(path))
+        if len(path) >= max_depth:
+            return
+        for fk in _single_fks(cur):
+            ref = fk.ref_table
+            if ref in visited or ref not in ctx.schema.table_names:
+                continue
+            if ctx.pii(cur.name, fk.columns[0]):
+                continue
+            step = (cur.name, fk.columns[0], ref, fk.ref_columns[0])
+            go(path + [step], ctx.schema.table(ref), visited | {ref})
+
+    go([], start, frozenset({start.name}))
+    return paths
+
+
+def _chain_block(ctx: _Ctx, t: TableInfo) -> None:
+    """Joins over 2-4 tables along FK paths: counts, filters on two tables, HAVING with tie rule,
+    sums, ratios and distinct counts. Priority children walk 3 hops, others 2."""
+    P, add = ctx.phrase, ctx.add
+    priority = t.name in _PRIORITY_CHILDREN
+    scope = _SCOPE.get(t.name)
+    scope_clause, sw = "", ""
+    if scope and any(c.name == scope[0] for c in t.columns):
+        scope_clause = f"<c>.{scope[0]} = '{scope[1]}'"
+        sw = scope[2] + " "
+    base_where = [scope_clause] if scope_clause else []
+    child_enums = _enums(ctx, t)
+    ms = [m for m in _measures(ctx, t) if "mrr" not in m.name]
+    pk = _pk(ctx, t)
+    for path in _fk_paths(ctx, t, 3 if priority else 2):
+        aliases = _CHAIN_ALIASES[: len(path) + 1]
+        frm = f"FROM {path[0][0]} <c>"
+        for i, (_ft, fc, tt, rc) in enumerate(path):
+            frm += f" JOIN {tt} {aliases[i + 1]} ON {aliases[i]}.{fc} = {aliases[i + 1]}.{rc}"
+        term = ctx.schema.table(path[-1][2])
+        last = aliases[-1]
+        tlab = _label(ctx, term) or _pk(ctx, term) or path[-1][3]
+        tkey = path[-1][3]
+        tables = tuple([t.name] + [p[2] for p in path])
+        tn = ctx.noun(term.name)
+        sn = ctx.noun(t.name)
+        term_enums = _enums(ctx, term)
+        for te, tv in [(e, v) for e in term_enums[:2] for v in e.enum_values]:
+            tw = ctx.words(te.name)
+            clause = f"{last}.{te.name} = '{tv}'"
+            add(
+                P([f"How many {sw}{sn} have {_a(singular(tn))} whose {tw} is {tv}?",
+                   f"Count {sw}{sn} reached through {tn} with {tw} {tv}."]),
+                f"SELECT COUNT(*) AS <n> {frm}{_where(base_where + [clause])}",
+                "chain_filter", *tables,
+            )  # fmt: skip
+            add(
+                P([f"Show the first 10 {tn} by {tlab} that have {sw}{sn} where {tw} is {tv}, "
+                   f"with the count as <n>; ties by {tlab}."]),
+                f"SELECT {last}.{tlab}, COUNT(*) AS <n> {frm}"
+                f"{_where(base_where + [clause])} GROUP BY {last}.{tlab}, {last}.{tkey} "
+                f"ORDER BY {last}.{tlab} ASC LIMIT 10",
+                "chain_filter_top", *tables,
+            )  # fmt: skip
+            for ce, cv in [(e, v) for e in child_enums[:2] for v in e.enum_values]:
+                add(
+                    P([f"How many {sw}{sn} have {ctx.words(ce.name)} {cv} and sit under "
+                       f"{_a(singular(tn))} with {tw} {tv}?"]),
+                    f"SELECT COUNT(*) AS <n> {frm}"
+                    + _where(base_where + [f"<c>.{ce.name} = '{cv}'", clause]),
+                    "chain_two_filters", *tables,
+                )  # fmt: skip
+        k = P([2, 3, 5])
+        add(
+            P([f"Which {tn} have at most {k} {sw}{sn}? Show {tlab} and <n>, fewest first, "
+               f"ties by {tlab}, top 20."]),
+            f"SELECT {last}.{tlab}, COUNT(*) AS <n> {frm}{_where(base_where)} "
+            f"GROUP BY {last}.{tlab}, {last}.{tkey} HAVING COUNT(*) <= {k} "
+            f"ORDER BY <n> ASC, {last}.{tlab} ASC LIMIT 20",
+            "chain_having", *tables,
+        )  # fmt: skip
+        for m in ms[:1]:
+            _, unit = _value_expr(m)
+            expr = f"<c>.{m.name} / 100.0" if unit else f"<c>.{m.name}"
+            mw, sfx = ctx.words(m.name), (f" in {unit}" if unit else "")
+            add(
+                P([f"Top 5 {tn} by total {mw}{sfx} of {sw}{sn}; NULL values are ignored, "
+                   f"ties by {tlab}."]),
+                f"SELECT {last}.{tlab}, ROUND(SUM({expr}), 2) AS <v> {frm}"
+                f"{_where(base_where)} GROUP BY {last}.{tlab}, {last}.{tkey} "
+                f"ORDER BY <v> DESC NULLS LAST, {last}.{tlab} ASC LIMIT 5",
+                "chain_sum", *tables,
+            )  # fmt: skip
+        for ce in child_enums[:1]:
+            cv = ctx.rng.choice(ce.enum_values)
+            add(
+                P([f"For each {singular(tn)}, what percent of {sw}{sn} have "
+                   f"{ctx.words(ce.name)} {cv}? "
+                   f"Show {tlab} and pct, rounded to 2 decimals, ties by {tlab}, top 10."]),
+                f"SELECT {last}.{tlab}, ROUND(100.0 * SUM(CASE WHEN <c>.{ce.name} = '{cv}' "
+                f"THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 2) AS pct {frm}"
+                f"{_where(base_where)} GROUP BY {last}.{tlab}, {last}.{tkey} "
+                f"ORDER BY {last}.{tlab} ASC LIMIT 10",
+                "chain_ratio", *tables,
+            )  # fmt: skip
+        for te in term_enums[:2]:
+            add(
+                P([f"Count {sw}{sn} for each {ctx.words(te.name)} of the {tn}; any row order is "
+                   "fine."]),
+                f"SELECT {last}.{te.name}, COUNT(*) AS <n> {frm}{_where(base_where)} "
+                f"GROUP BY {last}.{te.name}",
+                "chain_by_enum", *tables,
+            )  # fmt: skip
+        add(
+            P([f"Which {tn} have at least {k} {sw}{sn}? Show the first 20 by {tlab}, with the "
+               "count as <n>."]),
+            f"SELECT {last}.{tlab}, COUNT(*) AS <n> {frm}{_where(base_where)} "
+            f"GROUP BY {last}.{tlab}, {last}.{tkey} HAVING COUNT(*) >= {k} "
+            f"ORDER BY {last}.{tlab} ASC LIMIT 20",
+            "chain_having_asc", *tables,
+        )  # fmt: skip
+        for ce in child_enums[:2]:
+            for te in term_enums[:2]:
+                add(
+                    P([f"For each {tn}, count {sw}{sn} by {ctx.words(ce.name)} and by "
+                       f"{ctx.words(te.name)}; list every pair, any row order."]),
+                    f"SELECT {last}.{te.name}, <c>.{ce.name}, COUNT(*) AS <n> {frm}"
+                    f"{_where(base_where)} GROUP BY {last}.{te.name}, <c>.{ce.name}",
+                    "chain_crosstab", *tables,
+                )  # fmt: skip
+        add(
+            P([f"For each {tn}, the number of {sw}{sn}, listed as {tlab} and <n>; the order of "
+               "rows does not matter."]),
+            f"SELECT {last}.{tlab}, COUNT(*) AS <n> {frm}{_where(base_where)} "
+            f"GROUP BY {last}.{tlab}, {last}.{tkey}",
+            "chain_group_noorder", *tables,
+        )  # fmt: skip
+        for m in ms[:1]:
+            _, unit = _value_expr(m)
+            expr = f"<c>.{m.name} / 100.0" if unit else f"<c>.{m.name}"
+            mw, sfx = ctx.words(m.name), (f" in {unit}" if unit else "")
+            add(
+                P([f"Bottom 5 {tn} by total {mw}{sfx} of {sw}{sn}, lowest first; NULL totals "
+                   f"sort last, ties by {tlab}."]),
+                f"SELECT {last}.{tlab}, ROUND(SUM({expr}), 2) AS <v> {frm}"
+                f"{_where(base_where)} GROUP BY {last}.{tlab}, {last}.{tkey} "
+                f"ORDER BY <v> ASC, {last}.{tlab} ASC LIMIT 5",
+                "chain_sum_bottom", *tables,
+            )  # fmt: skip
+        if pk:
+            for te in term_enums[:1]:
+                tv = ctx.rng.choice(te.enum_values)
+                add(
+                    P([f"How many different {sn} reach {_a(singular(tn))} whose "
+                       f"{ctx.words(te.name)} is "
+                       f"{tv}? Count each {sn} once."]),
+                    f"SELECT COUNT(DISTINCT <c>.{pk}) AS <n> {frm}"
+                    + _where(base_where + [f"{last}.{te.name} = '{tv}'"]),
+                    "chain_distinct", *tables,
+                )  # fmt: skip
+
+
+def _business_joins(ctx: _Ctx) -> None:
+    """Joins whose question names a defined term (CLAUDE.md): MRR, revenue, active customer,
+    open tickets. Only added when the tables exist in the schema."""
+    names = ctx.schema.table_names
+    for question, sql, tables in _BUSINESS_JOINS:
+        if all(t in names for t in tables):
+            ctx.add(question, sql, "business_join", *tables)
+
+
+def _structure_kinds(ctx: _Ctx, t: TableInfo) -> None:
+    """Join shapes with other clause mixes (EXISTS on a third table, anti-join with a filter,
+    COUNT DISTINCT + HAVING, MIN/MAX date per group, AVG threshold, CASE counts, scalar joins).
+    Each adds skeletons the chain kinds do not reach."""
+    P, add = ctx.phrase, ctx.add
+    priority = t.name in _PRIORITY_CHILDREN
+    pk = _pk(ctx, t)
+    scope = _SCOPE.get(t.name)
+    scope_clause, sw = "", ""
+    if scope and any(c.name == scope[0] for c in t.columns):
+        scope_clause = f"<c>.{scope[0]} = '{scope[1]}'"
+        sw = scope[2] + " "
+    base_where = [scope_clause] if scope_clause else []
+    sn = ctx.noun(t.name)
+    child_enums = _enums(ctx, t)
+    times = _times(ctx, t)
+    ms = [m for m in _measures(ctx, t) if "mrr" not in m.name]
+    for path in _fk_paths(ctx, t, 2 if priority else 1):
+        aliases = _CHAIN_ALIASES[: len(path) + 1]
+        frm = f"FROM {path[0][0]} <c>"
+        for i, (_ft, fc, tt, rc) in enumerate(path):
+            frm += f" JOIN {tt} {aliases[i + 1]} ON {aliases[i]}.{fc} = {aliases[i + 1]}.{rc}"
+        term = ctx.schema.table(path[-1][2])
+        last = aliases[-1]
+        tlab = _label(ctx, term) or _pk(ctx, term) or path[-1][3]
+        tkey = path[-1][3]
+        tn = ctx.noun(term.name)
+        tables = tuple([t.name] + [p[2] for p in path])
+        visited = set(tables)
+        # 1. correlated EXISTS on a third table reached from the terminal table
+        if len(path) == 1:
+            for fk3 in _single_fks(term):
+                if fk3.ref_table in visited or fk3.ref_table not in ctx.schema.table_names:
+                    continue
+                x = ctx.schema.table(fk3.ref_table)
+                add(
+                    P([f"How many {sw}{sn} sit under {_a(singular(tn))} that also has "
+                       f"{_a(singular(ctx.noun(x.name)))} record?"]),
+                    f"SELECT COUNT(*) AS <n> {frm} WHERE EXISTS (SELECT 1 FROM {x.name} <h> "
+                    f"WHERE <h>.{fk3.ref_columns[0]} = {last}.{fk3.columns[0]})"
+                    + "".join(f" AND {w}" for w in base_where),
+                    "join_exists_third", *tables, x.name,
+                )  # fmt: skip
+                break
+        # 2. anti-join: parents with no child row matching a child filter
+        if len(path) == 1 and child_enums:
+            ce = child_enums[0]
+            cv = ctx.rng.choice(ce.enum_values)
+            add(
+                P([f"List {tn} with no {sw}{sn} where {ctx.words(ce.name)} is {cv}; show "
+                   f"{tlab} and ties by {tlab}, first 10."]),
+                f"SELECT <c>.{tlab} FROM {path[0][2]} <c> WHERE NOT EXISTS (SELECT 1 FROM "
+                f"{t.name} <h> WHERE <h>.{path[0][1]} = <c>.{path[0][3]} "
+                f"AND <h>.{ce.name} = '{cv}') ORDER BY <c>.{tlab} ASC LIMIT 10",
+                "join_anti_filtered", t.name, path[0][2],
+            )  # fmt: skip
+        # 3. COUNT DISTINCT per group with HAVING
+        if pk:
+            k = P([2, 3])
+            add(
+                P([f"For each {singular(tn)}, how many distinct {sn} records does it have? "
+                   f"Keep only groups with at least {k}; show {tlab} and <n>, ties by {tlab}."]),
+                f"SELECT {last}.{tlab}, COUNT(DISTINCT <c>.{pk}) AS <n> {frm}"
+                f"{_where(base_where)} GROUP BY {last}.{tlab}, {last}.{tkey} "
+                f"HAVING COUNT(DISTINCT <c>.{pk}) >= {k}",
+                "join_distinct_having", *tables,
+            )  # fmt: skip
+        # 4. MIN / MAX date per group, ordered by the group label
+        for ts in times[:1]:
+            tw = ctx.words(ts.name)
+            add(
+                P([f"For each {singular(tn)}, the earliest and latest {tw} among its {sn}: "
+                   f"columns {tlab}, first_at, last_at; ties by {tlab}, first 10."]),
+                f"SELECT {last}.{tlab}, MIN(<c>.{ts.name}) AS first_at, "
+                f"MAX(<c>.{ts.name}) AS last_at {frm}"
+                f"{_where(base_where + [f'<c>.{ts.name} IS NOT NULL'])} "
+                f"GROUP BY {last}.{tlab}, {last}.{tkey} ORDER BY {last}.{tlab} ASC LIMIT 10",
+                "join_minmax_date", *tables,
+            )  # fmt: skip
+        # 5. AVG per group with a threshold (non-negative measures only)
+        for m in ms[:1]:
+            _, unit = _value_expr(m)
+            expr = f"<c>.{m.name} / 100.0" if unit else f"<c>.{m.name}"
+            mw = ctx.words(m.name) + (f" in {unit}" if unit else "")
+            add(
+                P([f"For each {singular(tn)}, the average {mw} of its {sn}, keeping only groups "
+                   f"whose average is above zero; show {tlab} and <a>, ties by {tlab}."]),
+                f"SELECT {last}.{tlab}, ROUND(AVG({expr}), 2) AS <a> {frm}"
+                f"{_where(base_where)} GROUP BY {last}.{tlab}, {last}.{tkey} "
+                f"HAVING AVG({expr}) > 0",
+                "join_avg_threshold", *tables,
+            )  # fmt: skip
+        # 6. CASE buckets per group (no ORDER BY)
+        for ce in child_enums[:1]:
+            cv = ctx.rng.choice(ce.enum_values)
+            add(
+                P([f"For each {singular(tn)}, count {sw}{sn} with {ctx.words(ce.name)} {cv} as "
+                   f"<n> and the rest as other_n; columns {tlab}, <n>, other_n."]),
+                f"SELECT {last}.{tlab}, SUM(CASE WHEN <c>.{ce.name} = '{cv}' THEN 1 ELSE 0 END) "
+                f"AS <n>, SUM(CASE WHEN <c>.{ce.name} = '{cv}' THEN 0 ELSE 1 END) AS other_n "
+                f"{frm}{_where(base_where)} GROUP BY {last}.{tlab}, {last}.{tkey}",
+                "join_case_bucket", *tables,
+            )  # fmt: skip
+        # 7. scalar aggregate over the join (no GROUP BY)
+        for m in ms[:1]:
+            _, unit = _value_expr(m)
+            expr = f"<c>.{m.name} / 100.0" if unit else f"<c>.{m.name}"
+            unit_sfx = f" in {unit}" if unit else ""
+            add(
+                P([f"What is the overall average {ctx.words(m.name)}{unit_sfx} of {sw}{sn} "
+                   "that belong to "
+                   f"{_a(singular(tn))}? NULL values are skipped."]),
+                f"SELECT ROUND(AVG({expr}), 2) AS <a> {frm}{_where(base_where)}",
+                "join_scalar_avg", *tables,
+            )  # fmt: skip
+
+
 def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
     """Window functions, CASE expressions, LEFT JOIN + COALESCE, NOT EXISTS with filter,
     COUNT(DISTINCT) per group, percent-of-total, top-1 per group, quarter buckets.
@@ -969,13 +1630,13 @@ def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
                 [
                     f"Split {n} with a non-NULL {mw}{sfx} into above_average (strictly greater "
                     f"than the average {mw}{sfx}) and at_or_below_average (all others): columns "
-                    "bucket, n.",
+                    "bucket, <n>.",
                     f"Count {n} with a non-NULL {mw}{sfx} by whether it is strictly greater "
-                    "than the average, as bucket (above_average or at_or_below_average) and n.",
+                    "than the average, as bucket (above_average or at_or_below_average) and <n>.",
                 ]
             ),
             f"SELECT CASE WHEN {expr_of(m)} > (SELECT AVG({expr_of(m)}) FROM {t.name}) "
-            f"THEN 'above_average' ELSE 'at_or_below_average' END AS bucket, COUNT(*) AS n "
+            f"THEN 'above_average' ELSE 'at_or_below_average' END AS bucket, COUNT(*) AS <n> "
             f"FROM {t.name} WHERE {m.name} IS NOT NULL GROUP BY 1 ORDER BY 1",
             "case_bucket",
             t.name,
@@ -1057,12 +1718,12 @@ def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
             P(
                 [
                     f"How many {n} per calendar quarter by {tw}, latest 8 quarters: columns "
-                    "quarter and n.",
-                    f"Quarterly count of {n} based on {tw}, as quarter and n, newest first.",
+                    "quarter and <n>.",
+                    f"Quarterly count of {n} based on {tw}, as quarter and <n>, newest first.",
                 ]
             ),
             "SELECT to_char(date_trunc('quarter', " + ts.name + "), 'YYYY\"Q\"Q') AS quarter, "
-            f"COUNT(*) AS n FROM {t.name} WHERE {ts.name} IS NOT NULL "
+            f"COUNT(*) AS <n> FROM {t.name} WHERE {ts.name} IS NOT NULL "
             "GROUP BY 1 ORDER BY 1 DESC LIMIT 8",
             "quarter_bucket",
             t.name,
@@ -1104,12 +1765,12 @@ def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
                 P(
                     [
                         f"For each {w}, how many distinct {fw} appear in {n}: columns {c.name} "
-                        "and n.",
-                        f"Count of different {fw} per {w} among {n}, as n.",
+                        "and <n>.",
+                        f"Count of different {fw} per {w} among {n}, as <n>.",
                     ]
                 ),
-                f"SELECT {c.name}, COUNT(DISTINCT {fkc}) AS n FROM {t.name} "
-                f"WHERE {c.name} IS NOT NULL GROUP BY {c.name} ORDER BY n DESC, {c.name} ASC",
+                f"SELECT {c.name}, COUNT(DISTINCT {fkc}) AS <n> FROM {t.name} "
+                f"WHERE {c.name} IS NOT NULL GROUP BY {c.name} ORDER BY <n> DESC, {c.name} ASC",
                 "distinct_per_group",
                 t.name,
             )
@@ -1128,9 +1789,9 @@ def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
                     f"Count {n} for every {singular(pn)}, zero if none: {lab} and n.",
                 ]
             ),
-            f"SELECT p.{lab}, COALESCE(x.n, 0) AS n FROM {parent.name} p LEFT JOIN "
-            f"(SELECT {fkc} AS pid, COUNT(*) AS n FROM {t.name} WHERE {fkc} IS NOT NULL "
-            f"GROUP BY {fkc}) x ON x.pid = p.{rc} ORDER BY n ASC, p.{rc} ASC LIMIT 10",
+            f"SELECT <p>.{lab}, COALESCE(x.<n>, 0) AS <n> FROM {parent.name} <p> LEFT JOIN "
+            f"(SELECT {fkc} AS pid, COUNT(*) AS <n> FROM {t.name} WHERE {fkc} IS NOT NULL "
+            f"GROUP BY {fkc}) x ON x.pid = <p>.{rc} ORDER BY <n> ASC, <p>.{rc} ASC LIMIT 10",
             "left_join_zero",
             parent.name,
             t.name,
@@ -1145,12 +1806,90 @@ def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
                             f"Count {pn} with no {n} where {w} is {v}.",
                         ]
                     ),
-                    f"SELECT COUNT(*) AS n FROM {parent.name} p WHERE NOT EXISTS (SELECT 1 "
-                    f"FROM {t.name} c WHERE c.{fkc} = p.{rc} AND c.{c.name} = '{v}')",
+                    f"SELECT COUNT(*) AS <n> FROM {parent.name} <p> WHERE NOT EXISTS (SELECT 1 "
+                    f"FROM {t.name} <c> WHERE <c>.{fkc} = <p>.{rc} AND <c>.{c.name} = '{v}')",
                     "anti_join_filter",
                     parent.name,
                     t.name,
                 )
+
+
+def _norm_sql(sql: str) -> str:
+    return " ".join(sql.lower().split())
+
+
+@functools.lru_cache(maxsize=1)
+def _golden_sqls() -> tuple[str, ...]:
+    """Normalised SQL of every golden item. Training must never contain their twins."""
+    from t2sql.core.config import REPO_ROOT
+    from t2sql.validation.golden import load_all_golden
+
+    return tuple(_norm_sql(g.sql) for g in load_all_golden(REPO_ROOT / "data" / "eval" / "golden"))
+
+
+def is_golden_twin(sql: str) -> bool:
+    """True when `sql` is a near-copy (difflib ratio > 0.9) of any golden SQL."""
+    return _twin_of_golden(_norm_sql(sql))
+
+
+@functools.cache
+def _twin_of_golden(q: str) -> bool:
+    for g in _golden_sqls():
+        # ratio <= 2*min(len)/(len sum): skip most pairs before the expensive matcher
+        if 2 * min(len(q), len(g)) <= 0.9 * (len(q) + len(g)):
+            continue
+        m = difflib.SequenceMatcher(None, q, g, autojunk=False)
+        if m.real_quick_ratio() > 0.9 and m.quick_ratio() > 0.9 and m.ratio() > 0.9:
+            return True
+    return False
+
+
+_CLAUSE_FLAGS = ("GROUP BY", "HAVING", "ORDER BY")
+
+
+def skeleton(sql: str) -> tuple:
+    """Structure with literals removed: sorted tables, JOIN count, GROUP BY, HAVING, ORDER BY."""
+    s = re.sub(r"'[^']*'", "?", sql)
+    s = re.sub(r"(?<![\w.])\d+(\.\d+)?", "?", s)
+    tables = tuple(sorted(set(re.findall(r"\b(?:FROM|JOIN)\s+(\w+)", s))))
+    joins = len(re.findall(r"\bJOIN\b", s))
+    flags = tuple(bool(re.search(rf"\b{c}\b", s)) for c in _CLAUSE_FLAGS)
+    return (tables, joins, flags)
+
+
+def _rank(c: Candidate) -> int:
+    return zlib.crc32(c.sql.encode())
+
+
+def _cap_skeletons(cands: list[Candidate], cap: int = 25) -> list[Candidate]:
+    """At most `cap` candidates per skeleton; the kept ones are chosen by a stable hash."""
+    groups: dict[tuple, list[Candidate]] = {}
+    for c in cands:
+        groups.setdefault(skeleton(c.sql), []).append(c)
+    keep: set[int] = set()
+    for members in groups.values():
+        for c in sorted(members, key=_rank)[:cap]:
+            keep.add(id(c))
+    return [c for c in cands if id(c) in keep]
+
+
+def _cap_two_filters(cands: list[Candidate], share: float = 0.15) -> list[Candidate]:
+    """chain_two_filters at most `share` of join candidates, round-robin over table sets."""
+    tf = [c for c in cands if c.pattern == "chain_two_filters"]
+    others = sum(1 for c in cands if len(set(c.tables)) > 1 and c.pattern != "chain_two_filters")
+    limit = int(share * others / (1 - share))
+    if len(tf) <= limit:
+        return cands
+    by_set: dict[tuple, list[Candidate]] = {}
+    for c in sorted(tf, key=_rank):
+        by_set.setdefault(tuple(sorted(set(c.tables))), []).append(c)
+    chosen: set[int] = set()
+    keys = sorted(by_set)
+    while len(chosen) < limit and any(by_set.values()):
+        for key in keys:
+            if by_set[key] and len(chosen) < limit:
+                chosen.add(id(by_set[key].pop(0)))
+    return [c for c in cands if c.pattern != "chain_two_filters" or id(c) in chosen]
 
 
 def generate_all(
@@ -1164,6 +1903,11 @@ def generate_all(
         _join_patterns(ctx, t)
         _extra_table(ctx, t)
         _extra_joins(ctx, t)
+        _join_mix(ctx, t)
+        _chain_block(ctx, t)
+        _structure_kinds(ctx, t)
         _window_patterns(ctx, t)
     _metric_patterns(ctx)
-    return ctx.out
+    _business_joins(ctx)
+    kept = [c for c in ctx.out if not is_golden_twin(c.sql)]
+    return _cap_two_filters(_cap_skeletons(kept))

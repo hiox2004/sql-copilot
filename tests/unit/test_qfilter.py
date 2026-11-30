@@ -21,9 +21,9 @@ PII = ["email", "salary cents"]
 NO_GOLDEN: list[str] = []
 NO_LITERALS_SQL = "SELECT COUNT(*) AS n FROM leads"
 
-Q_CENTRAL_1 = "How many succeeded billing events did we have last month over five dollars?"
-Q_CENTRAL_2 = "How many succeeded billing events were there last month above five dollars?"
-Q_OUTLIER = "Count the succeeded invoices from the previous quarter over five dollars"
+Q_CENTRAL_1 = "How many succeeded billing events did we have in total over five dollars?"
+Q_CENTRAL_2 = "How many succeeded billing events were there in total above five dollars?"
+Q_OUTLIER = "Count the succeeded invoices from all quarters over five dollars"
 
 
 def _row(sql: str, cands: list[tuple[str, str]], tables=None) -> dict:
@@ -72,13 +72,13 @@ def test_reject_empty_and_length_bounds():
 
 def test_reject_mojibake():
     assert hard_reject("How many customers did not pay? � here", SQL_A, [], []) == "mojibake"
-    assert hard_reject("How many cafÃ© orders were there last week?", SQL_A, [], []) == "mojibake"
+    assert hard_reject("How many cafÃ© orders were there in total?", SQL_A, [], []) == "mojibake"
 
 
 def test_reject_sql_keywords_as_words():
     for text in (
-        "SELECT the orders for last month please",
-        "How many orders FROM last month exist",
+        "SELECT the orders for in total please",
+        "How many orders FROM in total exist",
         "Count orders JOIN customers in March",
         "Show orders WHERE amount is large",
         "Show totals GROUP BY region for the year",
@@ -93,15 +93,15 @@ def test_reject_sql_keywords_as_words():
 
 
 def test_reject_snake_case_identifiers():
-    text = "How many rows are in the amount_cents column for last month?"
+    text = "How many rows are in the amount_cents column for in total?"
     assert hard_reject(text, SQL_A, TABLES, PII) == "snake_case"
 
 
 def test_plain_nouns_that_are_table_names_are_kept():
-    text = "How many orders were placed last month?"
+    text = "How many orders were placed in total?"
     assert hard_reject(text, "SELECT COUNT(*) FROM orders", ["orders"], []) is None
     assert (
-        hard_reject("How many users signed up last month?", NO_LITERALS_SQL, ["users"], []) is None
+        hard_reject("How many users signed up in total?", NO_LITERALS_SQL, ["users"], []) is None
     )
 
 
@@ -109,24 +109,24 @@ def test_underscored_table_name_verbatim_is_rejected():
     text = "List rows from support_tickets"
     assert hard_reject(text, SQL_A, ["support_tickets"], PII) == "snake_case"
     # all-caps underscored names have no lowercase letters, so snake_case does not fire
-    text2 = "Count the LOGIN_EVENTS from last week"
+    text2 = "Count the LOGIN_EVENTS from in total"
     assert hard_reject(text2, SQL_A, ["login_events"], []) == "raw_table_name"
 
 
 def test_quoted_table_name_is_rejected_even_if_plain_word():
-    raw = "How many `orders` were placed last month?"
+    raw = "How many `orders` were placed in total?"
     cleaned = clean(raw)
     assert hard_reject(cleaned, SQL_A, ["orders"], [], raw=raw) == "raw_table_name"
-    raw_dq = 'How many "orders" were placed last month?'
+    raw_dq = 'How many "orders" were placed in total?'
     assert hard_reject(clean(raw_dq), SQL_A, ["orders"], [], raw=raw_dq) == "raw_table_name"
 
 
 def test_snake_case_needs_underscore_and_lowercase():
-    assert hard_reject("Show ALL_CAPS_TOTAL values for last month", NO_LITERALS_SQL, [], []) is None
+    assert hard_reject("Show ALL_CAPS_TOTAL values for in total", NO_LITERALS_SQL, [], []) is None
     assert (
-        hard_reject("How many e-mail alerts were sent last month?", NO_LITERALS_SQL, [], []) is None
+        hard_reject("How many e-mail alerts were sent in total?", NO_LITERALS_SQL, [], []) is None
     )
-    assert hard_reject("Show the amount_cents for last month", SQL_A, [], []) == "snake_case"
+    assert hard_reject("Show the amount_cents for in total", SQL_A, [], []) == "snake_case"
 
 
 def test_reject_numbers_not_in_sql():
@@ -141,11 +141,11 @@ def test_reject_pii_phrase_and_common_pii_words():
         "pii_phrase"
     )
     assert hard_reject("What is the total salary cents paid?", SQL_A, [], PII) == "pii_phrase"
-    assert hard_reject("Which users reset their password last week?", SQL_A, [], PII) == (
+    assert hard_reject("Which users reset their password in total?", SQL_A, [], PII) == (
         "pii_phrase"
     )
     assert (
-        hard_reject("How many customers signed up in the last week?", NO_LITERALS_SQL, [], PII)
+        hard_reject("How many customers signed up in the in total?", NO_LITERALS_SQL, [], PII)
         is None
     )
 
@@ -198,7 +198,7 @@ def test_iso_date_is_covered_by_month_name():
         "SELECT COUNT(*) AS n FROM orders WHERE created_at >= TIMESTAMPTZ '2026-11-01 00:00:00+00'"
     )
     assert hard_reject("How many orders were placed in November?", sql, [], []) is None
-    assert hard_reject("How many orders were placed this month?", sql, [], []) == "missing_fact"
+    assert hard_reject("How many orders were placed in total?", sql, [], []) == "missing_fact"
 
 
 def test_limit_value_must_be_stated():
@@ -258,7 +258,7 @@ def test_golden_guard_flags_near_copies_only():
     guard = GoldenGuard(gold)
     assert guard.hits(gold[0])
     assert guard.hits(gold[0].replace("active users", "active user"))
-    assert not guard.hits("How many refunds were issued to customers in Germany last year?")
+    assert not guard.hits("How many refunds were issued to customers in Germany in total?")
 
 
 def test_select_drops_golden_overlap_and_counts_it():
@@ -461,7 +461,7 @@ def test_boundary_word_is_counted_in_select():
 
 def test_consistency_tie_prefers_candidate_with_more_facts():
     base = "How many succeeded billing events were there over five dollars?"
-    extra = "How many succeeded billing events were there over five dollars last month?"
+    extra = "How many succeeded billing events were there over five dollars in total?"
     rows = [
         {
             **_row(SQL_A, [("colloquial", base), ("formal", extra)]),

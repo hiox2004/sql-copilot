@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "c:\Users\hiox2\Desktop\PROJECTS\SQL_generator\scripts\run_baseline.py", line 296, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "c:\Users\hiox2\Desktop\PROJECTS\SQL_generator\scripts\run_baseline.py", line 136, in main
+    with psycopg.connect(settings.ro_dsn) as conn:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\hiox2\Desktop\PROJECTS\SQL_generator\.venv\Lib\site-packages\psycopg\connection.py", line 126, in connect
+    raise last_ex.with_traceback(None)
+psycopg.errors.ConnectionTimeout: connection timeout expired
+exit 1

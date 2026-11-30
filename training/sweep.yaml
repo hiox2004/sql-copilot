@@ -10,17 +10,17 @@
 
 shared:
   max_seq_len: 4096
-  lora_dropout: 0.05
+  lora_dropout: 0.1             # env LORA_DROPOUT overrides (plan 08 section 4)
   lora_alpha_factor: 2          # alpha = factor * r
   target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
   lr_scheduler: cosine
   warmup_ratio: 0.03
-  weight_decay: 0.0
+  weight_decay: 0.01            # env WEIGHT_DECAY overrides
   seed: 42
   compute_dtype: float16         # T4: no bfloat16
   quant_type: nf4
   double_quant: true
-  eval_fraction_note: "val.jsonl is used for val loss (per epoch); do not tune on the golden test split"
+  eval_fraction_note: "val.jsonl (eval_val_loss) picks the adapter loss-wise; val_devlike (dev golden, teacher-forced) and val_paraphrase are logged only; never tune on test"
   smoke:
     rows: 50
     max_steps: 20
@@ -42,6 +42,6 @@ models:
 
 # Grid for manual sweeps (one point per Colab session).
 grid:
-  lr: [0.0001, 0.0002]
-  r: [16, 64]
-  epochs: [2, 3]
+  lr: [0.0001, 0.00005]   # env LR default 1e-4 (plan 08 section 4)
+  r: [16]                  # r=64 dropped: capacity memorises templates (audit 06)
+  epochs: [1, 2]

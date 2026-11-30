@@ -5,31 +5,50 @@ HTTP. The model call is injected as `ask` so tests can feed it attack SQL withou
 
 Safety order is fixed: model SQL is never executed unless `verify_sql` (Guard + EXPLAIN) approved
 it, and then only through `run_guarded` (read-only transaction, our own timeout).
+
+Trust (optional, off by default): `trust_samples` asks the model again and compares the rows, and
+`check_ambiguity` returns one clarifying question instead of writing SQL for a vague word. With the
+defaults, the answer's SQL, rows and error are exactly what they were before these options existed.
 """
 
 import math
+import time
 from collections.abc import Callable, Collection, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
 import psycopg
 
+from t2sql.core.config import TRUST_DEFAULT_TEMPERATURE, TRUST_MAX_SAMPLES
+from t2sql.core.consistency import Answer as SampledAnswer
+from t2sql.core.consistency import agreement
 from t2sql.core.dictionary_models import Dictionary
 from t2sql.core.schema_models import SchemaInfo
+from t2sql.core.trust import decide_state
 from t2sql.dialects.base import Dialect
-from t2sql.generation.client import DEFAULT_MAX_TOKENS, Completion
+from t2sql.generation.client import DEFAULT_MAX_TOKENS, Completion, parse_model_json
 from t2sql.generation.prompt import build_messages
 from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
+from t2sql.retrieval.ambiguity import detect_ambiguity
 from t2sql.retrieval.context import render_context
 from t2sql.retrieval.retrieve import RETRIEVAL_MIN_TABLES, select_tables_with_reason
-from t2sql.validation.executor import QueryTimeout, run_guarded
+from t2sql.validation.definition_check import check_definitions
+from t2sql.validation.executor import QueryResult, QueryTimeout, run_guarded
+from t2sql.validation.guard import GuardViolation, guard_sql
 from t2sql.validation.prerepair import prerepair
+from t2sql.validation.sanity import check_result
+from t2sql.validation.units_check import check_units
 from t2sql.validation.verify import repair_hint, tables_in_sql, verify_sql, widen_tables
 
 MAX_ANSWER_ROWS = 200  # rows returned to the caller; the query itself is already LIMIT-capped
 DEFAULT_CONTEXT_TOKENS = 4096  # matches the llama-server -c default (Settings.llm_context_tokens)
 CHARS_PER_TOKEN = 3.5  # estimate; deliberately low so the estimate errs on the big side
+# sample(messages, temperature) -> Completion. Production binds the trust temperature to chat().
+SampleFn = Callable[[list[dict[str, str]], float], Completion]
+UNANSWERED_REASON = "The model did not return a usable answer."
+AMBIGUOUS_REASON = "The question has a vague word, so no query was written."
 
 
 class PromptTooLarge(Exception):
@@ -62,6 +81,12 @@ class Answer:
     prerepaired: bool = False  # the SQL was fixed by a deterministic rewrite, not a model retry
     seconds: float = 0.0
     error: str | None = None  # short, safe to show to the user
+    examples_used: int = 0  # few-shot examples shown in the prompt
+    sample_seconds: float = 0.0  # time spent on the extra trust samples (their own step)
+    trust_state: str = "none"  # 'confident', 'check' or 'none' (see t2sql.core.trust)
+    trust_reasons: list[str] = field(default_factory=list)
+    agreement: float | None = None  # share of answers whose rows match the greedy rows
+    clarification: str | None = None  # one question to ask before any query is written
 
 
 def repair_hinter(
@@ -133,13 +158,40 @@ def answer_question(
     value_hints: bool = False,
     prerepair: bool = True,
     examples: Sequence[Any] | None = None,
+    example_selector: Callable[[str, Sequence[str]], Sequence[Any]] | None = None,
     context_tokens: int = DEFAULT_CONTEXT_TOKENS,
     reply_tokens: int = DEFAULT_MAX_TOKENS,
+    trust_samples: int = 0,
+    trust_temperature: float = TRUST_DEFAULT_TEMPERATURE,
+    sample: SampleFn | None = None,
+    check_ambiguity: bool = False,
 ) -> Answer:
+    """Answer one question. The defaults keep the original behaviour: no extra model calls and
+    no clarification. `trust_samples` (0 to 4) asks the model that many more times at
+    `trust_temperature` through `sample`, and compares the rows. `check_ambiguity` returns a
+    clarifying question, with no model call, for a vague word the dictionary does not define."""
+    if isinstance(trust_samples, bool) or not isinstance(trust_samples, int):
+        raise ValueError("trust_samples must be an integer")
+    if not 0 <= trust_samples <= TRUST_MAX_SAMPLES:
+        raise ValueError(f"trust_samples must be in [0, {TRUST_MAX_SAMPLES}]")
+    if trust_samples and sample is None:
+        raise ValueError("trust_samples needs a sample callable")
+    if check_ambiguity:
+        clarify = detect_ambiguity(question, dictionary)
+        if clarify is not None:
+            return Answer(
+                ok=False,
+                question=question,
+                clarification=clarify,
+                trust_reasons=[AMBIGUOUS_REASON],
+            )
     fallback = False
     selected: list[str] | None = None  # None = every table (only for small schemas)
     if len(schema.tables) > RETRIEVAL_MIN_TABLES:
         selected, fallback = select_tables_with_reason(question, schema, dictionary)
+    if example_selector is not None:
+        # Examples are chosen from the SAME tables the prompt is built from (after retrieval).
+        examples = example_selector(question, selected or [])
     messages, selected, value_hints, examples = _fit_prompt(
         question,
         schema=schema,
@@ -186,6 +238,7 @@ def answer_question(
         prerepaired=outcome.prerepaired,
         fallback=fallback,
         seconds=round(outcome.seconds, 2),
+        examples_used=len(examples or []),
     )
     data = outcome.data or {}
     raw = data.get("assumptions")
@@ -193,23 +246,129 @@ def answer_question(
     if not outcome.ok or outcome.sql is None:
         last = outcome.attempts[-1].error if outcome.attempts else "no answer"
         answer.error = f"Could not produce a safe, valid query: {last}"
-        return answer
+        return _unanswered(answer)
     try:
         result = run_guarded(conn, outcome.sql)
     except QueryTimeout:
         answer.sql, answer.error = outcome.sql, "The query took too long and was cancelled."
-        return answer
+        return _unanswered(answer)
     except psycopg.Error as exc:
         conn.rollback()
         answer.sql = outcome.sql
         answer.error = f"The database rejected the query: {str(exc).strip().splitlines()[0][:150]}"
-        return answer
+        return _unanswered(answer)
     answer.ok, answer.sql = True, outcome.sql
     answer.tables_used = tables_in_sql(outcome.sql, dialect.sqlglot_name, dictionary.tables)[:8]
     answer.columns = list(result.columns)
     answer.rows = [list(r) for r in result.rows[:MAX_ANSWER_ROWS]]
     answer.truncated = len(result.rows) > MAX_ANSWER_ROWS
+    _judge_trust(
+        answer,
+        result=result,
+        question=question,
+        conn=conn,
+        dialect=dialect,
+        dictionary=dictionary,
+        messages=messages,
+        sample=sample,
+        trust_samples=trust_samples,
+        trust_temperature=trust_temperature,
+    )
     return answer
+
+
+def _unanswered(answer: Answer) -> Answer:
+    verdict = decide_state(None, [], answered=False)
+    answer.trust_state = verdict.state
+    answer.trust_reasons = list(verdict.reasons) or [UNANSWERED_REASON]
+    return answer
+
+
+def _judge_trust(
+    answer: Answer,
+    *,
+    result: QueryResult,
+    question: str,
+    conn: "psycopg.Connection",
+    dialect: Dialect,
+    dictionary: Dictionary,
+    messages: list[dict[str, str]],
+    sample: SampleFn | None,
+    trust_samples: int,
+    trust_temperature: float,
+) -> None:
+    """Set the trust fields of an executed greedy answer: sampled agreement (optional), flags."""
+    agree: float | None = None
+    if trust_samples > 0 and sample is not None:
+        started = time.perf_counter()
+        completions = _draw_samples(messages, sample, trust_samples, trust_temperature)
+        drawn = [
+            _run_sample(conn, completion, dialect=dialect, dictionary=dictionary)
+            for completion in completions
+        ]
+        answer.sample_seconds = round(time.perf_counter() - started, 2)
+        greedy = SampledAnswer(rows=tuple(tuple(r) for r in result.rows))
+        agree = agreement(greedy, drawn)
+    columns, rows = list(result.columns), list(result.rows)
+    sql = answer.sql or ""
+    flags = [
+        *check_units(sql, columns, rows, question, sqlglot_dialect=dialect.sqlglot_name),
+        *check_definitions(question, sql, sqlglot_dialect=dialect.sqlglot_name),
+        *check_result(question, columns, rows),
+    ]
+    # `agree` is passed as is: 0.0 is a real measurement, not "not measured".
+    verdict = decide_state(agree, flags, answered=True)
+    answer.trust_state = verdict.state
+    answer.trust_reasons = list(verdict.reasons)
+    answer.agreement = agree
+
+
+def _draw_samples(
+    messages: list[dict[str, str]], sample: SampleFn, count: int, temperature: float
+) -> list[Completion | None]:
+    """Ask the model `count` more times at once (the server has 4 slots). A failed call is None.
+
+    Only the model calls run in threads. Database work stays on the caller's thread, because a
+    psycopg connection must not be shared between threads.
+    """
+    with ThreadPoolExecutor(max_workers=min(count, TRUST_MAX_SAMPLES)) as pool:
+        futures = [pool.submit(sample, list(messages), temperature) for _ in range(count)]
+        out: list[Completion | None] = []
+        for future in futures:
+            try:
+                out.append(future.result())
+            except Exception:  # noqa: BLE001  # one failed sample only counts as a disagreement
+                out.append(None)
+    return out
+
+
+def _run_sample(
+    conn: "psycopg.Connection",
+    completion: Completion | None,
+    *,
+    dialect: Dialect,
+    dictionary: Dictionary,
+) -> SampledAnswer:
+    """Guard and run one sampled answer. Any failure gives rows=None, which never matches."""
+    if completion is None:
+        return SampledAnswer(rows=None)
+    data = parse_model_json(completion.text)
+    if data is None:
+        return SampledAnswer(rows=None)
+    try:
+        guarded = guard_sql(
+            data["sql"],
+            dialect=dialect,
+            allowed_tables=set(dictionary.tables),
+            blocked_columns=dictionary.blocked_columns(),
+        )
+        result = run_guarded(conn, guarded.sql)
+    except (GuardViolation, QueryTimeout):
+        return SampledAnswer(rows=None)
+    except psycopg.Error:
+        conn.rollback()
+        return SampledAnswer(rows=None)
+    return SampledAnswer(rows=tuple(tuple(r) for r in result.rows))
 
 
 def _fit_prompt(

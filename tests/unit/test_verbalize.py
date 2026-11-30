@@ -120,7 +120,9 @@ def test_run_resume_and_sha1_done_set(tmp_path):
 
     # A second run over both records only calls the model for the new one.
     styles_b = v.styles_for(SQL_B)
-    chat2 = fake_chat([good_reply(styles_b, texts=["Revenue per plan tier, please?"] * 4)])
+    chat2 = fake_chat(
+        [good_reply(styles_b, texts=["Total subscription amount per plan tier, please?"] * 4)]
+    )
     stats2 = v.run(records, out, chat2, ctx, "m", log=logs.append)
     assert stats2["written"] == 1 and stats2["skipped_done"] == 1
     assert len(chat2.calls) == 1
@@ -252,7 +254,7 @@ def test_run_writes_facts_version_and_skips_degenerate(tmp_path):
     stats = v.run(records, out, chat, lambda r: ("C", "D"), "m", log=lambda _: None)
     assert stats["skipped_degenerate"] == 1 and stats["written"] == 1
     row = v.load_jsonl(out)[0]
-    assert row["prompt_version"] == "v2" and row["facts"] and len(chat.calls) == 1
+    assert row["prompt_version"] == v.PROMPT_VERSION and row["facts"] and len(chat.calls) == 1
 
 
 def test_unparseable_sql_is_a_failed_record_not_a_crash(tmp_path):

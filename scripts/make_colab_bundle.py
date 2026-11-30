@@ -1,9 +1,11 @@
 """Zip what a Colab/Kaggle training run needs into a bundle, plus a SHA-256 checksum file.
 
 Default (no --arm): dist/colab_bundle.zip with data/training/{train,val,train_25,train_50}.jsonl.
-Arm (--arm A1): dist/colab_bundle_A1.zip with data/training/arms/A1/{train,val,val_paraphrase,
-train_25,train_50}.jsonl + manifest.json, unpacked under data/training/ inside the zip. The arm's
-files are required: a missing file is an error that names the arm.
+Arm (--arm A1): dist/colab_bundle_A1.zip with data/training/arms/A1/{train,val,val_devlike,
+val_paraphrase,train_25,train_50}.jsonl + manifest.json, unpacked under data/training/ inside the
+zip. The arm's files are required: a missing file is an error that names the arm.
+The bundle manifest records the SHA-256 of train, val and val_devlike (data_sha256), so a run can
+show which data it trained on (qlora_colab.py puts the first 8 hex of train into RUN_ID).
 
 Both bundles also hold: the prompt builder source, training/{qlora_colab.py (the notebook),
 masking.py, storage.py, sweep.yaml}, requirements-train.txt (pins), and a bundle manifest.json.
@@ -28,10 +30,11 @@ import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-DATA_FILES = ["train.jsonl", "val.jsonl", "train_25.jsonl", "train_50.jsonl"]
+DATA_FILES = ["train.jsonl", "val.jsonl", "val_devlike.jsonl", "train_25.jsonl", "train_50.jsonl"]
 ARM_FILES = [
     "train.jsonl",
     "val.jsonl",
+    "val_devlike.jsonl",  # dev golden in training format (training/data_gen/devlike_val.py)
     "val_paraphrase.jsonl",
     "train_25.jsonl",
     "train_50.jsonl",
@@ -57,6 +60,7 @@ datasets
 pyyaml
 huggingface_hub            # only for the optional HF checkpoint backend
 """
+HASHED_DATA = ["train.jsonl", "val.jsonl", "val_devlike.jsonl"]
 ARM_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 
@@ -167,7 +171,9 @@ def build_arm(repo: Path, out_dir: Path, arm: str) -> Path:
     if not ARM_RE.match(arm):
         raise SystemExit(f"invalid arm name {arm!r}: use letters, digits, - or _")
     items = collect_arm(repo, arm)
-    meta = {"git_commit": git_commit(repo), "arm": arm, "missing": []}
+    arm_dir = repo / "data" / "training" / "arms" / arm
+    data_sha = {name: sha256(arm_dir / name) for name in HASHED_DATA}
+    meta = {"git_commit": git_commit(repo), "arm": arm, "missing": [], "data_sha256": data_sha}
     return write_bundle(out_dir / f"colab_bundle_{arm}.zip", items, meta)
 
 

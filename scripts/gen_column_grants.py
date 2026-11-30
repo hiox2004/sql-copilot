@@ -23,7 +23,9 @@ def main() -> int:
     profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
     dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
     with psycopg.connect(Settings.from_env().ro_dsn) as conn:
-        schema = PostgresDialect().introspect(conn, profile.schema_name)
+        # Views too: the semantic views (data/schema/50_semantic_views.sql) are granted here,
+        # because the REVOKE above also covers them on a fresh volume.
+        schema = PostgresDialect().introspect(conn, profile.schema_name, include_views=True)
     out = REPO_ROOT / "data" / "schema" / "grants" / "copilot_ro.sql"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(render_readonly_grants(schema, dictionary.blocked_columns()), encoding="utf-8")

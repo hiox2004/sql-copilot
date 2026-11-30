@@ -23,6 +23,7 @@
 # trl is NOT used: the loop is a plain transformers Trainer, so no trl SFT API to break.
 
 # %% Settings. Edit MODEL / paths; LR, R, EPOCHS, SMOKE can also come from the environment.
+import hashlib
 import json
 import os
 import shutil
@@ -31,19 +32,32 @@ from pathlib import Path
 
 import yaml
 
+# UNTESTED ON COLAB (plan 08 sections 3-4, built without a GPU). Changed here: KEEP (default 0 =
+# keep every checkpoint), SAVE_EVERY default 25 with eval every SAVE_EVERY steps, LR default 1e-4,
+# LORA_DROPOUT 0.1, WEIGHT_DECAY 0.01, SEED and NEFTUNE_ALPHA env, val_devlike eval set,
+# metrics.jsonl with all eval losses, RUN_ID with dropout/decay/seed/data hash, and a config.json
+# refusal on resume.
+
 # Less GPU memory wasted between allocations (the T4 ran near full in the smoke test).
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 MODEL = os.environ.get("MODEL", "qwen3-4b")  # or "qwen2.5-coder-1.5b"
 SMOKE = os.environ.get("SMOKE", "0") == "1"  # True: 50 rows, 20 steps, prints peak memory
 REPO_URL = "https://github.com/YOUR_USER/SQL_generator.git"
 REPO_DIR = Path("/content/SQL_generator")  # Kaggle: /kaggle/working/SQL_generator
-# DATA_DIR: folder with train.jsonl, val.jsonl (and val_paraphrase.jsonl). data/training is
-# gitignored, so a git clone has none: unzip colab_bundle_<ARM>.zip and point DATA_DIR at its
-# data/training folder, e.g. DATA_DIR=/content/bundle/data/training.
+# DATA_DIR: folder with train.jsonl, val.jsonl, val_devlike.jsonl (and val_paraphrase.jsonl).
+# data/training is gitignored, so a git clone has none: unzip colab_bundle_<ARM>.zip
+# and point DATA_DIR at its data/training folder, e.g. /content/bundle/data/training.
 DATA_DIR = Path(os.environ.get("DATA_DIR", str(REPO_DIR / "data" / "training")))
-ARM = os.environ.get("ARM", "adhoc")  # arm name from data/training/arms/ (A1..A4)
+ARM = os.environ.get("ARM", "adhoc")  # arm name from data/training/arms/ (A1..A4, B1..)
 DRIVE_ROOT = Path("/content/drive/MyDrive/sql_copilot")  # Colab Drive mount (see Cell 2b)
-SEED = 42
+SEED = int(os.environ.get("SEED", "42"))
+# Hyperparameters: plan 08 section 4. Defaults are the R1 settings; override with env vars.
+LR = float(os.environ.get("LR", "1e-4"))
+R = int(os.environ.get("R", "16"))
+EPOCHS = int(os.environ.get("EPOCHS", "2"))
+NEFTUNE_ALPHA = float(os.environ.get("NEFTUNE_ALPHA") or 0) or None  # None = off (default)
+SAVE_EVERY = int(os.environ.get("SAVE_EVERY", "25"))  # steps between checkpoints AND evals
+KEEP = int(os.environ.get("KEEP", "0"))  # checkpoints kept per backend; 0 = keep all
 
 CFG = (
     yaml.safe_load((REPO_DIR / "training" / "sweep.yaml").read_text(encoding="utf-8"))
@@ -53,24 +67,61 @@ CFG = (
 assert CFG is not None, "clone the repo first (Cell 2 runs before this file is readable)"
 M = CFG["models"][MODEL]
 S = CFG["shared"]
-LR = float(os.environ.get("LR", "2e-4"))
-R = int(os.environ.get("R", "16"))
-EPOCHS = int(os.environ.get("EPOCHS", "2"))
-RUN_ID = f"{ARM}_{MODEL}_lr{LR:g}_r{R}_e{EPOCHS}" + ("_smoke" if SMOKE else "")
+LORA_DROPOUT = float(os.environ.get("LORA_DROPOUT", S["lora_dropout"]))  # sweep.yaml: 0.1
+WEIGHT_DECAY = float(os.environ.get("WEIGHT_DECAY", S["weight_decay"]))  # sweep.yaml: 0.01
+BEST_METRIC = "eval_val_loss"  # the ONLY loss used to pick best_adapter; stored in best.json
+
+
+def file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# Data identity: full SHA-256 of each file the run reads. The first 8 hex of train.jsonl go into
+# RUN_ID; all of them go into config.json, so a rebuilt dataset cannot resume the old run.
+DATA_SHA = {}
+for _name in ("train.jsonl", "val.jsonl", "val_devlike.jsonl"):
+    assert (DATA_DIR / _name).exists(), f"missing {DATA_DIR / _name}: run make_colab_bundle first"
+    DATA_SHA[_name] = file_sha256(DATA_DIR / _name)
+DATA_HASH8 = DATA_SHA["train.jsonl"][:8]
+NF = f"_nf{NEFTUNE_ALPHA:g}" if NEFTUNE_ALPHA else ""
+RUN_ID = (
+    f"{ARM}_{MODEL}_lr{LR:g}_r{R}_e{EPOCHS}_do{LORA_DROPOUT:g}_wd{WEIGHT_DECAY:g}"
+    f"_s{SEED}{NF}_d{DATA_HASH8}" + ("_smoke" if SMOKE else "")
+)
+CONFIG = {  # everything that shapes the run; written to RUN_DIR/config.json (see storage)
+    "arm": ARM,
+    "model": MODEL,
+    "base": M["base"],
+    "smoke": SMOKE,
+    "lr": LR,
+    "r": R,
+    "epochs": EPOCHS,
+    "lora_alpha_factor": S["lora_alpha_factor"],
+    "lora_dropout": LORA_DROPOUT,
+    "weight_decay": WEIGHT_DECAY,
+    "neftune_alpha": NEFTUNE_ALPHA,
+    "seed": SEED,
+    "save_every": SAVE_EVERY,
+    "target_modules": S["target_modules"],
+    "lr_scheduler": S["lr_scheduler"],
+    "warmup_ratio": S["warmup_ratio"],
+    "max_seq_len": S["max_seq_len"],
+    "per_device_batch": M["per_device_batch"],
+    "grad_accum": M["grad_accum"],
+    "data_sha256": DATA_SHA,
+}
 RUN_DIR = DRIVE_ROOT / "runs" / RUN_ID  # small durable state (adapter, logs)
 LOCAL_DIR = Path(f"/content/out/{RUN_ID}")  # merged + GGUF (big, not on Drive)
 CKPT_LOCAL = LOCAL_DIR / "checkpoints"  # every checkpoint is written here first
-SAVE_EVERY = int(os.environ.get("SAVE_EVERY", "50"))  # optimizer steps between checkpoints
 BEST_ADAPTER = RUN_DIR / "best_adapter"
 TRAINER_STATE = RUN_DIR / "trainer_state.json"
+METRICS_LOG = RUN_DIR / "metrics.jsonl"  # one row per eval step: all eval losses (on Drive)
 print("run:", RUN_ID, "base:", M["base"], "smoke:", SMOKE)
 
 # %% Cell 2: clone the repo (skip if already uploaded to /content).
 if not REPO_DIR.exists():
     os.system(f"git clone --depth 1 {REPO_URL} {REPO_DIR}")
-for name in ("train.jsonl", "val.jsonl"):
-    assert (DATA_DIR / name).exists(), f"missing {DATA_DIR / name}: run make_colab_bundle first"
-sys.path.insert(0, str(REPO_DIR))
+sys.path.insert(0, str(REPO_DIR))  # data files were asserted in the settings cell
 
 # %% Cell 2b: Drive mount (Colab only). Resumable state goes to Drive so a disconnect is cheap.
 try:
@@ -85,7 +136,17 @@ RUN_DIR.mkdir(parents=True, exist_ok=True)
 # never fatal. HF is used only if HF_TOKEN is set (private repo, name in HF_REPO). The token is
 # read from the environment and never printed.
 sys.path.insert(0, str(REPO_DIR / "training"))  # storage.py is also importable as training.storage
-from training.storage import HFBackend, LocalBackend  # noqa: E402
+from training.storage import (  # noqa: E402
+    HFBackend,
+    LocalBackend,
+    check_run_config,
+    fetch_newest,
+    has_checkpoint_dirs,
+    publish,
+)
+
+# Refuses a resume whose config.json differs from this run (UNTESTED on Colab).
+check_run_config(RUN_DIR, CONFIG)
 
 # Roots are per RUN_ID: checkpoint-N names repeat across runs, so a smoke checkpoint must never
 # be resumed by a full run.
@@ -136,6 +197,10 @@ train_rows = load_rows(DATA_DIR / "train.jsonl", S["smoke"]["rows"] if SMOKE els
 val_rows = load_rows(DATA_DIR / "val.jsonl", S["smoke"]["eval_rows"] if SMOKE else None)
 train_ds = encode_all(train_rows, "train").shuffle(seed=SEED)
 val_ds = encode_all(val_rows, "val")
+# Dev golden items in training-row format (training/data_gen/devlike_val.py). Logged every eval;
+# NEVER used to pick the adapter. Dev only: test items are never built into this file.
+devlike_rows = load_rows(DATA_DIR / "val_devlike.jsonl", S["smoke"]["eval_rows"] if SMOKE else None)
+devlike_ds = encode_all(devlike_rows, "val_devlike")
 # Paraphrased questions for the phrasing-memorisation check. Logged separately; NEVER used to
 # pick the best adapter (that uses val.jsonl only).
 PARA_FILE = DATA_DIR / "val_paraphrase.jsonl"
@@ -150,6 +215,8 @@ print(
     len(train_ds),
     "val:",
     len(val_ds),
+    "val_devlike:",
+    len(devlike_ds),
     "val_paraphrase:",
     len(para_ds) if para_ds is not None else "absent",
 )
@@ -212,7 +279,7 @@ model = get_peft_model(
     LoraConfig(
         r=R,
         lora_alpha=S["lora_alpha_factor"] * R,
-        lora_dropout=S["lora_dropout"],
+        lora_dropout=LORA_DROPOUT,
         bias="none",
         task_type="CAUSAL_LM",
         target_modules=S["target_modules"],
@@ -231,60 +298,77 @@ args = TrainingArguments(
     lr_scheduler_type=S["lr_scheduler"],
     # transformers 5.x removed warmup_ratio: a float in [0, 1) for warmup_steps is a ratio of steps.
     warmup_steps=S["warmup_ratio"],
-    weight_decay=S["weight_decay"],
+    weight_decay=WEIGHT_DECAY,
     fp16=True,  # T4: fp16 only. On Ampere+ (A100/L4) set bf16=True instead.
-    # Full runs: val loss once per epoch. SMOKE: every 10 steps, so eval, best adapter and
-    # checkpoint publishing all run inside the 20-step smoke test.
-    eval_strategy="steps" if SMOKE else "epoch",
-    eval_steps=10 if SMOKE else None,
+    # Every SAVE_EVERY steps: all eval sets (val, val_paraphrase, val_devlike), then a checkpoint.
+    # SMOKE: every 10 steps, so eval, best adapter and checkpoint publishing run in 20 steps.
+    eval_strategy="steps",
+    eval_steps=10 if SMOKE else SAVE_EVERY,
     save_strategy="steps",  # checkpoint every SAVE_EVERY steps (local), published by callback
     save_steps=10 if SMOKE else SAVE_EVERY,
-    save_total_limit=None,  # retention is handled by training/storage.publish (keep last 2)
+    save_total_limit=None,  # retention is handled by training/storage.publish (KEEP, 0 = all)
     load_best_model_at_end=False,  # incompatible with mid-epoch saves; best kept by callback
     logging_steps=10,
     gradient_checkpointing=M["gradient_checkpointing"],
     seed=SEED,
+    # UNTESTED: NEFTune noise (off unless NEFTUNE_ALPHA is set); check kwarg on transformers 5.
+    neftune_noise_alpha=NEFTUNE_ALPHA,
     report_to="none",
     remove_unused_columns=False,
     **smoke_kwargs,
 )
-from training.storage import fetch_newest, publish  # noqa: E402
 from transformers import TrainerCallback  # noqa: E402
 
 
 class DurableCheckpoints(TrainerCallback):
-    """After each save: copy the checkpoint to every durable backend. After each eval: keep the
-    best adapter (lowest val loss) on Drive. Errors are printed (no tokens) and training goes on."""
+    """After each save: copy the checkpoint to every durable backend. After each full set of eval
+    sets for one step: append all losses to METRICS_LOG, and keep the best adapter by BEST_METRIC
+    (eval_val_loss only). best.json records its metric name, so a changed metric never resumes a
+    stale best. Errors are printed (no tokens) and training goes on."""
 
-    def __init__(self):
+    def __init__(self, expected_keys):
+        self.expected = set(expected_keys)  # one eval_<set>_loss per eval set
         self.best = self._load_best()
-        self.seen: dict = {}  # latest metrics from every eval set (one on_evaluate call per set)
+        self.pending: dict = {}  # losses of the current step (one on_evaluate call per set)
+        self.pending_step = None
 
     @staticmethod
     def _load_best() -> float:
-        """Resume-safe: the best loss survives a disconnect (stored on Drive in best.json)."""
+        """Resume-safe: the best loss survives a disconnect (stored on Drive in best.json).
+        A best.json written under another metric is ignored, so the adapter is re-picked."""
         try:
             data = json.loads((RUN_DIR / "best.json").read_text(encoding="utf-8"))
+            if data.get("metric") != BEST_METRIC:
+                print(f"best.json metric {data.get('metric')!r} != {BEST_METRIC!r}: ignored")
+                return float("inf")
             return float(data["eval_loss"])
-        except (OSError, ValueError, KeyError):
+        except (OSError, ValueError, KeyError, TypeError):
             return float("inf")
 
     def on_save(self, args, state, control, **kwargs):
         name = f"checkpoint-{state.global_step}"
         src = Path(args.output_dir) / name
-        report = publish(src, BACKENDS, name, keep=2)
+        report = publish(src, BACKENDS, name, keep=KEEP)
         print(name, report)
 
     def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
-        m = metrics or {}
-        self.seen.update(m)
-        if "eval_val_paraphrase_loss" in m and "eval_val_loss" in self.seen:
-            v, para = self.seen["eval_val_loss"], m["eval_val_paraphrase_loss"]
-            print(f"eval_val {v:.4f}  eval_val_paraphrase {para:.4f}  gap {para - v:+.4f}")
-        loss = m.get("eval_val_loss")  # the ONLY number used to pick best_adapter
-        if loss is None:
-            return  # this call carried only the paraphrase metrics
-        if loss is not None and loss < self.best:
+        m = {k: v for k, v in (metrics or {}).items() if k in self.expected}
+        if not m:
+            return
+        step = state.global_step
+        if step != self.pending_step:
+            self.pending, self.pending_step = {}, step
+        self.pending.update(m)
+        if not self.expected <= self.pending.keys():
+            return  # wait for the other eval sets of this step
+        losses = {k: float(self.pending[k]) for k in sorted(self.expected)}
+        self.pending = {}
+        row = {"step": step, "epoch": state.epoch, **losses}
+        with METRICS_LOG.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(row) + "\n")
+        print("eval", step, {k.replace("eval_", ""): round(v, 4) for k, v in losses.items()})
+        loss = losses[BEST_METRIC]  # the ONLY number used to pick best_adapter
+        if loss < self.best:
             # Atomic: write a temp dir, then rename it over the old adapter.
             tmp = BEST_ADAPTER.with_name(BEST_ADAPTER.name + ".tmp")
             if tmp.exists():
@@ -295,28 +379,48 @@ class DurableCheckpoints(TrainerCallback):
             os.replace(tmp, BEST_ADAPTER)
             best_tmp = RUN_DIR / "best.json.tmp"
             best_tmp.write_text(
-                json.dumps({"eval_loss": loss, "epoch": state.epoch}), encoding="utf-8"
+                json.dumps(
+                    {
+                        "metric": BEST_METRIC,
+                        "eval_loss": loss,
+                        "step": step,
+                        "epoch": state.epoch,
+                        "losses": losses,  # all eval losses at the same step
+                    }
+                ),
+                encoding="utf-8",
             )
             os.replace(best_tmp, RUN_DIR / "best.json")
             self.best = loss
-            print(f"new best val loss {loss:.4f} at epoch {state.epoch}: saved best adapter")
+            print(f"new best {BEST_METRIC} {loss:.4f} at step {step}: saved best adapter")
 
 
-# Dict of eval sets: Trainer logs eval_val_loss and eval_val_paraphrase_loss separately.
-eval_sets = {"val": val_ds, **({"val_paraphrase": para_ds} if para_ds is not None else {})}
+# Dict of eval sets: the Trainer logs eval_<name>_loss per set, one on_evaluate call each.
+eval_sets = {
+    "val": val_ds,
+    "val_devlike": devlike_ds,
+    **({"val_paraphrase": para_ds} if para_ds is not None else {}),
+}
 trainer = Trainer(
     model=model,
     args=args,
     train_dataset=train_ds,
     eval_dataset=eval_sets,
     data_collator=collate,
-    callbacks=[DurableCheckpoints()],
+    callbacks=[DurableCheckpoints({f"eval_{name}_loss" for name in eval_sets})],
 )
 
 # %% Cell 6: train. Re-run this cell after a disconnect: it resumes from the last Drive checkpoint.
 # Resume from the newest COMPLETE checkpoint on any backend (local, then Drive/Kaggle/HF).
 # Half-copied checkpoints (no COMPLETE marker) are ignored. None means a fresh start.
-resume_dir = fetch_newest(BACKENDS, CKPT_LOCAL.parent / "resume")
+fetch_errors: list[str] = []
+resume_dir = fetch_newest(BACKENDS, CKPT_LOCAL.parent / "resume", errors=fetch_errors)
+for err in fetch_errors:
+    print("STORAGE WARNING:", err)
+if resume_dir is None and (fetch_errors or has_checkpoint_dirs(BACKENDS)):
+    # Steps exist (or a backend failed) but nothing is resumable: a scratch start would overwrite
+    # or shadow the run. Stop and look at the printed errors instead.
+    raise RuntimeError("checkpoints exist but none is resumable; not starting from scratch")
 print("resuming from", resume_dir if resume_dir else "scratch")
 trainer.train(resume_from_checkpoint=str(resume_dir) if resume_dir else None)
 if SMOKE:
@@ -324,13 +428,8 @@ if SMOKE:
     print("SMOKE ok if loss decreased and no OOM. Then run the full config (SMOKE=0).")
 
 # %% Cell 7: print per-epoch val loss and save the best adapter + trainer state to Drive.
-history = [h for h in trainer.state.log_history if "eval_val_loss" in h]
-for h in history:
-    line = f"epoch {h.get('epoch')}: val loss {h['eval_val_loss']:.4f}"
-    if "eval_val_paraphrase_loss" in h:
-        gap = h["eval_val_paraphrase_loss"] - h["eval_val_loss"]
-        line += f"  paraphrase {h['eval_val_paraphrase_loss']:.4f}  gap {gap:+.4f}"
-    print(line)
+if METRICS_LOG.exists():  # one row per eval step: val, val_devlike, val_paraphrase (if present)
+    print(METRICS_LOG.read_text(encoding="utf-8"))
 tokenizer.save_pretrained(str(BEST_ADAPTER))
 trainer.state.save_to_json(str(TRAINER_STATE))
 print("best adapter at", BEST_ADAPTER, "(kept by DurableCheckpoints.on_evaluate)")

@@ -17,6 +17,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import view  # noqa: E402  (needs the path line above when launched by `streamlit run`)
 
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8000").rstrip("/")
+QUESTION_MAX = 500  # the API refuses longer questions (422)
+FEEDBACK_SQL_MAX = 4000
+FEEDBACK_COMMENT_MAX = 500
+THANKS = "Thanks. Your feedback was recorded."
 EXAMPLES = {
     "Money": [
         "What is our MRR this month?",
@@ -42,6 +46,12 @@ def ask_api(question: str) -> dict:
         raise ValueError("Please type a question of 3 to 500 characters.")
     detail = response.json().get("detail", "The API could not answer right now.")
     raise ValueError(str(detail))
+
+
+def send_feedback(payload: dict) -> bool:
+    """POST one thumbs vote. True when the API stored it. Raises requests exceptions when down."""
+    response = requests.post(f"{API_URL}/feedback", json=payload, timeout=10)
+    return response.status_code == 200
 
 
 @st.cache_data(ttl=15, show_spinner=False)
@@ -71,10 +81,14 @@ def run_question(question: str) -> None:
         st.session_state["problem"] = str(exc)
         return
     st.session_state["problem"] = None
-    st.session_state["current"] = {"question": question, "result": result}
+    counter = st.session_state.get("answer_no", 0) + 1
+    st.session_state["answer_no"] = counter
     st.session_state["history"] = view.history_push(
         st.session_state.get("history", []), question, result
     )
+    # The history entry and the current answer are one object, so both carry the same number.
+    st.session_state["history"][0]["no"] = counter
+    st.session_state["current"] = st.session_state["history"][0]
     st.rerun()  # redraw the sidebar so "Recent" already lists this question
 
 
@@ -87,12 +101,83 @@ def show_status() -> None:
         st.caption("A red light means that part is not running (see docs/setup.md).")
 
 
+def show_clarification(entry: dict, text: str, number: int) -> None:
+    """The model needs one definition before it writes SQL: ask, then re-ask with the answer."""
+    with st.container(border=True):
+        st.markdown(f"**{text}**")
+        typed = st.text_input(
+            "Your answer", key=f"clar-text-{number}", placeholder="e.g. last 30 days"
+        )
+        if st.button("Use this answer as a clarification", key=f"clar-go-{number}"):
+            combined = f"{entry['question']} {typed.strip()}".strip()
+            if not typed.strip():
+                st.warning("Type your answer first.")
+            elif len(combined) > QUESTION_MAX:
+                st.warning(f"The question with your answer is over {QUESTION_MAX} characters.")
+            else:
+                run_question(combined)
+
+
+def record_feedback(
+    entry: dict, number: int, verdict: str, corrected: str = "", comment: str = ""
+) -> None:
+    """Send one vote to the API and remember that it was sent (this answer shows thanks only)."""
+    payload = {"question": entry["question"], "sql": entry["result"]["sql"], "verdict": verdict}
+    if corrected.strip():
+        payload["corrected_sql"] = corrected.strip()
+    if comment.strip():
+        payload["comment"] = comment.strip()
+    try:
+        stored = send_feedback(payload)
+    except requests.RequestException:
+        stored = False
+    if stored:
+        st.session_state[f"fb-sent-{number}"] = True
+        st.caption(THANKS)
+    else:
+        st.warning("Could not send feedback. Try again in a moment.")
+
+
+def show_feedback(entry: dict, number: int) -> None:
+    """Thumbs up sends at once. Thumbs down opens an optional box: the right SQL and a comment."""
+    if not entry["result"].get("sql"):
+        return  # nothing to rate: no SQL was produced
+    if st.session_state.get(f"fb-sent-{number}"):
+        st.caption(THANKS)
+        return
+    up_col, down_col, _ = st.columns([1, 1, 4])
+    up = up_col.button("Helpful", key=f"fb-up-{number}", icon=":material/thumb_up:")
+    down = down_col.button("Not helpful", key=f"fb-down-{number}", icon=":material/thumb_down:")
+    if up:
+        record_feedback(entry, number, "up")
+        return
+    if down:
+        st.session_state[f"fb-open-{number}"] = True
+    if st.session_state.get(f"fb-open-{number}"):
+        with st.expander("What was wrong? (optional)", expanded=True):
+            corrected = st.text_area(
+                "Corrected SQL", key=f"fb-sql-{number}", max_chars=FEEDBACK_SQL_MAX, height=120
+            )
+            comment = st.text_input(
+                "Comment", key=f"fb-comment-{number}", max_chars=FEEDBACK_COMMENT_MAX
+            )
+            if st.button("Send feedback", key=f"fb-send-{number}"):
+                record_feedback(entry, number, "down", corrected, comment)
+
+
 def show_result(entry: dict) -> None:
     result = entry["result"]
+    number = entry.get("no", 0)
+    trust = view.trust_view(result)
     st.markdown(f"##### {entry['question']}")
+    st.markdown(f":{trust['colour']}-background[{trust['label']}]")
+    st.caption(trust["sentence"])
     tab_answer, tab_sql, tab_detail = st.tabs(["Answer", "SQL", "Details"])
     with tab_answer:
-        if not result["ok"]:
+        clarification = view.clarification_text(result)
+        if clarification:
+            show_clarification(entry, clarification, number)
+        elif not result["ok"]:
             st.error(result["error"] or "No safe answer was produced.")
         elif view.is_scalar(result):
             label = view.pretty_label(result["columns"][0])
@@ -122,6 +207,10 @@ def show_result(entry: dict) -> None:
             st.info("No SQL was produced.")
     with tab_detail:
         st.markdown("\n".join(f"- {line}" for line in view.detail_lines(result)))
+        if trust["reasons"]:
+            st.markdown("**Trust checks**")
+            st.markdown("\n".join(f"- {reason}" for reason in trust["reasons"]))
+    show_feedback(entry, number)
 
 
 st.set_page_config(page_title="SQL Copilot", page_icon="🔎", layout="wide")

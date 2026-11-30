@@ -84,12 +84,72 @@ def is_complete(ckpt_dir: Path, verify_hashes: bool = False) -> bool:
         return False
 
 
+class CheckpointConflict(OSError):
+    """A complete checkpoint with this name exists but its files differ from the source."""
+
+
+class CheckpointFetchError(RuntimeError):
+    """The newest checkpoint exists on a backend but could not be downloaded or copied."""
+
+
+class RunConfigMismatch(RuntimeError):
+    """The run folder was made with a different training config; resuming would mix runs."""
+
+
+CONFIG_FILE = "config.json"
+
+
+def check_run_config(run_dir: Path, config: dict) -> None:
+    """Write config.json on a fresh run folder; refuse to resume when the config differs.
+
+    UNTESTED on Colab. RUN_ID already encodes the main knobs; this also catches the rest
+    (max_seq_len, target modules, warmup, data hashes) that RUN_ID does not spell out.
+    """
+    path = run_dir / CONFIG_FILE
+    if path.is_file():
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if stored != config:
+            keys = sorted(k for k in set(stored) | set(config) if stored.get(k) != config.get(k))
+            raise RunConfigMismatch(
+                f"{run_dir} was started with a different config (differs in: {keys}). "
+                "Refusing to resume; use a new RUN_ID (or a new DRIVE_ROOT)."
+            )
+        return
+    run_dir.mkdir(parents=True, exist_ok=True)
+    tmp = run_dir / (CONFIG_FILE + ".tmp")
+    tmp.write_text(json.dumps(config, indent=2, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def has_checkpoint_dirs(backends: list) -> bool:
+    """True if any local-folder backend holds a checkpoint-N folder, complete or not.
+
+    Used to refuse a silent scratch restart: if steps exist but nothing is resumable, stop.
+    """
+    for b in backends:
+        root = getattr(b, "root", None)
+        if root is None or not Path(root).is_dir():
+            continue
+        if any(p.is_dir() and step_of(p.name) is not None for p in Path(root).iterdir()):
+            return True
+    return False
+
+
 def copy_checkpoint(src: Path, dst_root: Path, name: str) -> Path:
-    """Copy src to dst_root/name atomically: temp dir, verify, COMPLETE last, then rename."""
+    """Copy src to dst_root/name atomically: temp dir, verify, COMPLETE last, then rename.
+
+    An existing COMPLETE copy with the same files is reused. One whose files differ from src
+    raises CheckpointConflict: it is never silently kept in place of the new checkpoint.
+    """
     dst_root.mkdir(parents=True, exist_ok=True)
     final = dst_root / name
     if is_complete(final):
-        return final
+        stored = json.loads((final / COMPLETE).read_text(encoding="utf-8"))
+        if stored.get("files") == build_manifest(src)["files"]:
+            return final
+        raise CheckpointConflict(
+            f"{final} is complete but differs from source {src}; not replacing or keeping it"
+        )
     tmp = dst_root / f"{TMP_PREFIX}{name}-{os.getpid()}"
     if tmp.exists():
         shutil.rmtree(tmp)
@@ -231,16 +291,19 @@ def publish(local_ckpt: Path, backends: list, name: str, keep: int = 2) -> dict[
     return report
 
 
-def newest_complete(backends: list, local_root: Path | None = None) -> tuple[str, str] | None:
+def newest_complete(backends: list, errors: list[str] | None = None) -> tuple[str, str] | None:
     """Return (backend name, checkpoint name) of the highest-step complete checkpoint.
 
-    Ties go to the earlier backend in the list (local first). Unavailable backends are skipped.
+    Ties go to the earlier backend in the list (local first). A backend whose listing fails is
+    skipped, and the failure is appended to `errors` (never swallowed silently).
     """
     best: tuple[int, int, str, str] | None = None
     for order, b in enumerate(backends):
         try:
             names = b.complete_names()
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if errors is not None:
+                errors.append(f"{b.name}: listing failed: {type(exc).__name__}: {exc}")
             continue
         for n in names:
             step = step_of(n)
@@ -252,14 +315,20 @@ def newest_complete(backends: list, local_root: Path | None = None) -> tuple[str
     return None if best is None else (best[2], best[3])
 
 
-def fetch_newest(backends: list, dest_root: Path) -> Path | None:
-    """Download (or reuse) the newest complete checkpoint into dest_root. None if there is none."""
-    found = newest_complete(backends)
+def fetch_newest(backends: list, dest_root: Path, errors: list[str] | None = None) -> Path | None:
+    """Download (or reuse) the newest complete checkpoint into dest_root.
+
+    None means no complete checkpoint was listed. Listing problems go to `errors`. A failed
+    download raises CheckpointFetchError: the caller must not fall back to a scratch start.
+    """
+    found = newest_complete(backends, errors)
     if found is None:
         return None
     backend_name, name = found
     backend = next(b for b in backends if b.name == backend_name)
     try:
         return backend.get(name, dest_root)
-    except Exception:  # noqa: BLE001
-        return None
+    except Exception as exc:  # noqa: BLE001
+        raise CheckpointFetchError(
+            f"could not fetch {name} from {backend_name}: {type(exc).__name__}: {exc}"
+        ) from exc

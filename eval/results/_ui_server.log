@@ -1,0 +1,13 @@
+GPU memory before start (used, total):
+13 MiB, 4096 MiB
+Starting llama-server with context CTX=4096 tokens (must match LLM_CONTEXT_TOKENS in .env)
+0.04.885.543 I srv  llama_server: initializing ...
+0.04.885.666 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.04.898.612 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.04.914.858 I srv    load_model: loading model 'models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf'
+0.05.879.586 W common_fit_params: failed to fit params to free device memory: n_gpu_layers already set by user to 99, abort
+0.06.438.550 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.14.630.767 I cmn          init: llama threadpool init, n_threads = 6
+0.15.264.394 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 4096, kv_unified = 'true'
+0.15.317.034 I srv  server_run_i: model loaded
+0.15.317.065 I srv  server_on_li: listening on http://127.0.0.1:8080

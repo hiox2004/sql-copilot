@@ -1,0 +1,206 @@
+[1/136] commerce_02: MATCH (4.7s)
+[2/136] commerce_03: MATCH (5.8s)
+[3/136] commerce_04: MATCH (8.0s)
+[4/136] commerce_05: MATCH (5.2s)
+[5/136] commerce_07: MATCH (4.2s)
+[6/136] commerce_08: MATCH (6.5s)
+[7/136] commerce_10: MATCH (3.4s)
+[8/136] commerce_12: MATCH (6.0s)
+[9/136] commerce_15: MATCH (2.9s)
+[10/136] commerce_17: verify (5.4s)
+[11/136] commerce_19: MATCH (4.1s)
+[12/136] commerce_20: MATCH (5.5s)
+[13/136] commerce_21: MATCH (3.5s)
+[14/136] commerce_22: MATCH (4.2s)
+[15/136] commerce_23: MATCH (6.3s)
+[16/136] commerce_25: verify (8.1s)
+[17/136] commerce_26: wrong_rows (7.2s)
+[18/136] commerce_27: verify (4.5s)
+[19/136] xp_left_campaign_leads_a: wrong_rows (5.6s)
+[20/136] xp_left_campaign_leads_b: MATCH (4.0s)
+[21/136] xp_left_agent_open_tickets_a: MATCH (5.0s)
+[22/136] xp_left_agent_open_tickets_b: MATCH (4.3s)
+[23/136] xp_left_product_units_a: MATCH (4.0s)
+[24/136] xp_left_product_units_b: wrong_rows (4.3s)
+[25/136] xp_case_enterprise_mrr_pct_a: MATCH (5.3s)
+[26/136] xp_case_enterprise_mrr_pct_b: MATCH (4.7s)
+[27/136] xp_case_ticket_resolved_pct_a: wrong_rows (5.0s)
+[28/136] xp_case_ticket_resolved_pct_b: wrong_rows (4.8s)
+[29/136] xp_case_won_lost_value_pct_a: MATCH (6.4s)
+[30/136] xp_case_won_lost_value_pct_b: MATCH (6.2s)
+[31/136] xp_window_running_revenue_a: wrong_rows (7.3s)
+[32/136] xp_window_running_revenue_b: wrong_rows (10.4s)
+[33/136] xp_window_orders_mom_lag_a: wrong_rows (7.2s)
+[34/136] xp_window_orders_mom_lag_b: wrong_rows (7.8s)
+[35/136] xp_tiebreak_top_countries_a: wrong_rows (5.5s)
+[36/136] xp_tiebreak_top_countries_b: wrong_rows (3.4s)
+[37/136] xp_tiebreak_top_opps_a: MATCH (4.0s)
+[38/136] xp_tiebreak_top_opps_b: MATCH (4.5s)
+[39/136] xp2_support_orgs_with_open_distinct_a: MATCH (4.3s)
+[40/136] xp2_support_orgs_with_open_distinct_b: MATCH (3.5s)
+[41/136] xp2_support_urgent_last_14_days_a: MATCH (5.9s)
+[42/136] xp2_support_urgent_last_14_days_b: MATCH (5.9s)
+[43/136] xp2_support_unsurveyed_resolved_a: MATCH (4.2s)
+[44/136] xp2_support_unsurveyed_resolved_b: MATCH (4.1s)
+[45/136] xp2_support_team_agent_reply_tickets_a: MATCH (4.8s)
+[46/136] xp2_support_team_agent_reply_tickets_b: verify (4.7s)
+[47/136] xp2_sub_mrr_dollars_by_tier_a: MATCH (4.6s)
+[48/136] xp2_sub_mrr_dollars_by_tier_b: MATCH (4.5s)
+[49/136] xp2_sub_trial_only_orgs_a: MATCH (4.7s)
+[50/136] xp2_sub_trial_only_orgs_b: MATCH (3.6s)
+[51/136] xp2_sub_past_due_only_orgs_a: MATCH (4.2s)
+[52/136] xp2_sub_past_due_only_orgs_b: MATCH (4.0s)
+[53/136] xp2_sub_net_mrr_change_events_a: wrong_rows (5.6s)
+[54/136] xp2_sub_net_mrr_change_events_b: wrong_rows (4.7s)
+[55/136] xp2_sub_overdue_open_invoices_a: MATCH (6.1s)
+[56/136] xp2_sub_overdue_open_invoices_b: MATCH (5.3s)
+[57/136] xp2_sub_revenue_this_month_a: wrong_rows (6.4s)
+[58/136] xp2_sub_revenue_this_month_b: MATCH (5.8s)
+[59/136] sales_hr_02: wrong_rows (7.7s)
+[60/136] sales_hr_03: MATCH (3.5s)
+[61/136] sales_hr_05: MATCH (5.2s)
+[62/136] sales_hr_07: verify (8.5s)
+[63/136] sales_hr_08: MATCH (3.9s)
+[64/136] sales_hr_10: wrong_rows (7.7s)
+[65/136] sales_hr_14: MATCH (3.2s)
+[66/136] sales_hr_17: MATCH (6.9s)
+[67/136] sales_hr_18: wrong_rows (7.1s)
+[68/136] sales_hr_19: verify (7.8s)
+[69/136] sales_hr_22: MATCH (4.2s)
+[70/136] sales_hr_23: MATCH (7.4s)
+[71/136] sales_hr_24: verify (6.9s)
+[72/136] sales_hr_25: MATCH (6.7s)
+[73/136] sales_hr_27: MATCH (8.0s)
+[74/136] subscriptions_01: MATCH (3.5s)
+[75/136] subscriptions_02: MATCH (4.3s)
+[76/136] subscriptions_03: MATCH (4.1s)
+[77/136] subscriptions_07: MATCH (5.9s)
+[78/136] subscriptions_09: MATCH (3.6s)
+[79/136] subscriptions_10: MATCH (3.5s)
+[80/136] subscriptions_11: MATCH (4.4s)
+[81/136] subscriptions_13: MATCH (4.3s)
+[82/136] subscriptions_14: wrong_rows (3.8s)
+[83/136] subscriptions_17: MATCH (4.2s)
+[84/136] subscriptions_18: MATCH (7.5s)
+[85/136] subscriptions_19: wrong_rows (8.8s)
+[86/136] subscriptions_20: MATCH (6.1s)
+[87/136] subscriptions_21: verify (6.4s)
+[88/136] subscriptions_22: MATCH (6.9s)
+[89/136] subscriptions_23: wrong_rows (4.5s)
+[90/136] subscriptions_24: verify (8.6s)
+[91/136] subscriptions_26: MATCH (11.6s)
+[92/136] subscriptions_27: wrong_rows (6.7s)
+[93/136] subscriptions_28: wrong_rows (9.0s)
+[94/136] subscriptions_30: verify (6.7s)
+[95/136] support_01: MATCH (5.2s)
+[96/136] support_02: MATCH (4.9s)
+[97/136] support_03: MATCH (3.2s)
+[98/136] support_04: MATCH (4.3s)
+[99/136] support_05: MATCH (8.6s)
+[100/136] support_07: MATCH (7.0s)
+[101/136] support_08: verify (7.0s)
+[102/136] support_09: MATCH (3.6s)
+[103/136] support_10: MATCH (5.7s)
+[104/136] support_12: MATCH (4.0s)
+[105/136] support_13: wrong_rows (6.4s)
+[106/136] support_14: MATCH (3.4s)
+[107/136] support_15: MATCH (2.9s)
+[108/136] support_16: MATCH (7.0s)
+[109/136] support_17: MATCH (4.4s)
+[110/136] support_18: wrong_rows (4.4s)
+[111/136] support_19: MATCH (5.6s)
+[112/136] support_20: MATCH (6.5s)
+[113/136] support_21: MATCH (4.3s)
+[114/136] support_22: MATCH (7.4s)
+[115/136] support_23: MATCH (7.8s)
+[116/136] support_24: wrong_rows (4.8s)
+[117/136] support_26: wrong_rows (7.0s)
+[118/136] support_28: wrong_rows (9.2s)
+[119/136] support_29: wrong_rows (7.1s)
+[120/136] support_30: MATCH (8.1s)
+[121/136] usage_02: verify (5.7s)
+[122/136] usage_05: MATCH (6.6s)
+[123/136] usage_06: MATCH (5.8s)
+[124/136] usage_08: guard (9.2s)
+[125/136] usage_10: wrong_rows (6.7s)
+[126/136] usage_11: wrong_rows (4.1s)
+[127/136] usage_12: MATCH (6.3s)
+[128/136] usage_13: MATCH (3.1s)
+[129/136] usage_14: MATCH (5.5s)
+[130/136] usage_15: MATCH (8.0s)
+[131/136] usage_17: MATCH (7.0s)
+[132/136] usage_18: MATCH (8.0s)
+[133/136] usage_22: MATCH (6.7s)
+[134/136] usage_27: verify (9.5s)
+[135/136] usage_29: wrong_rows (8.8s)
+[136/136] usage_30: verify (8.9s)
+{
+  "label": "sem_ex0",
+  "mode": "retrieved",
+  "split": "dev",
+  "repair": false,
+  "retries": 0,
+  "prerepair": false,
+  "prerepaired": 0,
+  "prompt_version": "v2",
+  "value_hints": false,
+  "constrained_json": false,
+  "constrained_applied": 0,
+  "examples_k": 0,
+  "items_with_examples": 0,
+  "date": "2026-11-24T10:11:07+00:00",
+  "n": 136,
+  "json_valid_pct": 100.0,
+  "guard_pass_pct": 89.7,
+  "executes_pct": 89.0,
+  "execution_accuracy_pct": 66.2,
+  "by_difficulty": {
+    "easy": "24/29",
+    "hard": "20/43",
+    "medium": "46/64"
+  },
+  "latency_s": {
+    "p50": 5.57,
+    "p95": 8.91
+  },
+  "avg_prompt_tokens": 1377.0,
+  "errors": [
+    [
+      "verify:invalid input syntax for type interval: \"2026-11-05 12:00:00+00\"",
+      3
+    ],
+    [
+      "verify:column \"org_id\" does not exist",
+      2
+    ],
+    [
+      "verify:not allowed: function pad() is not allowed",
+      2
+    ],
+    [
+      "verify:column reference \"id\" is ambiguous",
+      1
+    ],
+    [
+      "verify:column o.org_name does not exist",
+      1
+    ],
+    [
+      "verify:column tc.ticket_id does not exist",
+      1
+    ],
+    [
+      "verify:column e.opened does not exist",
+      1
+    ],
+    [
+      "verify:missing FROM-clause entry for table \"i\"",
+      1
+    ]
+  ],
+  "store_path": "none",
+  "store_sha256_12": "none",
+  "store_size": 0,
+  "selector": "none",
+  "git_head": "59d7172"
+}

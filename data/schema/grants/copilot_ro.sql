@@ -37,3 +37,8 @@ GRANT SELECT ("id", "team", "hired_at") ON "support_agents" TO :"ro_user";
 GRANT SELECT ("id", "org_id", "user_id", "assigned_agent_id", "status", "priority", "category", "created_at", "resolved_at") ON "support_tickets" TO :"ro_user";
 GRANT SELECT ("id", "ticket_id", "author_type", "created_at") ON "ticket_comments" TO :"ro_user";
 GRANT SELECT ("id", "org_id", "role", "created_at", "last_login_at") ON "users" TO :"ro_user";
+GRANT SELECT ON "v_churn_events" TO :"ro_user";
+GRANT SELECT ON "v_customers" TO :"ro_user";
+GRANT SELECT ON "v_mrr" TO :"ro_user";
+GRANT SELECT ON "v_revenue" TO :"ro_user";
+GRANT SELECT ON "v_ticket_resolution" TO :"ro_user";
