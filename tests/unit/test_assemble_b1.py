@@ -25,11 +25,10 @@ def dialect():
 
 @pytest.fixture(scope="module")
 def dictionary():
-    from training.data_gen.assumptions import DICTIONARY_PATH
-
+    from t2sql.core.config import REPO_ROOT
     from t2sql.retrieval.dictionary import load_dictionary
 
-    return load_dictionary(DICTIONARY_PATH)
+    return load_dictionary(REPO_ROOT / "data" / "dictionaries" / "saas.yaml")
 
 
 def _pool(n_single=60, n_join1=30, n_join2=12, n_nojoin=12):

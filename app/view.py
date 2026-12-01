@@ -59,12 +59,15 @@ def rows_to_csv(columns: list[str], rows: list[list[Any]]) -> bytes:
 
 
 TRUST_BADGES: dict[str, tuple[str, str]] = {
+    "checking": ("Checking...", "blue"),  # step one of the trust check: the answer is shown
     "confident": ("Confident", "green"),
     "check": ("Check this", "orange"),
     "none": ("Could not answer", "gray"),
 }
 AGREEMENT_NOT_MEASURED = "Agreement was not measured, so this answer is not confident."
-_NOT_A_FLAG = ("Only ", "Agreement was not measured")
+CHECKING_SENTENCE = "Asking the model again to compare the answers. This takes a few seconds."
+CANNOT_RUN_SENTENCE = "The agreement check could not be run, so this answer is not confident."
+_NOT_A_FLAG = ("Only ", "Agreement was not measured", "The agreement check")
 
 
 def trust_sentence(state: str, reasons: list[str], agreement: float | None) -> str:
@@ -76,6 +79,10 @@ def trust_sentence(state: str, reasons: list[str], agreement: float | None) -> s
     flags = [r for r in reasons if not r.startswith(_NOT_A_FLAG)]
     if flags:
         return flags[0]
+    if state == "checking":
+        return CHECKING_SENTENCE
+    if CANNOT_RUN_SENTENCE in reasons:
+        return CANNOT_RUN_SENTENCE
     if agreement is not None and agreement < 1.0:
         return "The model gave different answers when asked again."
     return AGREEMENT_NOT_MEASURED
@@ -103,10 +110,49 @@ def trust_view(result: dict) -> dict:
     }
 
 
+def is_checking(result: dict) -> bool:
+    """True when the API answered step one and the agreement check (POST /trust) is still due."""
+    return bool(result.get("answer_id")) and (result.get("trust") or {}).get("state") == "checking"
+
+
+def with_trust(result: dict, trust_reply: dict | None) -> dict:
+    """The answer with its final trust block from POST /trust. None means the call failed:
+    the answer then stays 'check' with a plain reason, never 'confident'."""
+    updated = {**result, "answer_id": None}
+    if trust_reply is None:
+        reasons = [r for r in (result.get("trust") or {}).get("reasons") or []
+                   if not r.startswith("The agreement check is running")]
+        reasons.append(CANNOT_RUN_SENTENCE)
+        updated["trust"] = {"state": "check", "reasons": reasons, "agreement": None}
+        return updated
+    updated["trust"] = trust_reply.get("trust") or updated.get("trust")
+    if "sample_seconds" in trust_reply:
+        updated["sample_seconds"] = trust_reply["sample_seconds"]
+    if trust_reply.get("ok") is False:  # withheld on the second step (PII): no rows, no SQL shown
+        updated.update(ok=False, sql=None, columns=[], rows=[], truncated=False,
+                       error=trust_reply.get("error"))
+    return updated
+
+
 def clarification_text(result: dict) -> str | None:
     """The one clarifying question for the user, or None."""
     text = result.get("clarification")
     return str(text) if text else None
+
+
+def refusal_text(result: dict) -> str | None:
+    """'Cannot answer: <reason>' for a refused question (no SQL was run), else None."""
+    if not result.get("refused"):
+        return None
+    reason = str(result.get("reason") or "").strip()
+    if not reason:
+        return "Cannot answer this question from the database."
+    return f"Cannot answer: {reason}"
+
+
+def explanation_lines(result: dict) -> list[str]:
+    """'What this query does' bullets for the SQL tab. Empty when the API sent none."""
+    return [str(line) for line in result.get("explanation") or [] if str(line).strip()]
 
 
 def detail_lines(result: dict) -> list[str]:

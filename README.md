@@ -16,14 +16,15 @@ License: MIT.
 
 ```mermaid
 flowchart LR
-    Q[Question] --> R[Retrieve<br/>dense + BM25, dictionary,<br/>FK graph walk]
-    R --> G[Generate<br/>Qwen3-4B-Instruct<br/>JSON: sql, tables_used, assumptions]
+    Q[Question] --> R[Retrieve<br/>BM25 + FK graph walk, dictionary,<br/>3 similar solved examples]
+    R --> G[Generate<br/>Qwen3-4B-Instruct<br/>JSON: sql, assumptions]
     G --> V[Verify<br/>EXPLAIN, repair with the error<br/>max 2 retries]
     V --> S[Guard<br/>read-only role, SELECT-only,<br/>timeout, LIMIT]
     S --> A[Rows + assumptions]
 ```
 
-Retrieval is still being wired into the pipeline; generate, verify and guard run today. Every model call goes through an OpenAI-compatible HTTP API served by llama.cpp,
+All four stages run today. Retrieval is keyword-based (BM25) plus a foreign-key walk; there is no
+dense (embedding) retrieval yet, and the verify/repair loop is plain Python. Every model call goes through an OpenAI-compatible HTTP API served by llama.cpp,
 so the engine can be swapped.
 
 ## Quick start
@@ -106,25 +107,28 @@ A generated query must pass all of these before rows come back. The red-team set
 Not built yet: an output-side PII filter. Parser-level red-team cases are added as each layer
 lands.
 
-## Current numbers (honest, 2026-11-07)
+## Current numbers (honest, 2026-11-30)
 
-Measured on our own 150-item golden set (`data/eval/golden/`), which was written and checked by
-execution, so it is small and may not match real users.
+Measured on our own 214-item golden set (`data/eval/golden/`, frozen in `eval/FROZEN.json`,
+dev 136 / test 78, split by query template). Every item is checked by execution, but the set was
+written by us, so it may not match real users. All numbers below are **dev only**.
 
-| Setup | Execution accuracy | Latency | Notes |
+| Setup (dev n=136, no repair) | Execution accuracy | Latency | Entry |
 |---|---|---|---|
-| Base Qwen2.5-Coder-1.5B, prompt v1, no retrieval (n=50, old set) | 52% (54% with perfect tables) | p95 about 4.5 s | ~25% of answers used invented columns |
-| Qwen3-4B-Instruct, prompt v2, dev split (n=96) | 63.5% without repair; 67.7% with 1 repair retry | p95 17 s with retry | Hard questions: 35% |
+| Base Qwen2.5-Coder-1.5B, prompt v2 | 36.8% | p95 2.8 s | 023 |
+| Qwen3-4B-Instruct, prompt v2 | 67.6-69.1% | p95 8.2 s | 023 |
+| Qwen3-4B + our first QLoRA fine-tune (A1) | 51.5% (worse) | p95 5.0 s | 026 |
+| **Qwen3-4B + 3 retrieved solved examples (current default)** | **79.4%** | p95 7.9 s | 028 |
 
-- The earlier 84.8% / 76.5% (entry 003) came from the old 50-item set and is **too optimistic**; it is superseded.
-- The **test split has not been spent yet**, so no held-out number exists.
-- Targets (v1, agreed 2026-11-05; **the 70% accuracy figure is a guess**, to be revised after
-  the first baseline): at least 70% execution accuracy on held-out templates; 100% of
-  write/injection attempts in the red-team set blocked; p95 latency under 10 s on the laptop;
-  every golden query verified by execution.
-- Latency is **not yet met** when the repair loop runs (p95 17 s against the 10 s target).
-- Next lever: training data and a QLoRA fine-tune (the generator and the Colab script are
-  written, the fine-tune script is **untested**; it is meant to run on Colab or Kaggle, not on the laptop).
+- Wrong answers still look confident. Asking 3 times and comparing results separates them:
+  when all agree, 89.9% are right; otherwise 37% (entry 029). This check is **not on by default yet**.
+- On 11 hard hand-written questions through the live app, only 1-3 pass (entry 031). The
+  benchmark is easier than real use; a fresh hard set is planned.
+- **No held-out (test) number exists for the current setup.** The fine-tune is parked: the
+  evidence points at our training data, not the method (entry 030).
+- Targets (v1, agreed 2026-11-05, the 70% figure was a guess): 70% execution accuracy on held-out
+  templates; 100% of red-team attacks blocked; p95 under 10 s on the laptop.
+- Direction (2026-11-30): "never confidently wrong", proven on a held-out set and a second database.
 
 Every experiment is recorded in [docs/results/](docs/results/README.md).
 

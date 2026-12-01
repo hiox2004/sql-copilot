@@ -41,6 +41,9 @@ CODE_FILES = [
     "src/t2sql/core/result_compare.py",
     "src/t2sql/validation/splits.py",
     "scripts/run_baseline.py",
+    # Added 2026-11-30 (entry 033): the best config runs through these, so they shape a run too.
+    "scripts/run_rag_eval.py",
+    "src/t2sql/retrieval/examples_v2.py",
 ]
 
 
@@ -50,6 +53,15 @@ def sha256(path: Path) -> str:
 
 def golden_paths(root: Path) -> list[Path]:
     return sorted((root / "data" / "eval" / "golden").glob("*.yaml"))
+
+
+# Held-out sets (added 2026-11-30, roadmap Phase 1): never tuned on, no dev/test split, spent once.
+HELDOUT_DIRS = {"hard": "data/eval/hard", "northwind": "data/eval/northwind"}
+HELDOUT_EXTRA = ["data/dictionaries/northwind.yaml", "data/profiles/northwind.yaml"]
+
+
+def heldout_paths(root: Path) -> dict[str, list[Path]]:
+    return {name: sorted((root / rel).glob("*.yaml")) for name, rel in HELDOUT_DIRS.items()}
 
 
 def code_hashes(root: Path | None = None) -> dict[str, str]:
@@ -94,7 +106,14 @@ def build_manifest(root: Path | None = None) -> dict:
     root = root or REPO_ROOT
     rel_paths = [p.relative_to(root).as_posix() for p in golden_paths(root)]
     rel_paths += [UNANSWERABLE, SPLIT_RULE, DICTIONARY, PROFILE]
+    heldout = heldout_paths(root)
+    for paths in heldout.values():
+        rel_paths += [p.relative_to(root).as_posix() for p in paths]
+    rel_paths += [rel for rel in HELDOUT_EXTRA if (root / rel).exists()]
     files = {rel: sha256(root / rel) for rel in rel_paths}
+    heldout_counts = {
+        name: sum(len(load_golden_file(p).items) for p in paths) for name, paths in heldout.items()
+    }
     domains: dict[str, dict[str, int]] = {}
     for path in golden_paths(root):
         gf = load_golden_file(path)
@@ -110,6 +129,7 @@ def build_manifest(root: Path | None = None) -> dict:
         "code_sha256": code_hashes(root),
         "domains": dict(sorted(domains.items())),
         "totals": totals,
+        "heldout": heldout_counts,
     }
 
 

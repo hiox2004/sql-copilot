@@ -76,6 +76,9 @@ def test_thumbs_up_is_stored_and_only_the_id_comes_back(tmp_path):
     assert bad == 0 and len(records) == 1
     assert records[0].id == response.json()["id"]
     assert records[0].verdict == "up" and records[0].question == QUESTION
+    assert records[0].profile_id == "saas"  # the profile the copilot serves, not a constant
+
+
 
 
 def test_thumbs_down_keeps_the_fix_and_comment(tmp_path):
@@ -156,12 +159,22 @@ def test_ask_returns_trust_block_and_examples_count(tmp_path, no_db):
     assert payload["examples_used"] == 0
 
 
-def test_ask_with_samples_reports_agreement(tmp_path, no_db):
+def test_ask_with_samples_is_checking_until_trust_runs(tmp_path, no_db):
+    # Two-step flow: /ask never samples; the agreement comes from POST /trust/{answer_id}.
     settings = replace(SETTINGS, feedback_path=tmp_path / "f.jsonl", trust_samples=2)
-    client = make_client(tmp_path, settings=settings, sample=lambda m, t: reply(COUNT_SQL))
+    calls = []
+    client = make_client(
+        tmp_path, settings=settings, sample=lambda m, t: calls.append(t) or reply(COUNT_SQL)
+    )
     payload = client.post("/ask", json={"question": QUESTION}).json()
-    assert payload["trust"]["agreement"] == 1.0
-    assert payload["trust"]["state"] == "confident"
+    assert payload["trust"]["state"] == "checking"
+    assert payload["trust"]["agreement"] is None
+    assert payload["answer_id"]
+    assert calls == []
+    checked = client.post(f"/trust/{payload['answer_id']}").json()
+    assert checked["trust"]["agreement"] == 1.0
+    assert checked["trust"]["state"] == "confident"
+    assert len(calls) == 2
 
 
 def test_vague_question_gets_a_clarification_and_no_model_call(tmp_path, no_db):

@@ -55,14 +55,16 @@ def build_devlike(
 
 
 def main(argv: list[str] | None = None) -> int:
+    from training.data_gen.profile_args import add_profile_argument, load_active_profile
+
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--arm", required=True, help="arm name, e.g. B1 (names the output folder)")
+    add_profile_argument(parser)
     args = parser.parse_args(argv)
 
     import psycopg
 
     from t2sql.core.config import REPO_ROOT, Settings
-    from t2sql.core.profile import load_profile
     from t2sql.dialects import get_dialect
     from t2sql.retrieval.bm25 import rank_tables
     from t2sql.retrieval.context import render_context
@@ -70,17 +72,18 @@ def main(argv: list[str] | None = None) -> int:
     from t2sql.validation.golden import load_all_golden
 
     settings = Settings.from_env()
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
+    active = load_active_profile(args.profile)
+    profile = active.profile
     dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
     dialect = get_dialect(profile.dialect)
     with psycopg.connect(settings.ro_dsn) as conn:
         schema = dialect.introspect(conn, profile.schema_name)
     context_for = _context_builder(
-        schema, dictionary, settings.ref_now, rank_tables, render_context, dialect.sqlglot_name
+        schema, dictionary, active.ref_now, rank_tables, render_context, dialect.sqlglot_name
     )
     known = [t.name for t in schema.tables]
     rows = build_devlike(
-        load_all_golden(GOLDEN_DIR), context_for, settings.ref_now, known, dialect.sqlglot_name
+        load_all_golden(GOLDEN_DIR), context_for, active.ref_now, known, dialect.sqlglot_name
     )
     out = REPO / "data" / "training" / "arms" / args.arm / "val_devlike.jsonl"
     digest = write_jsonl(rows, out)

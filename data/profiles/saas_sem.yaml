@@ -5,3 +5,5 @@ schema_name: public
 dictionary: data/dictionaries/saas_sem.yaml
 # The semantic layer: the views are described as tables (see CLAUDE.md and docs/setup.md).
 include_views: true
+
+ref_now: '2026-11-05T12:00:00+00:00'  # the pinned 'today' (UTC); see core/profile.py

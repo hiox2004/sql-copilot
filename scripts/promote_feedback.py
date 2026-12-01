@@ -15,11 +15,12 @@ Usage (venv active):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
 
-from t2sql.core.config import REPO_ROOT, Settings
+from t2sql.core.config import DEFAULT_PROFILE_ID, PROFILE_ID_PATTERN, REPO_ROOT, Settings
 from t2sql.core.profile import load_profile
 from t2sql.dialects import get_dialect
 from t2sql.feedback.promote import promote, row_question
@@ -59,7 +60,8 @@ def _cmd_list(records, reviews) -> int:
     print(f"{len(pending)} pending of {len(records)} feedback items")
     for n, rec in enumerate(pending, start=1):
         fix = "yes" if rec.corrected_sql else "no"
-        print(f"{n:>3}. {rec.id}  {rec.ts}  {rec.verdict:<4}  correction={fix}")
+        head = f"{n:>3}. {rec.id}  {rec.ts}  {rec.verdict:<4}"
+        print(f"{head}  profile={rec.profile_id}  correction={fix}")
         print(f"     Q: {rec.question}")
         print(f"     SQL: {rec.sql[:200]}")
         if rec.corrected_sql:
@@ -90,44 +92,86 @@ def _cmd_review(records, reviews_path: Path, approve: list[str], reject: list[st
     return 0
 
 
+def _profile_file(profile_id: str) -> Path:
+    return REPO_ROOT / "data" / "profiles" / f"{profile_id}.yaml"
+
+
+def _examples_file(profile_id: str) -> Path:
+    """saas keeps its existing file; every other profile gets its own, so rows never mix."""
+    if profile_id == DEFAULT_PROFILE_ID:
+        return EXAMPLES_FEEDBACK
+    return REPO_ROOT / "data" / "training" / f"examples_feedback_{profile_id}.jsonl"
+
+
 def _cmd_promote(records, reviews, feedback_path: Path, write: bool) -> int:
     from t2sql.validation.executor import run_guarded
 
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
-    dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
-    dialect = get_dialect(profile.dialect)
     reviewed = apply_reviews(records, reviews)
+    groups: dict[str, list] = {}
+    for rec in reviewed:
+        groups.setdefault(rec.profile_id, []).append(rec)
     golden = load_all_golden(GOLDEN_DIR)
-    existing = _read_rows(EXAMPLES_B1) + _read_rows(EXAMPLES_FEEDBACK)
 
-    if any(r.reviewed for r in reviewed):
+    # Only the saas profile has a golden set and an example store in this repo, so the golden
+    # check and the existing-question dedupe run for saas only; other profiles start empty.
+    needs_db = any(r.reviewed for r in reviewed)
+    if needs_db:
         import psycopg
 
-        with psycopg.connect(Settings.from_env().ro_dsn) as conn:
+        conn_cm = psycopg.connect(Settings.from_env().ro_dsn)
+    else:
+        conn_cm = contextlib.nullcontext(None)
+
+    accepted_by_file: dict[Path, list[dict]] = {}
+    rejected_all: list = []
+    with conn_cm as conn:
+        for pid in sorted(groups):
+            group = groups[pid]
+            if not PROFILE_ID_PATTERN.fullmatch(pid) or not _profile_file(pid).is_file():
+                rejected_all += [(r, f"no profile data/profiles/{pid}.yaml") for r in group]
+                continue
+            profile = load_profile(_profile_file(pid))
+            dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
+            dialect = get_dialect(profile.dialect)
+            is_saas = pid == DEFAULT_PROFILE_ID
+            existing = (
+                _read_rows(EXAMPLES_B1) + _read_rows(EXAMPLES_FEEDBACK)
+                if is_saas
+                else _read_rows(_examples_file(pid))
+            )
+            runner = _no_db if conn is None else (lambda sql: run_guarded(conn, sql).rows)
             accepted, rejected = promote(
-                reviewed,
+                group,
                 dictionary,
                 dialect,
-                lambda sql: run_guarded(conn, sql).rows,
-                golden,
+                runner,
+                golden if is_saas else [],
                 existing,
+                ref_now=profile.ref_now,
             )
-    else:
-        accepted, rejected = promote(reviewed, dictionary, dialect, _no_db, golden, existing)
+            print(f"profile {pid}: {len(group)} item(s), ref_now {profile.ref_now.isoformat()}")
+            accepted_by_file.setdefault(_examples_file(pid), []).extend(accepted)
+            rejected_all.extend(rejected)
 
-    for rec, reason in rejected:
-        print(f"REJECTED {rec.id}: {reason}")
-    for row in accepted:
-        print(f"ACCEPTED {row['meta']['feedback_id']}: {row_question(row)}")
+    for rec, reason in rejected_all:
+        print(f"REJECTED {rec.id} [{rec.profile_id}]: {reason}")
+    total = 0
+    for rows in accepted_by_file.values():
+        for row in rows:
+            print(f"ACCEPTED {row['meta']['feedback_id']}: {row_question(row)}")
+        total += len(rows)
     mode = "WRITE" if write else "DRY RUN"
-    print(f"[{mode}] {len(accepted)} accepted, {len(rejected)} rejected")
-    if write and accepted:
-        n = append_lines(
-            EXAMPLES_FEEDBACK,
-            (json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in accepted),
-        )
-        print(f"appended {n} rows to {EXAMPLES_FEEDBACK}")
-    elif not write:
+    print(f"[{mode}] {total} accepted, {len(rejected_all)} rejected")
+    if write:
+        for path, rows in accepted_by_file.items():
+            if not rows:
+                continue
+            n = append_lines(
+                path,
+                (json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows),
+            )
+            print(f"appended {n} rows to {path}")
+    else:
         print("nothing written; re-run with --write to append accepted rows")
     return 0
 

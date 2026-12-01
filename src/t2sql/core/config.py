@@ -13,14 +13,16 @@ from pathlib import Path
 from dotenv import load_dotenv
 from psycopg.conninfo import make_conninfo
 
+from t2sql.core.profile import load_profile
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # Which database profile the API serves: data/profiles/<PROFILE_ID>.yaml (default: the raw saas).
 DEFAULT_PROFILE_ID = "saas"
 PROFILE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*$")  # also blocks path tricks like "../x"
 
-# The pinned "today" for seeds, checks and prompts. Keep in sync with REF_NOW in
-# infra/postgres/init/02_load_schema.sh (a unit test enforces this).
+# The saas pinned "today" for seeds and checks (the saas profile's ref_now). Keep in sync with
+# REF_NOW in infra/postgres/init/02_load_schema.sh (a unit test enforces this).
 DEFAULT_REF_NOW = "2026-11-05 12:00:00+00"
 
 # Few-shot examples. Literals, not imports: core must not depend on generation/retrieval.
@@ -67,6 +69,30 @@ def _profile_id_from_env(value: str) -> str:
     return profile_id
 
 
+def _ref_now_from_env(override: str, profile_id: str) -> datetime:
+    """REF_NOW when given (an ISO timestamp with a timezone), else the profile's ref_now."""
+    if override:
+        ref_now = datetime.fromisoformat(override)
+        if ref_now.tzinfo is None:
+            raise ValueError(f"REF_NOW must include a timezone, got {override!r}")
+        return ref_now
+    return load_profile(REPO_ROOT / "data" / "profiles" / f"{profile_id}.yaml").ref_now
+
+
+_TRUE_WORDS = ("1", "true", "yes", "on")
+_FALSE_WORDS = ("0", "false", "no", "off")
+
+
+def _bool_from_env(name: str, value: str) -> bool:
+    """A yes/no switch from the environment. Any other word fails at start-up."""
+    word = value.strip().lower()
+    if word in _TRUE_WORDS:
+        return True
+    if word in _FALSE_WORDS:
+        return False
+    raise ValueError(f"{name} must be one of {_TRUE_WORDS + _FALSE_WORDS}, got {value!r}")
+
+
 @dataclass(frozen=True)
 class Settings:
     db_host: str
@@ -88,6 +114,8 @@ class Settings:
     trust_temperature: float = TRUST_DEFAULT_TEMPERATURE  # temperature of those samples
     feedback_path: Path = REPO_ROOT / DEFAULT_FEEDBACK_PATH  # append-only thumbs log
     profile_id: str = DEFAULT_PROFILE_ID  # which data/profiles/<id>.yaml the API serves
+    # Prompt v4: the model may refuse a question the schema cannot answer (default on).
+    refusal_contract: bool = True
 
     @property
     def profile_path(self) -> Path:
@@ -101,9 +129,11 @@ class Settings:
         env = os.environ
         # POSTGRES_* / COPILOT_RO_* are the names the official Docker image and our compose file
         # dictate; this is the one place outside dialects/ that is allowed to know them.
-        ref_now = datetime.fromisoformat(env.get("REF_NOW", DEFAULT_REF_NOW))
-        if ref_now.tzinfo is None:
-            raise ValueError(f"REF_NOW must include a timezone, got {ref_now.isoformat()!r}")
+        # A blank PROFILE_ID= line means "not set", so the default applies.
+        profile_id = _profile_id_from_env(env.get("PROFILE_ID", "").strip() or DEFAULT_PROFILE_ID)
+        # The reference "today" comes from the profile (data/profiles/<id>.yaml). REF_NOW, when
+        # set and not blank, overrides it for every profile.
+        ref_now = _ref_now_from_env(env.get("REF_NOW", "").strip(), profile_id)
         read_timeout = float(env.get("LLM_READ_TIMEOUT_S", "60"))
         if not 0 < read_timeout <= 600:
             raise ValueError(f"LLM_READ_TIMEOUT_S must be in (0, 600], got {read_timeout}")
@@ -128,8 +158,10 @@ class Settings:
         if not 0.0 <= trust_temperature <= 2.0:
             raise ValueError(f"TRUST_TEMPERATURE must be in [0, 2], got {trust_temperature}")
         feedback_path = _path_from_env(env.get("FEEDBACK_PATH", DEFAULT_FEEDBACK_PATH))
-        # A blank PROFILE_ID= line means "not set", so the default applies.
-        profile_id = _profile_id_from_env(env.get("PROFILE_ID", "").strip() or DEFAULT_PROFILE_ID)
+        # A blank REFUSAL_CONTRACT= line means "not set", so the default (on) applies.
+        refusal_contract = _bool_from_env(
+            "REFUSAL_CONTRACT", env.get("REFUSAL_CONTRACT", "").strip() or "on"
+        )
         return cls(
             # 127.0.0.1, not "localhost": on Windows "localhost" tries IPv6 first and hangs,
             # while Docker publishes the port on IPv4 only.
@@ -151,6 +183,7 @@ class Settings:
             trust_temperature=trust_temperature,
             feedback_path=feedback_path,
             profile_id=profile_id,
+            refusal_contract=refusal_contract,
         )
 
     def _dsn(self, user: str, password: str) -> str:

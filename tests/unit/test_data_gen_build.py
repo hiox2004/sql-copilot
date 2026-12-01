@@ -12,6 +12,14 @@ Candidate = namedtuple("Candidate", "question sql pattern tables")
 REF_NOW = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 
+def _saas_dictionary():
+    """The saas dictionary: assemble_arm takes it explicitly now (no hidden default)."""
+    from t2sql.core.config import REPO_ROOT
+    from t2sql.retrieval.dictionary import load_dictionary
+
+    return load_dictionary(REPO_ROOT / "data" / "dictionaries" / "saas.yaml")
+
+
 def test_stratify_caps_share_per_pattern():
     cands = [Candidate(f"q{i}", f"s{i}", "a", ()) for i in range(500)]
     for p in "bcdefgh":
@@ -243,7 +251,7 @@ def test_assemble_splits_and_composition_on_fake_pool():
         abstain=[],
         context_for=lambda rec: "## Tables\nfake\n## Business metrics\nnone",
         shuffle_fn=lambda rows, fraction: list(rows),
-        dictionary=None,
+        dictionary=_saas_dictionary(),
         ref_now=REF_NOW,
         seed=0,
     )
@@ -269,7 +277,7 @@ def test_assemble_without_verbalized_reports_missing_and_keeps_templates():
         [],
         context_for=lambda r: "ctx",
         shuffle_fn=lambda rows, f: [],
-        dictionary=None,
+        dictionary=_saas_dictionary(),
         ref_now=REF_NOW,
         seed=0,
     )
@@ -287,7 +295,7 @@ def test_assemble_forces_nonempty_val_paraphrase():
         [],
         context_for=lambda r: "ctx",
         shuffle_fn=lambda rows, f: [],
-        dictionary=None,
+        dictionary=_saas_dictionary(),
         ref_now=REF_NOW,
         seed=0,
     )
@@ -310,7 +318,7 @@ def test_assemble_caps_schema_shuffle_share():
         [],
         context_for=lambda r: "ctx",
         shuffle_fn=greedy,
-        dictionary=None,
+        dictionary=_saas_dictionary(),
         ref_now=REF_NOW,
         seed=0,
     )
@@ -325,7 +333,7 @@ def test_assemble_abstain_only_with_flag():
     base = dict(
         context_for=lambda r: "ctx",
         shuffle_fn=lambda rows, f: [],
-        dictionary=None,
+        dictionary=_saas_dictionary(),
         ref_now=REF_NOW,
         seed=0,
     )
@@ -366,7 +374,7 @@ def _arm(arm, **kw):
         arm=arm,
         context_for=lambda r: "ctx",
         shuffle_fn=_copy_shuffle,
-        dictionary=None,
+        dictionary=_saas_dictionary(),
         ref_now=REF_NOW,
         seed=0,
         **kw,
@@ -406,7 +414,7 @@ def test_a4_abstain_is_blocked_without_flag_and_added_with_it():
         arm="A4",
         context_for=lambda r: "ctx",
         shuffle_fn=_copy_shuffle,
-        dictionary=None,
+        dictionary=_saas_dictionary(),
         ref_now=REF_NOW,
         seed=0,
     )

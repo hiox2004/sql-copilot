@@ -38,6 +38,7 @@ def env():
         "dialect": dialect,
         "sqlglot_name": dialect.sqlglot_name,
         "pii": sorted(dictionary.blocked_columns()),
+        "ref_now": profile.ref_now,
     }
 
 
@@ -60,6 +61,7 @@ def _build(env, pool, verbal=(), conflicts=(), golden=()):
         dialect=env["dialect"],
         golden=list(golden),
         sqlglot_name=env["sqlglot_name"],
+        ref_now=env["ref_now"],
     )
 
 

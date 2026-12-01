@@ -1,0 +1,9 @@
+# Profile for the Northwind sample database (PostgreSQL port, data from scripts/setup_northwind.sh).
+# Reached through the same copilot_ro login as saas; the database name comes from POSTGRES_DB.
+id: northwind
+dialect: postgres
+schema_name: public
+dictionary: data/dictionaries/northwind.yaml
+
+# The day after the latest order_date (1998-05-06), checked with a read-only query.
+ref_now: '1998-05-07T00:00:00+00:00'

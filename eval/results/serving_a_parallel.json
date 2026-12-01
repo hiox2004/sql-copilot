@@ -1,0 +1,978 @@
+{
+  "summary": {
+    "config": {
+      "setup": "a_parallel",
+      "mode": "parallel",
+      "questions": 30,
+      "samples": 3,
+      "max_tokens": 512,
+      "examples": 3,
+      "selector": "hybrid",
+      "sample_seed": 20261201,
+      "split": "dev",
+      "notes": "current settings: server defaults (-c 4096, -np auto = 4 slots, unified KV), 3 samples sent in parallel"
+    },
+    "n_questions": 30,
+    "first_answer_s": {
+      "p50": 4.26,
+      "p95": 7.87,
+      "mean": 4.72
+    },
+    "trust_done_s": {
+      "p50": 6.14,
+      "p95": 9.61,
+      "mean": 6.48
+    },
+    "samples": 90,
+    "sample_failures": 90,
+    "sample_failure_rate": 1.0,
+    "by_status": {
+      "http": 90
+    },
+    "greedy_not_ok": 0,
+    "vram_idle_mib": 3232,
+    "vram_during_run": {
+      "peak_mib": 3234,
+      "mean_mib": 3232.4,
+      "n_samples": 299
+    },
+    "targets_met": {
+      "p95_first_answer_under_10s": true,
+      "p95_trust_done_under_20s": true,
+      "failure_rate_under_2pct": false
+    },
+    "date": "2026-11-30T22:57:56+00:00"
+  },
+  "items": [
+    {
+      "id": "subscriptions_07",
+      "greedy_status": "ok",
+      "first_answer_s": 5.15,
+      "samples_done_s": 1.58,
+      "trust_done_s": 6.73,
+      "greedy_prompt_n": 1752,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.58,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.58,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.58,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "support_12",
+      "greedy_status": "ok",
+      "first_answer_s": 3.65,
+      "samples_done_s": 1.78,
+      "trust_done_s": 5.43,
+      "greedy_prompt_n": 1554,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.78,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.78,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.78,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "subscriptions_10",
+      "greedy_status": "ok",
+      "first_answer_s": 3.73,
+      "samples_done_s": 1.67,
+      "trust_done_s": 5.4,
+      "greedy_prompt_n": 1826,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.67,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.67,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.67,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "support_07",
+      "greedy_status": "ok",
+      "first_answer_s": 3.93,
+      "samples_done_s": 1.72,
+      "trust_done_s": 5.66,
+      "greedy_prompt_n": 1598,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.72,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.72,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.72,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "subscriptions_24",
+      "greedy_status": "ok",
+      "first_answer_s": 6.51,
+      "samples_done_s": 1.4,
+      "trust_done_s": 7.91,
+      "greedy_prompt_n": 1873,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.4,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.4,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.39,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "subscriptions_17",
+      "greedy_status": "ok",
+      "first_answer_s": 4.14,
+      "samples_done_s": 1.7,
+      "trust_done_s": 5.84,
+      "greedy_prompt_n": 1736,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.7,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.7,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.7,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "commerce_27",
+      "greedy_status": "ok",
+      "first_answer_s": 5.49,
+      "samples_done_s": 1.82,
+      "trust_done_s": 7.31,
+      "greedy_prompt_n": 1686,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "sales_hr_07",
+      "greedy_status": "ok",
+      "first_answer_s": 3.78,
+      "samples_done_s": 1.87,
+      "trust_done_s": 5.65,
+      "greedy_prompt_n": 1652,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.84,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.84,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.84,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "support_05",
+      "greedy_status": "ok",
+      "first_answer_s": 5.72,
+      "samples_done_s": 1.52,
+      "trust_done_s": 7.23,
+      "greedy_prompt_n": 1875,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.51,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.51,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.51,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp_tiebreak_top_countries_b",
+      "greedy_status": "ok",
+      "first_answer_s": 3.1,
+      "samples_done_s": 1.84,
+      "trust_done_s": 4.94,
+      "greedy_prompt_n": 1510,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.84,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.84,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.84,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "subscriptions_14",
+      "greedy_status": "ok",
+      "first_answer_s": 3.49,
+      "samples_done_s": 1.96,
+      "trust_done_s": 5.45,
+      "greedy_prompt_n": 1379,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.95,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.95,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.95,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp_left_agent_open_tickets_a",
+      "greedy_status": "ok",
+      "first_answer_s": 4.56,
+      "samples_done_s": 1.76,
+      "trust_done_s": 6.32,
+      "greedy_prompt_n": 1647,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.76,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.76,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.76,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp2_support_unsurveyed_resolved_b",
+      "greedy_status": "ok",
+      "first_answer_s": 4.59,
+      "samples_done_s": 1.82,
+      "trust_done_s": 6.42,
+      "greedy_prompt_n": 1641,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "commerce_07",
+      "greedy_status": "ok",
+      "first_answer_s": 4.24,
+      "samples_done_s": 1.9,
+      "trust_done_s": 6.14,
+      "greedy_prompt_n": 1554,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.9,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.9,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.9,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp2_sub_revenue_this_month_b",
+      "greedy_status": "ok",
+      "first_answer_s": 6.16,
+      "samples_done_s": 1.57,
+      "trust_done_s": 7.73,
+      "greedy_prompt_n": 1990,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.57,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.57,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.57,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp_left_product_units_b",
+      "greedy_status": "ok",
+      "first_answer_s": 4.49,
+      "samples_done_s": 1.87,
+      "trust_done_s": 6.37,
+      "greedy_prompt_n": 1576,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.86,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.87,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.85,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp2_sub_trial_only_orgs_b",
+      "greedy_status": "ok",
+      "first_answer_s": 4.36,
+      "samples_done_s": 1.63,
+      "trust_done_s": 5.98,
+      "greedy_prompt_n": 1866,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.63,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.63,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.63,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "sales_hr_08",
+      "greedy_status": "ok",
+      "first_answer_s": 4.08,
+      "samples_done_s": 2.25,
+      "trust_done_s": 6.32,
+      "greedy_prompt_n": 1356,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 2.24,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 2.2,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 2.2,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "support_30",
+      "greedy_status": "ok",
+      "first_answer_s": 7.87,
+      "samples_done_s": 1.74,
+      "trust_done_s": 9.61,
+      "greedy_prompt_n": 1680,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.74,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.74,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.74,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "usage_10",
+      "greedy_status": "ok",
+      "first_answer_s": 2.88,
+      "samples_done_s": 1.87,
+      "trust_done_s": 4.76,
+      "greedy_prompt_n": 1555,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.87,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.87,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.87,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "commerce_21",
+      "greedy_status": "ok",
+      "first_answer_s": 3.64,
+      "samples_done_s": 1.97,
+      "trust_done_s": 5.61,
+      "greedy_prompt_n": 1367,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.97,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.97,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.97,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp_window_orders_mom_lag_b",
+      "greedy_status": "ok",
+      "first_answer_s": 5.97,
+      "samples_done_s": 1.5,
+      "trust_done_s": 7.47,
+      "greedy_prompt_n": 1904,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.5,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.5,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.5,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp2_sub_overdue_open_invoices_a",
+      "greedy_status": "ok",
+      "first_answer_s": 5.49,
+      "samples_done_s": 1.4,
+      "trust_done_s": 6.89,
+      "greedy_prompt_n": 2021,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.4,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.4,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.4,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp_tiebreak_top_countries_a",
+      "greedy_status": "ok",
+      "first_answer_s": 3.17,
+      "samples_done_s": 1.79,
+      "trust_done_s": 4.96,
+      "greedy_prompt_n": 1525,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.79,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.79,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.79,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp2_support_team_agent_reply_tickets_a",
+      "greedy_status": "ok",
+      "first_answer_s": 4.5,
+      "samples_done_s": 1.86,
+      "trust_done_s": 6.36,
+      "greedy_prompt_n": 1667,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.86,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.86,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.86,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "support_17",
+      "greedy_status": "ok",
+      "first_answer_s": 4.26,
+      "samples_done_s": 1.82,
+      "trust_done_s": 6.08,
+      "greedy_prompt_n": 1628,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.82,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "support_28",
+      "greedy_status": "ok",
+      "first_answer_s": 9.19,
+      "samples_done_s": 1.54,
+      "trust_done_s": 10.73,
+      "greedy_prompt_n": 1827,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.53,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.53,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.53,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "support_20",
+      "greedy_status": "ok",
+      "first_answer_s": 5.97,
+      "samples_done_s": 1.75,
+      "trust_done_s": 7.72,
+      "greedy_prompt_n": 1778,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.75,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.75,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.75,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "usage_06",
+      "greedy_status": "ok",
+      "first_answer_s": 3.72,
+      "samples_done_s": 1.97,
+      "trust_done_s": 5.69,
+      "greedy_prompt_n": 1431,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.97,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.97,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.97,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    },
+    {
+      "id": "xp_tiebreak_top_opps_a",
+      "greedy_status": "ok",
+      "first_answer_s": 3.76,
+      "samples_done_s": 1.97,
+      "trust_done_s": 5.74,
+      "greedy_prompt_n": 1689,
+      "samples": [
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.97,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.96,
+          "prompt_n": null,
+          "predicted_n": null
+        },
+        {
+          "status": "http",
+          "error": "http 500",
+          "seconds": 1.95,
+          "prompt_n": null,
+          "predicted_n": null
+        }
+      ]
+    }
+  ]
+}

@@ -35,6 +35,9 @@ from pathlib import Path
 
 import freeze_eval
 
+from t2sql.core.test_ledger import TestSpendError, check_and_record
+from t2sql.generation.prompt import PROMPT_VERSION
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = REPO_ROOT / "eval" / "results"
 SERVER_EXE = REPO_ROOT / "tools" / "llama.cpp" / "b12175" / "llama-server.exe"
@@ -140,6 +143,10 @@ class Hooks:
             sampler.join(timeout=5)
         return rc, (max(peak) if peak else None)
 
+    def record_test_spend(self, config: dict, label: str, *, force: bool) -> None:
+        """Write one test-split spend to the ledger (raises TestSpendError when refused)."""
+        check_and_record(config, label, force=force)
+
     def compare(self, a: Path, b: Path, split: str) -> str:
         out = subprocess.run(
             [sys.executable, "scripts/compare_runs.py", str(a), str(b), "--split", split],
@@ -182,6 +189,22 @@ def run_name_list(include_test: bool) -> list[str]:
     return ["dev1", "dev2"] + (["test"] if include_test else [])
 
 
+def test_spend_config(model: Model) -> dict:
+    """Ledger config for a test run of this model; must match run_baseline.py's own config."""
+    return {
+        "model": model.path.name,
+        "prompt_version": PROMPT_VERSION,
+        "mode": "retrieved",
+        "repair": False,
+        "retries": 0,
+        "prerepair": False,
+        "split": "test",
+        "examples": 0,
+        "value_hints": False,
+        "constrained_json": False,
+    }
+
+
 def run_one(
     model: Model,
     run: str,
@@ -201,7 +224,12 @@ def run_one(
         RUN_SPLIT[run],
         "--label",
         label,
+        "--model-file",
+        model.path.name,
     ]
+    if RUN_SPLIT[run] == "test":
+        # main() already wrote this spend to the ledger; run_baseline must not write it again.
+        argv.append("--spend-recorded")
     if limit:
         argv += ["--limit", str(limit)]
     rc, peak = hooks.run_eval(argv)
@@ -337,6 +365,11 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
     parser.add_argument(
         "--strict", action="store_true", help="exit 4 if any compared runs used different code"
     )
+    parser.add_argument(
+        "--force-respend",
+        action="store_true",
+        help="spend the test split again for models already spent (row marked forced)",
+    )
     args = parser.parse_args(argv)
     hooks = hooks or Hooks()
 
@@ -352,6 +385,18 @@ def main(argv: list[str] | None = None, hooks: Hooks | None = None) -> int:
 
     models = resolve_models(args.model, args.only)
     runs = run_name_list(args.include_test)
+    if "test" in runs:
+        # Ledger first, before any server starts: a refused model stops the whole matrix.
+        for model in models:
+            try:
+                hooks.record_test_spend(
+                    test_spend_config(model),
+                    f"matrix_{model.label}_test",
+                    force=args.force_respend,
+                )
+            except TestSpendError as exc:
+                print(f"REFUSING ({model.label}): {exc}", file=sys.stderr)
+                return 5
     results: dict[str, dict[str, RunResult]] = {}
     for model in models:
         print(f"== {model.label}: {model.path.name}", flush=True)

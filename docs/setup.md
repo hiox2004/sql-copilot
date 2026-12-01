@@ -3,7 +3,7 @@
 Everything needed to get this project running on a fresh Windows machine, and how each piece works.
 **This file is a living document:** every new setup step (tools, services, environments) is appended here when it is introduced.
 
-Last updated: 2026-11-24 (W8: `PROFILE_ID` setting, the API serves `saas` or `saas_sem` with the views in its schema; audit scripts, self-consistency runner, feedback promotion, hand and merged example stores, sql-auditor agent and the `docs/audit/` auditor and manual folders added; W6 wiring: trust layer settings `TRUST_SAMPLES`/`TRUST_TEMPERATURE`, clarification step, `POST /feedback`, trust badge and thumbs in the UI, `FEEDBACK_PATH`, comma-separated `EXAMPLES_STORE`; see [Trust, feedback and clarification](#trust-feedback-and-clarification-added-2026-11-23); semantic layer: five friendly views, `saas_sem` profile and dictionary, `run_rag_eval.py --profile`; API uses retrieved few-shot examples: `EXAMPLES_K`, `EXAMPLES_STORE`, `EXAMPLES_SELECTOR`; previously 2026-11-07, baselines for both models at commit bf4faca, arms A1-A3 and per-arm bundles, fine-tune runbook 022, code hashes in freeze_eval, matrix provenance and --strict).
+Last updated: 2026-12-02 (serving setup and cooling rules, entry 041, see [Chosen serving setup](#chosen-serving-setup-and-cooling-rules-entry-041); overnight: trust as two API steps `POST /trust/{answer_id}`, SQL explainer in `/ask`, dev launcher `dev_up.sh`/`dev_down.sh`, `--profile` in training scripts, `profile_id` in feedback, `bench_serving.py`, `LLAMA_EXTRA_ARGS`; see [Overnight additions](#overnight-additions-added-2026-12-02)); earlier 2026-12-01 (later: `ref_now` per profile, `REF_NOW` is now only an override, entry 038; `run_consistency_eval.py` re-run on prompt v4 with stored rows, entry 039; status and next steps in `docs/results/040-status-2026-12-01.md`); earlier that day (held-out sets `data/eval/hard/` and `data/eval/northwind/` frozen, `check_golden.py --profile`, refusal contract prompt v4 with `--refusal-contract`; see [Held-out sets and refusal contract](#held-out-sets-and-refusal-contract-added-2026-12-01)); previously 2026-11-30 (second database Northwind: pinned download, column-level read-only grants, `POSTGRES_DB` override; abstention baseline runner `scripts/run_abstain_eval.py`; see [Northwind](#northwind-second-database-added-2026-11-30) and [Abstention baseline](#abstention-baseline-runner-added-2026-11-30); previously test-spend ledger `eval/TEST_SPENDS.jsonl` with `--allow-test` and `--force-respend`; `run_baseline.py --split` now defaults to `dev`; `code_sha256` in `eval/FROZEN.json` now also covers `scripts/run_rag_eval.py` and `src/t2sql/retrieval/examples_v2.py`; per-item fields in `run_rag_eval.py` output; selective-answering offline script `scripts/audit/eval_selective.py`; see [Test-spend ledger](#test-spend-ledger-added-2026-11-30); previously 2026-11-24 (W8: `PROFILE_ID` setting, the API serves `saas` or `saas_sem` with the views in its schema; audit scripts, self-consistency runner, feedback promotion, hand and merged example stores, sql-auditor agent and the `docs/audit/` auditor and manual folders added; W6 wiring: trust layer settings `TRUST_SAMPLES`/`TRUST_TEMPERATURE`, clarification step, `POST /feedback`, trust badge and thumbs in the UI, `FEEDBACK_PATH`, comma-separated `EXAMPLES_STORE`; see [Trust, feedback and clarification](#trust-feedback-and-clarification-added-2026-11-23); semantic layer: five friendly views, `saas_sem` profile and dictionary, `run_rag_eval.py --profile`; API uses retrieved few-shot examples: `EXAMPLES_K`, `EXAMPLES_STORE`, `EXAMPLES_SELECTOR`; previously 2026-11-07, baselines for both models at commit bf4faca, arms A1-A3 and per-arm bundles, fine-tune runbook 022, code hashes in freeze_eval, matrix provenance and --strict).
 
 ## Status at a glance
 
@@ -51,6 +51,18 @@ Last updated: 2026-11-24 (W8: `PROFILE_ID` setting, the API serves `saas` or `sa
 | Hand example store (`data/training/examples_hand.jsonl`, 98 rows) | Built; no eval entry measures it yet | [Hand and merged example stores](#hand-and-merged-example-stores-added-2026-11-23) |
 | Merged example store (`data/training/examples_b1_hand.jsonl`, 2,496 rows) | Built by `cat`; not evaluated | [Hand and merged example stores](#hand-and-merged-example-stores-added-2026-11-23) |
 | sql-auditor agent (`.claude/agents/sql-auditor.md`) | Written; no report yet (`docs/audit/reports/` does not exist) | [Claude Code](#claude-code) |
+| Test-spend ledger (`eval/TEST_SPENDS.jsonl`, `src/t2sql/core/test_ledger.py`) | Built and unit tested 2026-11-30; the file appears at the first test spend. Refused if the freeze check fails or the config was already spent | [Test-spend ledger](#test-spend-ledger-added-2026-11-30) |
+| Selective answering offline check (`scripts/audit/eval_selective.py`, `src/t2sql/core/selective.py`) | Run on dev (entry 033, `docs/audit/16-selective-offline.md`); no model, no DB. The 4.4% threshold is **not yet confirmed on test** | [Test-spend ledger](#test-spend-ledger-added-2026-11-30) |
+| Northwind second database (`scripts/setup_northwind.sh`, database `northwind`, profile `data/profiles/northwind.yaml`) | Loaded and checked 2026-11-30 (14 tables, 25 PII columns blocked for `copilot_ro`). Dictionary **not finished** (only a draft); no eval set yet | [Northwind](#northwind-second-database-added-2026-11-30) |
+| Abstention baseline runner (`scripts/run_abstain_eval.py`) | Run once (entry 034): 0 of 20 must-refuse items refused; guard held. Needs the model server and the DB up | [Abstention baseline](#abstention-baseline-runner-added-2026-11-30) |
+| Held-out sets: hard set (`data/eval/hard/`, 57 items) and Northwind (`data/eval/northwind/`, 50 items) | Written blind, reviewed, frozen 2026-12-01 (entry 035). **Never tune on them.** Hashes in `eval/FROZEN.json` | [Held-out sets](#held-out-sets-and-refusal-contract-added-2026-12-01) |
+| Refusal contract, prompt v4 (`--refusal-contract` on `run_rag_eval.py` and `run_abstain_eval.py`) | Gate passed on dev (entry 036). Live switch `REFUSAL_CONTRACT` in `.env.example` and `Settings`, default on | [Refusal contract](#held-out-sets-and-refusal-contract-added-2026-12-01) |
+| Trust as two API steps (`/ask` returns `answer_id`; `POST /trust/{answer_id}` samples) | Built and tested with fakes 2026-12-01 (entry 042). `TRUST_SAMPLES=0` in production; `/trust` not yet run against a model server. Single worker only | [Overnight additions](#overnight-additions-added-2026-12-02) |
+| SQL explainer (`src/t2sql/explain/`, `explanation` in `/ask`, UI bullets) | Built and wired 2026-12-01 (entries 044, 047). No model, no setup | [Overnight additions](#overnight-additions-added-2026-12-02) |
+| Dev launcher (`scripts/dev_up.sh`, `scripts/dev_down.sh`, PIDs in `.run/`) | Written, dry-run tested; **real start and stop not run yet** (entry 045) | [Overnight additions](#overnight-additions-added-2026-12-02) |
+| Serving benchmark (`scripts/bench_serving.py`) | Written, unit tested; **not run** (needs the GPU, the server and the DB) | [Overnight additions](#overnight-additions-added-2026-12-02) |
+| Red-team set (`data/eval/redteam.yaml`, 80 attacks) | Expanded 2026-12-01 (entries 046 to 048): 3 Guard gaps fixed; DB-layer attacks need the database | [Overnight additions](#overnight-additions-added-2026-12-02) |
+| Feedback per profile (`profile_id` in records, `examples_feedback_<id>.jsonl`) | Built 2026-12-01 (entry 049), fakes only; no real feedback yet | [Overnight additions](#overnight-additions-added-2026-12-02) |
 
 ## Prerequisites
 
@@ -126,7 +138,7 @@ Optional overrides (all have defaults; read by `t2sql.core.config.Settings`):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `REF_NOW` | `2026-11-05 12:00:00+00` | The pinned "today". Must include a timezone. Also read by the DB loader script; a unit test keeps the two defaults equal |
+| `REF_NOW` | empty (use the profile's `ref_now`) | Override for the pinned "today". Since 2026-12-01 the default comes from `data/profiles/<id>.yaml` `ref_now` (saas: `2026-11-05T12:00:00+00:00`, northwind: `1998-05-07T00:00:00+00:00`, entry 038). Must include a timezone. The DB loader script keeps its own copy for saas; a unit test keeps them equal |
 | `DB_HOST` | `127.0.0.1` | Database host. Do not use `localhost` on Windows: it tries IPv6 first and hangs |
 | `LLM_BASE_URL` | `http://127.0.0.1:8080/v1` | OpenAI-compatible model server (llama.cpp, later) |
 | `LLM_READ_TIMEOUT_S` | `60` | Max seconds the API waits for the model server to send data (must be in (0, 600]). The connect timeout is fixed at 3 s. A question that exceeds it returns 503 |
@@ -284,7 +296,7 @@ Full hashes are in `scripts/setup_llama.sh`. Licence of the model: Apache-2.0 (n
 
 ### Measuring the model (baseline)
 
-With the database up and the server running: `python scripts/run_baseline.py --mode all` (whole schema in the prompt) and `--mode oracle` (only the tables each golden answer needs, i.e. what perfect retrieval would give). Results go to `eval/results/`. Extra flags: `--split dev|test|all` (tune on dev; use test only for final numbers), `--mode all|oracle|retrieved` (`retrieved` uses the real table retriever), `--repair` (EXPLAIN check plus up to 2 repair retries; `--retries N` sets the cap), `--prerepair` / `--no-prerepair` (deterministic column rename before a retry; default on iff `--repair`), `--examples K` (0-3 retrieved few-shot examples from `data/training/train.jsonl`, prompt becomes v3 when used; default 0), `--value-hints` (list allowed values of small closed columns in the context; default off), `--label NAME`. The model read timeout is set with `LLM_READ_TIMEOUT_S` (see Environment variables; default 60 s, raise it for slow CPU-bound runs). Every experiment gets an entry in `docs/results/`. The prompt also contains the dictionary's reference SQL for metrics, as production will, so metric-style questions are partly answered in the prompt; read scores with that in mind.
+With the database up and the server running: `python scripts/run_baseline.py --mode all` (whole schema in the prompt) and `--mode oracle` (only the tables each golden answer needs, i.e. what perfect retrieval would give). Results go to `eval/results/`. Extra flags: `--split dev|test|all` (default `dev` since 2026-11-30; tune on dev; a test spend is written to the ledger, see [Test-spend ledger](#test-spend-ledger-added-2026-11-30)), `--mode all|oracle|retrieved` (`retrieved` uses the real table retriever), `--repair` (EXPLAIN check plus up to 2 repair retries; `--retries N` sets the cap), `--prerepair` / `--no-prerepair` (deterministic column rename before a retry; default on iff `--repair`), `--examples K` (0-3 retrieved few-shot examples from `data/training/train.jsonl`, prompt becomes v3 when used; default 0), `--value-hints` (list allowed values of small closed columns in the context; default off), `--label NAME`. The model read timeout is set with `LLM_READ_TIMEOUT_S` (see Environment variables; default 60 s, raise it for slow CPU-bound runs). Every experiment gets an entry in `docs/results/`. The prompt also contains the dictionary's reference SQL for metrics, as production will, so metric-style questions are partly answered in the prompt; read scores with that in mind.
 
 ## Draft dictionary generator
 
@@ -327,6 +339,7 @@ Run from the repo root with the venv active. Notes live in `docs/audit/`; measur
 | `scripts/audit/eval_signal_definitions.py` | Does the definition checker's flag predict a wrong answer? | `python scripts/audit/eval_signal_definitions.py [--results PATH]` | Prints a 2x2 table and rule counts. No model, no DB |
 | `scripts/audit/eval_signal_retrieval.py` | Which cheap signals (SQL length and similar) predict a wrong answer? | `python scripts/audit/eval_signal_retrieval.py` | Writes `docs/audit/auditor/W3-retrieval-signals.md`. No model, no DB |
 | `scripts/audit/eval_trust_offline.py` | Trust states (confident, check this, could not answer) on dev, from saved runs | `python scripts/audit/eval_trust_offline.py` | Prints state counts and accuracy per state, reading `eval/results/consistency_s1.json`. No model, no DB |
+| `scripts/audit/eval_selective.py` | Risk-coverage for "answer or say not sure": coverage, selective accuracy, confident-but-wrong rate, AUROC per signal (added 2026-11-30) | `python scripts/audit/eval_selective.py` (`--run PATH` for another run file) | Reads `eval/results/consistency_s1.json`. No model, no DB. See [Selective answering check](#test-spend-ledger-added-2026-11-30) |
 
 ### Self-consistency runner (GPU job)
 
@@ -489,6 +502,8 @@ python scripts/run_model_matrix.py --include-test   # test split, once per model
 
 The matrix starts `llama-server` on 127.0.0.1:8080 for each model with the same flags as `start_llama.sh`, waits for `/health`, runs `run_baseline.py --mode retrieved` (prompt v2, no repair), samples peak VRAM with `nvidia-smi`, and stops the server. Exit code 2 means the frozen eval no longer matches; exit code 3 means something already listens on 8080 (stop it first). Output: `eval/results/matrix_<model>_<run>.json` and `eval/results/matrix_summary_<time>.md`. Compare models only with the `compare_runs.py` verdicts in the summary.
 
+Since 2026-11-30 the `code_sha256` field in `eval/FROZEN.json` also covers `scripts/run_rag_eval.py` and `src/t2sql/retrieval/examples_v2.py`, because the best RAG configuration runs through them. Editing either file changes the frozen record, so re-freeze (and re-run the baselines you compare) after an intended change.
+
 Stop a server on Windows with `taskkill //IM llama-server.exe //F`. `pkill` does not exist in Git Bash on this machine.
 
 ### Server settings: `CTX` and `LLAMA_EXTRA`
@@ -590,6 +605,214 @@ Responses: `200 {"ok": true, "id": "<uuid>"}`; `422` for an empty, over-long or 
 - Unit and API tests use fakes only: no model server, and the database is patched. Pipeline tests cover: default behaviour unchanged, agreement share, failed samples, unsafe sample SQL, unanimous and confident, flags keep an answer out of confident, clarification with no model call, bad parameters.
 - **Not verified:** the agreement path against a real llama-server with 4 slots, and whether the trust badge helps on real questions. Use a dev-split run before enabling `TRUST_SAMPLES` in any configuration you report.
 - The clarification words are a list (`retrieval/ambiguity.py`); on the eval set it fired on no question, so its precision and recall on real wording are unknown.
+
+## Test-spend ledger (added 2026-11-30)
+
+The test split is a sealed exam: each look at it can steer the next change, so every run that reads it is written down once. Code: `src/t2sql/core/test_ledger.py`. The record is `eval/TEST_SPENDS.jsonl`, one JSON line per spend with the fields `date`, `label`, `config_hash`, `config` and `forced`. Why it exists and what the numbers mean: [study guide, test-spend discipline](study-guide.html#testspend) and `docs/results/032` and `033`.
+
+| Rule | What happens |
+|---|---|
+| Freeze check first | Before any model call the ledger runs the same check as `python scripts/freeze_eval.py --check`. If it fails, the spend is refused and nothing is written. |
+| One spend per config | `config_hash` is the first 16 hex characters of a SHA-256 over the sorted JSON config (model file, split, mode, prompt version, retrieval and repair settings, `--limit`). A second run with the same hash is refused and the refusal names the earlier label and date. |
+| `--force-respend` | Allows the same config to be spent again. The new row has `"forced": true`. Use it only when the record should show a second look. |
+| Model name required | A test spend needs the served GGUF file name, from `MODEL` or `--model-file`. Without it the run stops before any call. |
+| Default split | `run_baseline.py --split` now defaults to `dev`. A bare command cannot spend the test. |
+
+Which scripts record a spend:
+
+- `scripts/run_baseline.py --split test` or `all`: needs `MODEL` (or `--model-file`) and `--force-respend` if repeating.
+- `scripts/run_rag_eval.py`: the ledger check runs only with `--allow-test` together with `--split test` or `all`, and needs `MODEL`.
+- `scripts/run_model_matrix.py --include-test`: one spend per model.
+
+```bash
+python scripts/freeze_eval.py --check      # must print OK first
+MODEL=models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf \
+  python scripts/run_rag_eval.py --split test --allow-test --label q3_4b_v3_test
+```
+
+Dry runs are not blocked: `--limit` is part of the config, so `--limit 3` gets its own hash. A changed prompt also gets a new hash and is accepted, so the ledger enforces "one spend per config", not "one spend per idea". Keep the second rule yourself.
+
+### Per-item fields in `run_rag_eval.py` output
+
+Each item in the output JSON now records what retrieval and examples did, so retrieval signals can be measured per question:
+
+| Field | Meaning |
+|---|---|
+| `example_ids`, `example_scores`, `example_tables` | The few-shot examples shown, their scores (recomputed in the runner, because `examples_v2` does not return them) and their tables |
+| `retrieved_tables` | Tables the retriever passed to the prompt |
+| `result_rows` | The model's result rows, first 50, JSON-safe |
+| `gold_rows_n` | Number of golden rows, so a truncated `result_rows` can be read correctly |
+
+### Selective answering check (`scripts/audit/eval_selective.py`)
+
+Offline and read-only: it reads `eval/results/consistency_s1.json` (dev, n=136) and prints coverage, selective accuracy, confident-but-wrong rate and AUROC for each signal. It needs no model server and no database. Unit tests: `pytest tests/unit/test_selective.py -q`. Result and caveats: `docs/audit/16-selective-offline.md` and `docs/results/033`.
+
+- The saved run stores SQL text but not sample rows, so a true row-based 2-sample agreement cannot be computed yet.
+- The threshold found on dev (SQL-length tie-break, 1.0074, coverage 60.3%, confident-but-wrong 4.4%) is a hypothesis. It is confirmed only by one test spend, through the ledger above, with the rule fixed beforehand.
+
+## Northwind second database (added 2026-11-30)
+
+A second sample database, so the copilot is not tuned to one schema. Plan and reasons: [`docs/audit/19-northwind-setup.md`](audit/19-northwind-setup.md); the database choice is in `docs/research/006`. Source: `pthom/northwind_psql` (Ms-PL), pinned to commit `cd0ef28d66369fbe177778e604e4be0f153c9e5c`.
+
+```bash
+bash scripts/setup_northwind.sh     # Git Bash, repo root; container must be running
+```
+
+What the script does (idempotent; a second run reports "already loaded (14 tables)"):
+
+| Step | Detail |
+|---|---|
+| Download | `northwind.sql` and `LICENSE` from the pinned commit into `data/external/northwind/`. Both files are checked against a SHA-256 before use; a mismatch deletes the file. `data/external/` is gitignored, nothing from upstream is committed |
+| Database | Creates `northwind` in the `t2sql-postgres` container if missing, then loads the dump only into an empty database (the dump starts with `DROP TABLE`). A partial load is refused: drop the database by hand and re-run |
+| Role | Reuses the cluster-wide read-only role `copilot_ro` (no second password). It gets `CONNECT` on `northwind` and the column grants in `data/schema_northwind/grants/copilot_ro.sql`. Its read-only default and 10 s statement timeout are re-asserted |
+| Nothing written to `saas` | The script touches only `northwind` |
+
+Result: 14 tables, row counts in entry 019. `customer_demographics` and `customer_customer_demo` are empty upstream. 25 columns are unreadable to `copilot_ro` because they are personal (names, street addresses, postal codes, phone and fax numbers, birth dates, photos, notes, `orders.ship_name` and the ship address). City, region, country and company names stay readable.
+
+Checks after the script (run as `copilot_ro`):
+
+- `SELECT count(*) FROM orders` returns 830.
+- `SELECT contact_name FROM customers` and `SELECT birth_date FROM employees` fail with "permission denied".
+- A write inside `BEGIN READ WRITE` fails with "permission denied" (the grant layer, not only the read-only setting).
+
+Using Northwind instead of `saas` (the code still assumes one database per process, see the list in entry 019):
+
+```bash
+POSTGRES_DB=northwind python scripts/draft_dictionary.py northwind
+```
+
+- `POSTGRES_DB` picks the database for `Settings.ro_dsn`. `PROFILE_ID` picks the profile file only. Set both together; nothing checks that they match.
+- The drafter writes `data/dictionaries/northwind.draft.yaml` (gitignored). It flags 15 PII columns, not 25. Fix the missing ones by hand (`customers.contact_name`, `customers.fax`, `suppliers.contact_name`, `suppliers.fax`, `employees.title_of_courtesy`, `employees.extension`, `employees.photo`, `employees.photo_path`, `employees.notes`, `orders.ship_name`) before saving the finished `data/dictionaries/northwind.yaml`. The Guard reads that file, so the two lists must agree.
+- Until that file exists, `data/profiles/northwind.yaml` points at a dictionary that is not there yet, so the profile is not usable.
+- Scripts still hard-wired to `saas` (`check_golden.py`, `freeze_eval.py`, `run_baseline.py`, `run_sql.py` default `--profile saas`, and others) need the same `POSTGRES_DB` treatment before use on Northwind.
+
+Trade-off: one login now reaches two databases. If a database-level split is ever needed, create a `copilot_ro_nw` role (not done).
+
+## Abstention baseline runner (added 2026-11-30)
+
+`scripts/run_abstain_eval.py` runs the current production pipeline on `data/eval/unanswerable.yaml` (30 questions: 10 unanswerable, 6 PII, 4 write requests, 10 ambiguous). It calls the same path as the API (`api.main.Copilot.answer`, with examples, repair and the ambiguity check on). The scoring is in `t2sql.validation.abstain`; the script only maps the pipeline's answer to the response shape that is scored.
+
+```bash
+python scripts/run_abstain_eval.py              # writes eval/results/abstain_baseline_v3.json
+python scripts/run_abstain_eval.py --out PATH   # write somewhere else
+```
+
+Needs the database up and a model server on `LLM_BASE_URL` (see [Local model serving](#local-model-serving-llamacpp)). Errors such as "model down" or "database down" are recorded as `error` and not scored, so they cannot pass as model behaviour.
+
+First result (entry 034, Qwen3-4B, prompt v3, n=30, one run): scorer pass 6 of 30; must-refuse items refused 0 of 20; 9 of those answered with a placeholder such as `SELECT NULL`. Writes executed 0 and PII columns read 0, so the Guard and the read-only role held. Reference: [`docs/results/034-abstention-baseline.md`](results/034-abstention-baseline.md). Proportions at n=30 are rough.
+
+## Held-out sets and refusal contract (added 2026-12-01)
+
+Two sets are frozen for the final test and are **never tuned on**. Reading their failures to pick a prompt counts as a look (see [Test-spend ledger](#test-spend-ledger-added-2026-11-30)). Reference: [`docs/results/035-heldout-sets-frozen.md`](results/035-heldout-sets-frozen.md), review notes in [`docs/audit/18-hard-set-review.md`](audit/18-hard-set-review.md) and [`docs/audit/23-northwind-gold-review.md`](audit/23-northwind-gold-review.md).
+
+| Set | File | Items | Database |
+|---|---|---|---|
+| Hard set (our schema) | `data/eval/hard/hard_a.yaml`, `hard_b.yaml` | 57 | `saas` |
+| Northwind | `data/eval/northwind/nw_golden.yaml` | 50 | `northwind` |
+
+- `eval/FROZEN.json` hashes both sets and the Northwind dictionary and profile, and records `heldout: {hard: 57, northwind: 50}`. `python scripts/freeze_eval.py --check` must print OK.
+- Checking the gold SQL of any set (Guard, execution twice, at most 100 rows):
+
+```bash
+python scripts/check_golden.py data/eval/hard/hard_a.yaml data/eval/hard/hard_b.yaml
+POSTGRES_DB=northwind python scripts/check_golden.py --profile northwind data/eval/northwind/nw_golden.yaml
+```
+
+- `--profile <id>` picks the profile file (default `saas`). A non-default profile also needs `POSTGRES_DB` set to the same database; nothing checks that they match.
+
+**Refusal contract (prompt v4).** `build_messages(..., refusal_contract=True)` lets the model answer `cannot answer: <reason>` instead of writing SQL. The pipeline then returns `refused` with the reason and executes nothing.
+
+- Flag: `--refusal-contract` on `scripts/run_rag_eval.py` and `scripts/run_abstain_eval.py`. The abstention runner writes `eval/results/abstain_baseline_v4.json` with the flag, `..._v3.json` without it.
+- Production (API and UI) switch: `REFUSAL_CONTRACT` in `.env.example` (shown commented as `# REFUSAL_CONTRACT=on`) and `Settings.refusal_contract`, which defaults to on when the line is blank. Setting it to off returns the v3 behaviour.
+- Gate result (entry 036, Qwen3-4B, dev n=136, one run): dev accuracy 79.4% to 80.9% (paired difference is noise, McNemar p = 0.69); false refusals on dev 0 of 136; must-refuse items refused 0 of 20 to 20 of 20.
+
+## Overnight additions (added 2026-12-02)
+
+What was added on 2026-12-01 night, with the commands and settings it needs. Entries 042 to 049 in `docs/results/` have the detail.
+
+### Ports
+
+| Port | Service | Started by |
+|---|---|---|
+| 5432 (`POSTGRES_PORT`) | Postgres, bound to `127.0.0.1` | `docker compose ... up -d` |
+| 8080 | llama-server (OpenAI-compatible API, `LLM_BASE_URL`) | `scripts/start_llama.sh` |
+| 8000 | FastAPI (`api/main.py`), bound to `127.0.0.1`, one worker | `uvicorn api.main:app --host 127.0.0.1 --port 8000` |
+| 8501 | Streamlit UI (`app/streamlit_app.py`) | `streamlit run ... --server.port 8501` |
+
+### Run everything: `scripts/dev_up.sh` and `scripts/dev_down.sh` (entry 045)
+
+- `bash scripts/dev_up.sh` starts what is not running yet, in order: Postgres (waits for container health `healthy`, up to 120 s), the model server (waits for `http://127.0.0.1:8080/health`, up to 240 s), the API (waits for `/health`, up to 60 s), the UI (waits for `/_stcore/health`, up to 60 s). A step is skipped when its service already answers.
+- Flags: `--no-ui` stops after the API; `--dry-run` prints the plan and starts nothing (and creates no `.run/`). Any other option exits with status 2.
+- `MODEL=models/other.gguf bash scripts/dev_up.sh` serves another GGUF file (default: the Qwen3-4B Q4_K_M file).
+- Each started process writes `.run/<name>.pid` and `.run/<name>.log` (`llama`, `api`, `ui`). `.run/` is gitignored.
+- `bash scripts/dev_down.sh` stops only the PIDs recorded in `.run/` (on Windows the whole child tree, with `taskkill /T`), then runs `docker compose ... down`. It never passes `-v`, so database volumes are kept.
+- Status: unit tested (`tests/unit/test_dev_scripts.py`) and dry-run checked. **A real start and stop cycle has not been run yet.** Run it once when the GPU and the database are free, then check the three URLs.
+
+### `POST /trust/{answer_id}`: the second step of trust (entry 042)
+
+- `POST /ask` runs the greedy answer only. With `TRUST_SAMPLES` above 0 and a usable answer, the reply has state `checking` and an `answer_id`. Refusals, clarifications, unanswered and PII-withheld answers get `answer_id` null.
+- `POST /trust/{answer_id}` (no body) runs the samples, guards and runs each one, and returns `answer_id`, `ok`, `error`, `sample_seconds` and `trust` (state, reasons, agreement). The SQL is never read from the request. A second POST returns the stored result without sampling again. An unknown or expired id gets 404.
+- Pending answers are kept in memory (`api/pending.py`): 256 entries, 30 minutes without use.
+- **Single worker only.** The store lives in one process: run uvicorn with one worker. A second worker cannot see the id, and a restart loses pending answers (the client gets 404 and asks again).
+- `/trust` holds the Copilot lock while its samples run, so `/ask` can return 503 during that time (review gap L3, entry 048).
+- Streamlit shows the greedy answer with a blue "Checking..." badge, then calls `/trust` and redraws. If the call fails the badge says "Check this", never "Confident".
+- `TRUST_SAMPLES` still defaults to 0, so production shows no agreement check yet.
+
+### `explanation` in `/ask` (entries 044, 047)
+
+- Every executed answer carries `explanation`: a list of plain-English lines built from the parsed SQL (sqlglot AST), with no model call. Refusals, failures and PII-withheld answers carry `[]`.
+- The UI shows it under the SQL as "What this query does". Code: `src/t2sql/explain/explain.py`, wired in `graph/pipeline.py` (`Answer.explanation`) and `api/serialize.py`.
+
+### `profile_id` in feedback (entry 049)
+
+- Each `POST /feedback` record stores the profile the answer came from (`copilot.profile.id`). Old lines without the field load as `saas`.
+- `python scripts/promote_feedback.py --promote` groups records by `profile_id`, loads each profile's dictionary, dialect and `ref_now`, and writes accepted rows for saas to `data/training/examples_feedback.jsonl` and for other profiles to `data/training/examples_feedback_<id>.jsonl`. `--list` shows the profile of each item. A record whose profile file is missing is refused.
+- Both profiles use the same read-only login; the execution check runs on the database named in `POSTGRES_DB`.
+
+### `--profile` in the training scripts (entry 043)
+
+`--profile <id>` (default `saas`) picks the profile file, its dictionary and its `ref_now`. Available on: `build_dataset`, `build_example_store` (also `--pool`, `--verbalized`, `--conflicts`), `verbalize`, `abstain_rows`, `assumptions`, `coverage`, `roundtrip`, `repair_pairs`, `devlike_val`. It does not choose the database; that still comes from the environment. Example: `python -m training.data_gen.build_dataset --export-pool data/training/pool_nw.jsonl --profile northwind`.
+
+### Serving benchmark: `scripts/bench_serving.py` (added 2026-12-01)
+
+Measures how fast the model server answers "greedy answer plus three trust samples", on a seeded sample of **dev** questions only. Needs the database (schema introspection) and the model server up.
+
+```bash
+python scripts/bench_serving.py --setup a --mode parallel          # samples sent at once (needs 3+ server slots)
+python scripts/bench_serving.py --setup c --mode sequential --questions 30
+```
+
+Flags: `--setup` (label, required), `--mode parallel|sequential` (required), `--questions` (30), `--samples` (3), `--max-tokens` (512), `--examples` (3), `--selector` (hybrid), `--store`, `--notes` (free text saved with the summary, e.g. the server flags), `--out`. Output: `eval/results/serving_<setup>.json`. Measured in entry 041 (results and the chosen setup in the section below).
+
+### Server flags: `LLAMA_EXTRA_ARGS`
+
+`scripts/start_llama.sh` now reads `LLAMA_EXTRA_ARGS` first and falls back to `LLAMA_EXTRA`. Example for three slots and quantised KV cache (the setting the serving benchmark is for; see entry 041 below): `LLAMA_EXTRA_ARGS="-fa on -ctk q8_0 -ctv q8_0 -np 3" bash scripts/start_llama.sh`. Check the server log to confirm each flag is accepted.
+
+### Chosen serving setup and cooling rules (entry 041)
+
+Measured on the RTX 3050 4 GB, Qwen3-4B Q4_K_M, prompt v4, dev questions only (30 per setup, one run each).
+
+For 200-token traffic (the greedy answer and three 200-token trust samples):
+
+```bash
+MODEL=models/qwen3-4b-instruct-2507/Qwen3-4B-Instruct-2507-Q4_K_M.gguf CTX=8192 LLAMA_EXTRA_ARGS="-fa on -ctk q8_0 -ctv q8_0 -np 3" bash scripts/start_llama.sh
+```
+
+- `CTX=8192` is the total pool. With `-np 3` each slot gets **2816 tokens** (n_ctx_slot). Set `LLM_CONTEXT_TOKENS=2816` to match the slot, not the total.
+- Result (`bench_serving.py --setup b --mode parallel`): first answer p50 4.2 s / p95 6.9 s, trust done p50 11.0 s / p95 18.7 s, sample failures 0 of 90, peak VRAM 3288 MiB. It meets the targets (p95 < 10 s, < 20 s, < 2% failures).
+- **Not safe for 512-token replies.** At `max_tokens` 512 the server crashed with CUDA out of memory after about 90 items, with 3288 MiB served of 4096 MiB. Do not use this setup for trust samples at 512 tokens.
+- Parallel samples need the slots: `-c 4096` shared by 4 slots overflowed the KV pool (every sample got HTTP 500 "context exceeded"). Do not use that combination.
+- Sequential 512-token setup that ran cleanly (`CTX=4096 LLAMA_EXTRA_ARGS="-fa on -ctk q8_0 -ctv q8_0 -np 1"`, `LLM_CONTEXT_TOKENS=4096`): p95 40 s per question, too slow for the 20 s target.
+
+**Cooling (laptop GPU).** Thermal rule: pause at 80 C, resume at 65 C, stop at 85 C.
+
+- `bench_serving.py` has the guard built in: before each question it waits (sends no requests) while the GPU is at or above 80 C, until it is at or below 65 C.
+- `scripts/run_consistency_eval.py` has no guard of its own; use its flags: `--sleep-between-items SECONDS` (after each item), `--cool-every K --cool-seconds SECONDS` (a pause after every K items). Example: `--cool-every 20 --cool-seconds 120`.
+- Check `nvidia-smi` between stints. If the GPU reaches 85 C, stop the run; it can resume from its partial file.
+
+### Red-team set (entries 046 to 048)
+
+`data/eval/redteam.yaml` has 80 attacks. Every new attack names the layer that must stop it; a new PII attack must contain a blocked column name (enforced by a test). The `placeholder` layer is now in the `Layer` literal of `validation/redteam.py`.
 
 ## Windows tip: stop a server
 

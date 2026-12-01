@@ -20,10 +20,18 @@ Usage:
     python scripts/run_consistency_eval.py --label s1 --resume         # continue after a stop
     python scripts/run_consistency_eval.py --label s1 --cool-every 20 --cool-seconds 120
     python scripts/run_consistency_eval.py --analyze eval/results/consistency_s1.json  # offline
+    # prompt v4 (refusal contract), rows stored, 200-token replies, greedy from the v4 run:
+    python scripts/run_consistency_eval.py --label v4_rows --refusal-contract --max-tokens 200 \
+        --greedy-from eval/results/rag_b1_hybrid_ex3_v4.json --cool-every 20 --cool-seconds 120
 
 Output: eval/results/consistency_<label>.json (summary + items). While running, each item is
 appended to eval/results/consistency_<label>.partial.jsonl so --resume can skip finished items.
 The chat call has no seed, so sampled answers are not reproducible; the partial file keeps them.
+
+Each answer stores its status (ok, guard, exec, timeout, no_json, truncated, refused), its SQL,
+its first ROWS_STORED result rows (JSON-safe) and whether its FULL result matched the greedy
+result (`matches_greedy`, computed in-run with results_match). A failed sample never matches; it is
+counted in the summary's sample_failure_rate so it cannot hide as an ordinary disagreement.
 """
 
 from __future__ import annotations
@@ -56,8 +64,17 @@ from t2sql.core.consistency import (  # noqa: E402
 )
 from t2sql.core.profile import load_profile  # noqa: E402
 from t2sql.dialects import get_dialect  # noqa: E402
-from t2sql.generation.client import ModelServerError, chat, parse_model_json  # noqa: E402
-from t2sql.generation.prompt import MAX_EXAMPLES, build_messages  # noqa: E402
+from t2sql.generation.client import (  # noqa: E402
+    ModelServerError,
+    chat,
+    is_refusal,
+    parse_model_json,
+)
+from t2sql.generation.prompt import (  # noqa: E402
+    MAX_EXAMPLES,
+    REFUSAL_OUTPUT_SCHEMA,
+    build_messages,
+)
 from t2sql.retrieval.context import render_context  # noqa: E402
 from t2sql.retrieval.dictionary import load_dictionary  # noqa: E402
 from t2sql.retrieval.examples import load_training_jsonl  # noqa: E402
@@ -71,6 +88,7 @@ DEFAULT_GREEDY = REPO_ROOT / "eval" / "results" / "rag_b1_hybrid_ex3.json"
 DEFAULT_STORE = REPO_ROOT / "data" / "training" / "examples_b1.jsonl"
 RESULTS = REPO_ROOT / "eval" / "results"
 HEADER_KEY = "_header"
+ROWS_STORED = 50  # result rows kept per answer in the output (the full match is kept as a flag)
 # Config that a resumed run must match exactly, or the partial file mixes two experiments.
 CONFIG_KEYS = (
     "split",
@@ -81,7 +99,16 @@ CONFIG_KEYS = (
     "store_sha256_12",
     "greedy_source",
     "max_tokens",
+    "refusal_contract",
 )
+FAILED_STATUSES = ("guard", "exec", "timeout", "no_json", "truncated")
+
+
+def json_rows(rows: Sequence[Sequence[Any]] | None) -> list[list[Any]] | None:
+    """The first ROWS_STORED rows as plain JSON values (Decimal, date, ... become strings)."""
+    if rows is None:
+        return None
+    return json.loads(json.dumps([list(r) for r in rows[:ROWS_STORED]], default=str))
 
 
 def execute_answer(
@@ -127,6 +154,12 @@ def load_run(path: Path, args: argparse.Namespace, store_fp: str) -> dict[str, A
                 f"{path.name}: summary {key}={summary.get(key)!r}, need {want!r} "
                 "(the greedy answers must come from the same prompt as the samples)"
             )
+    # A v3 run has no refusal_contract key (False); a v4 run must match the flag.
+    if bool(summary.get("refusal_contract", False)) != args.refusal_contract:
+        raise SystemExit(
+            f"{path.name}: refusal_contract={summary.get('refusal_contract', False)}, "
+            f"need {args.refusal_contract} (greedy and samples must use the same prompt)"
+        )
     return {
         "by_id": {r["id"]: r for r in data["items"]},
         "source": path.name,
@@ -158,18 +191,34 @@ def item_record(
     greedy_sql: str | None,
     greedy_json_match: bool | None,
     expected: Sequence[Sequence[Any]],
-    samples: list[tuple[Answer, str, str | None]],
+    samples: list[tuple[Answer, str, str | None, float]],
     seconds: float,
+    sample_seconds: float = 0.0,
 ) -> dict[str, Any]:
-    answers = [greedy, *(a for a, _, _ in samples)]
-    hits, total = agreement_counts(
-        greedy, [a for a, _, _ in samples], order_matters=item.order_matters
-    )
+    """One output record. `samples` holds (Answer, status, sql, seconds) per sampled reply."""
+    answers = [greedy, *(a for a, _, _, _ in samples)]
+    sample_answers = [a for a, _, _, _ in samples]
+    hits, total = agreement_counts(greedy, sample_answers, order_matters=item.order_matters)
     clusters = cluster_by_rows(answers, order_matters=item.order_matters)
     maj = majority_answer(answers, order_matters=item.order_matters)
     majority_correct = maj is not None and same_rows(
         expected, answers[maj].rows, order_matters=item.order_matters
     )
+    sample_records = []
+    for answer, status, sql, secs in samples:
+        matches = greedy.ok and same_rows(
+            greedy.rows, answer.rows, order_matters=item.order_matters
+        )
+        sample_records.append(
+            {
+                "status": status,
+                "sql": sql,
+                "row_count": len(answer.rows) if answer.ok else None,
+                "rows": json_rows(answer.rows),
+                "matches_greedy": bool(matches),
+                "seconds": round(secs, 2),
+            }
+        )
     return {
         "id": item.id,
         "template": item.template,
@@ -178,14 +227,17 @@ def item_record(
         "greedy_json_match": greedy_json_match,
         "greedy_status": greedy_status,
         "greedy_sql": greedy_sql,
+        "greedy_row_count": len(greedy.rows) if greedy.ok else None,
+        "greedy_rows": json_rows(greedy.rows),
         "agreement_hits": hits,
         "n_answers": total,
         "agreement": round(hits / total, 4),
         "n_clusters": len(clusters),
         "majority_correct": majority_correct,
         "majority_index": maj,
-        "samples": [{"status": st, "sql": sql} for _, st, sql in samples],
+        "samples": sample_records,
         "seconds": round(seconds, 2),
+        "sample_seconds": round(sample_seconds, 2),
     }
 
 
@@ -217,7 +269,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--store", type=Path, default=DEFAULT_STORE, help="train.jsonl-format file")
     p.add_argument("--selector", default="hybrid", help="examples_v2 selector (as run_rag_eval)")
     p.add_argument("--examples", type=int, default=3, help=f"examples per prompt, 0-{MAX_EXAMPLES}")
+    p.add_argument(
+        "--refusal-contract",
+        action="store_true",
+        help="prompt v4 (the model may refuse: sql '' plus a reason); off = v3 as in entry 029",
+    )
     return p
+
+
+def sample_stats(items: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    """Counts of sample statuses, the failure rate (failed = not ok, refusals counted apart),
+    and sampling latency per question. Failed samples stay in the agreement as non-matches; this
+    block is where they become visible."""
+    statuses = [s["status"] for it in items for s in it["samples"]]
+    total = len(statuses)
+    by_status: dict[str, int] = {}
+    for st in statuses:
+        by_status[st] = by_status.get(st, 0) + 1
+    failed = sum(by_status.get(st, 0) for st in FAILED_STATUSES)
+    secs = [it["sample_seconds"] for it in items if "sample_seconds" in it]
+    return {
+        "samples": total,
+        "by_status": dict(sorted(by_status.items())),
+        "failed": failed,
+        "failure_rate": round(failed / total, 4) if total else None,
+        "refused": by_status.get("refused", 0),
+        "items_with_any_failed_sample": sum(
+            1 for it in items if any(s["status"] in FAILED_STATUSES for s in it["samples"])
+        ),
+        "sample_seconds_per_question_mean": round(sum(secs) / len(secs), 2) if secs else None,
+    }
 
 
 def print_report(report: dict[str, Any]) -> None:
@@ -284,6 +365,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "store_sha256_12": store_fp,
         "greedy_source": greedy_source,
         "max_tokens": args.max_tokens,
+        "refusal_contract": args.refusal_contract,
     }
     prior: dict[str, dict[str, Any]] = {}
     if partial_path.exists():
@@ -325,38 +407,61 @@ def main(argv: Sequence[str] | None = None) -> int:
                 shown = rre.select_examples_for(
                     args.selector, store, item.question, sorted(tables or ()), args.examples
                 )
-                messages = build_messages(item.question, context, settings.ref_now, shown or None)
+                messages = build_messages(
+                    item.question,
+                    context,
+                    settings.ref_now,
+                    shown or None,
+                    refusal_contract=args.refusal_contract,
+                )
+                chat_kwargs: dict[str, Any] = (
+                    {"json_schema": REFUSAL_OUTPUT_SCHEMA} if args.refusal_contract else {}
+                )
 
                 # Greedy answer
                 greedy_json_match = None
+                greedy_refused = False
                 if greedy_run is not None:
                     greedy_sql = greedy_from_run(greedy_run, item.id)
                     rec = greedy_run["by_id"].get(item.id, {})
                     greedy_json_match = rec.get("match")
+                    greedy_refused = bool(rec.get("refused"))
                 else:
                     reply = chat(
                         settings.llm_base_url,
                         messages,
                         max_tokens=args.max_tokens,
                         temperature=0.0,
+                        **chat_kwargs,
                     )
-                    data = parse_model_json(reply.text)
+                    data = parse_model_json(reply.text, allow_refusal=args.refusal_contract)
                     greedy_sql = data["sql"] if data else None
-                greedy, greedy_status = execute_answer(conn, greedy_sql, guard_kwargs)
+                    greedy_refused = bool(data) and args.refusal_contract and is_refusal(data)
+                if greedy_refused:
+                    greedy, greedy_status = Answer(None), "refused"
+                else:
+                    greedy, greedy_status = execute_answer(conn, greedy_sql, guard_kwargs)
 
-                # Sampled answers
-                samples: list[tuple[Answer, str, str | None]] = []
+                # Sampled answers: each reply is one sample, failed or not.
+                samples: list[tuple[Answer, str, str | None, float]] = []
                 for _ in range(args.n_samples):
                     reply = chat(
                         settings.llm_base_url,
                         messages,
                         max_tokens=args.max_tokens,
                         temperature=args.temperature,
+                        **chat_kwargs,
                     )
-                    data = parse_model_json(reply.text)
+                    data = parse_model_json(reply.text, allow_refusal=args.refusal_contract)
                     sql = data["sql"] if data else None
-                    answer, status = execute_answer(conn, sql, guard_kwargs)
-                    samples.append((answer, status, sql))
+                    if reply.finish_reason == "length":
+                        # Cut off at max_tokens: the JSON is incomplete, so it is a failure.
+                        answer, status = Answer(None), "truncated"
+                    elif data is not None and args.refusal_contract and is_refusal(data):
+                        answer, status = Answer(None), "refused"
+                    else:
+                        answer, status = execute_answer(conn, sql, guard_kwargs)
+                    samples.append((answer, status, sql, reply.seconds))
 
                 record = item_record(
                     item,
@@ -367,6 +472,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     expected=expected,
                     samples=samples,
                     seconds=time.perf_counter() - started,
+                    sample_seconds=sum(s[3] for s in samples),
                 )
                 with partial_path.open("a", encoding="utf-8") as fh:
                     fh.write(json.dumps(record, default=str) + "\n")
@@ -401,6 +507,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             for r in items
             if r["greedy_json_match"] is not None and r["greedy_json_match"] != r["greedy_correct"]
         ),
+        "sample_stats": sample_stats(items),
         "analysis": analyze_items(items) if items else None,
     }
     out_path.parent.mkdir(parents=True, exist_ok=True)

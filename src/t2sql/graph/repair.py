@@ -33,6 +33,9 @@ class RepairResult:
     data: dict[str, Any] | None  # parsed model reply of the last attempt
     attempts: list[Attempt] = field(default_factory=list)
     prerepaired: bool = False  # True when a deterministic rewrite (no model call) fixed the SQL
+    # The exact messages sent in the model call that produced the returned SQL (the last successful
+    # call, after any repair turns). Empty when ok is False.
+    messages: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def seconds(self) -> float:
@@ -61,6 +64,7 @@ def generate_with_repair(
             if verdict.ok:
                 result.attempts.append(Attempt(sql, "", reply.seconds))
                 result.ok, result.sql, result.data = True, verdict.sql, data
+                result.messages = list(history)
                 return result
             error = verdict.error
         result.attempts.append(Attempt(sql, error, reply.seconds))
@@ -72,6 +76,7 @@ def generate_with_repair(
                 fixed = verify(candidate)
                 if fixed.ok:
                     result.ok, result.sql, result.prerepaired = True, fixed.sql, True
+                    result.messages = list(history)  # the call that produced this SQL
                     return result
         history.append({"role": "assistant", "content": reply.text})
         history.append(build_repair_message(error, hint(error, sql or "")))

@@ -98,10 +98,7 @@ def analyse(pairs: list[tuple[str, str]], schema, blocked: frozenset) -> dict:
     ]
     never_enum = [f"{a}.{b}={v}" for a, b, v in enum_total if (a, b, v) not in enum_used]
     gaps = [
-        (tag, t)
-        for tag in PATTERN_TAGS
-        for t in sorted(tables_all)
-        if pat_table[(tag, t)] == 0
+        (tag, t) for tag in PATTERN_TAGS for t in sorted(tables_all) if pat_table[(tag, t)] == 0
     ]
     return dict(
         rows=len(pairs),
@@ -172,10 +169,10 @@ def render(r: dict) -> str:
 
 def main() -> int:
     import psycopg
+    from training.data_gen.profile_args import add_profile_argument, load_active_profile
 
     from t2sql.core.config import REPO_ROOT as ROOT
     from t2sql.core.config import Settings
-    from t2sql.core.profile import load_profile
     from t2sql.dialects import get_dialect
     from t2sql.retrieval.dictionary import load_dictionary
 
@@ -184,9 +181,11 @@ def main() -> int:
     parser.add_argument(
         "--out", default=str(ROOT / "docs" / "results" / "015-training-coverage.md")
     )
+    add_profile_argument(parser)
     args = parser.parse_args()
     settings = Settings.from_env()
-    profile = load_profile(ROOT / "data" / "profiles" / "saas.yaml")
+    active = load_active_profile(args.profile)
+    profile = active.profile
     dictionary = load_dictionary(ROOT / profile.dictionary)
     dialect = get_dialect(profile.dialect)
     with psycopg.connect(settings.ro_dsn) as conn:

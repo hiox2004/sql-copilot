@@ -3,10 +3,10 @@
 Schema-grounded Text-to-SQL copilot: plain-English question -> safe PostgreSQL query. Built as a **learning project**: the `tutor` agent (default, see `.claude/settings.json`) explains each piece while building it. Study material: `docs/study-guide.html`.
 
 ## Pipeline
-Question -> **Retrieve** (hybrid dense+BM25, data dictionary, FK graph walk) -> **Generate** (small open model, primary Qwen3-4B-Instruct-2507 (non-thinking, chosen by the 2026-11-07 bake-off), fallback Qwen2.5-Coder-1.5B-Instruct, Qwen3.5-4B parked; QLoRA adapter, JSON out: `sql`, `assumptions`; `tables_used` was dropped from prompt v2, see `OUTPUT_SCHEMA` in `src/t2sql/generation/prompt.py`) -> **Verify** (LangGraph loop: EXPLAIN, patch with error, max 2 retries) -> **Guard** (read-only role, sqlglot SELECT-only, timeout, LIMIT) -> results + assumptions.
+Question -> **Retrieve** (BM25 + FK graph walk, data dictionary, K=3 retrieved solved examples; no dense retrieval yet) -> **Generate** (small open model, primary Qwen3-4B-Instruct-2507 (non-thinking, chosen by the 2026-11-07 bake-off), fallback Qwen2.5-Coder-1.5B-Instruct, Qwen3.5-4B parked; QLoRA adapter, JSON out: `sql`, `assumptions`; `tables_used` was dropped from prompt v2, see `OUTPUT_SCHEMA` in `src/t2sql/generation/prompt.py`) -> **Verify** (plain-Python loop, no LangGraph: EXPLAIN, patch with error, max 2 retries) -> **Guard** (read-only role, sqlglot SELECT-only, timeout, LIMIT) -> results + assumptions.
 
 ## Layout
-- `src/t2sql/{core,retrieval,generation,validation,graph,dialects}` - pure Python package, knows nothing about FastAPI
+- `src/t2sql/{core,retrieval,generation,validation,graph,dialects,explain}` - pure Python package, knows nothing about FastAPI
 - `api/` FastAPI | `app/` Streamlit (only calls the API)
 - `data/` schema, dictionaries, profiles, eval set | `training/` QLoRA + data gen (heavy deps stay here)
 - `eval/` metrics | `infra/` docker | `tests/` | `docs/`
@@ -75,9 +75,24 @@ Execution accuracy 52% with all tables in the prompt, 54% with oracle tables (n=
 ## Working style
 Teach first, then build, then recap. Keep chat compact; put depth in the study guide.
 
+## State 2026-12-01 (roadmap "never confidently wrong"; full status in docs/results/040)
+- Production: prompt v4 refusal contract on (`REFUSAL_CONTRACT`), placeholder SQL refused before the Guard, K=3 hybrid examples. Dev 80.9% (n=136). Agreement check (`TRUST_SAMPLES`) still 0 in production.
+- Business rules live in the dictionary `checks:` section, not in Python; "today" is `ref_now` in each profile (saas 2026-11-05, northwind 1998-05-07). `REF_NOW` env is only an override.
+- Frozen held-out sets, spend once in Phase 3 with the ledger: test split (78; 61 never seen), `data/eval/hard/` (57), `data/eval/northwind/` (50; database `northwind`, `scripts/setup_northwind.sh`). Never tune on them.
+- Next: serving measurement for 3 samples, `/trust` API flow, Northwind example store, then Phase 3.
+
+## State 2026-12-02 (overnight)
+- Added: trust as two API steps (`/ask` then `POST /trust/{answer_id}`, one uvicorn worker; `TRUST_SAMPLES` still 0 in production), SQL explainer `src/t2sql/explain` (`explanation` in `/ask`), dev launcher `scripts/dev_up.sh` and `dev_down.sh` (dry-run tested only).
+- Red-team set is 80 items (entries 046 to 048); `placeholder` is a layer. Constant-only existence checks are now refused as placeholders.
+- Feedback records carry `profile_id`; `promote` needs each profile's `ref_now`; non-saas rows go to `examples_feedback_<id>.jsonl`.
+- Review fixes (entry 048) done: H1, M1, M2, L7. Open: L1 Guard over-blocks a reused sibling alias and bare `*` with a PII table; L2 `REF_NOW` overrides every profile; L3 `/trust` holds the lock (`/ask` 503 meanwhile); L4 TTL race; L5 error field not PII-scanned; L6 DoS only bounded by the timeout.
+- Also open: `system_text` and `to_example_row` still default to saas; Northwind feedback dedupe does not yet exclude the frozen `data/eval/northwind` set.
+- Serving (entry 041): setup b (`-np 3`, 2816 tokens per slot) meets the latency targets at 200 tokens but runs out of memory at 512 (see `docs/setup.md`).
+- KEY FINDING (entry 041): with 512-token samples (almost none cut off), a3 = 1.0 gives coverage 83.8% and confident-but-wrong 9.6% (entry 039 had 4.4% at 200 tokens). Truncation had acted as a hidden filter. The trust rule must be re-chosen on dev before TRUST_SAMPLES is turned on.
+
 ## Pre-fine-tune state (2026-11-07)
 - Golden = 214 items (136 dev / 78 test), frozen in `eval/FROZEN.json`; `python scripts/freeze_eval.py --check` must print OK. The freeze also hashes the code that shapes a run.
-- Baselines (entry 023, commit bf4faca) come only from `python scripts/run_model_matrix.py`, same eval and settings for every model. Do not rerun unless code hashes change. Test split not spent.
+- Baselines (entry 023, commit bf4faca) come only from `python scripts/run_model_matrix.py`, same eval and settings for every model. Do not rerun unless code hashes change. Test split lightly touched: 17/78 items scored once on 2026-11-06 (entry 032); when spending it, report all 78 and the 61 never-seen.
 - Arms: A1, A2, A3 in `data/training/arms/<ARM>/` (with manifests); bundles `dist/colab_bundle_<ARM>.zip`. A4 is blocked (entry 018). Fine-tune runbook: `docs/results/022-finetune-runbook.md` (Colab steps UNTESTED).
 - Serving default is `-c 4096` (`CTX` in `scripts/start_llama.sh`, must match `LLM_CONTEXT_TOKENS`).
 - Training rule: rows show gold tables plus distractors; serving uses retrieval (known shift, unmeasured). Loss only on the assistant answer.

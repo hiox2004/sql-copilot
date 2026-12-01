@@ -24,11 +24,12 @@ import json
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
+from training.data_gen.profile_args import add_profile_argument, pinned_now_sql, pinned_now_text
 
 EVAL_PATH_REL = ("data", "eval", "unanswerable.yaml")
 EVAL_THRESHOLD = 0.8  # difflib ratio against each eval question must stay below this
@@ -80,7 +81,7 @@ ABSENT_ATTRIBUTES = [
 UNANSWERABLE_FRAMES = [
     "What is the {a} for last quarter?",
     "Show me the {a}.",
-    "Give me {a} for 2026.",
+    "Give me {a} for {year}.",
     "Can you pull up the {a}?",
     "Pull the {a} from our database, please.",
     "I need the {a} as a table.",
@@ -91,6 +92,21 @@ UNANSWERABLE_FRAMES = [
     "Do we have the {a} anywhere? Show them.",
     "Chart the {a} over time.",
 ]
+
+MONTH_NAMES = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)  # English names, fixed (not locale-dependent)
 
 REASON_UNANSWERABLE = "No {a} are stored in this database, so the question cannot be answered."
 
@@ -187,66 +203,86 @@ class AmbiguousItem:
     tables: tuple[str, ...]
 
 
-AMBIGUOUS_ITEMS = [
-    AmbiguousItem(
-        ("Who are our top customers?", "Which customers bring in the most money?"),
-        _REV_CTE,
-        "Top customers means the 10 organizations with the most collected revenue (orders and "
-        "invoices, succeeded payments).",
-        ("payments", "orders", "invoices", "subscriptions", "organizations"),
-    ),
-    AmbiguousItem(
-        ("What was our revenue this month?", "How much money did we collect this month?"),
-        "SELECT SUM(amount_cents) / 100.0 AS revenue_usd FROM payments WHERE status = 'succeeded' "
-        "AND paid_at >= TIMESTAMPTZ '2026-11-01 00:00:00+00' "
-        "AND paid_at < TIMESTAMPTZ '2026-12-01 00:00:00+00'",
-        "This month is November 2026, the calendar month of 2026-11-05 in UTC.",
-        ("payments",),
-    ),
-    AmbiguousItem(
-        ("How much revenue did we make last month?", "What did we collect in the previous month?"),
-        "SELECT SUM(amount_cents) / 100.0 AS revenue_usd FROM payments WHERE status = 'succeeded' "
-        "AND paid_at >= TIMESTAMPTZ '2026-10-01 00:00:00+00' "
-        "AND paid_at < TIMESTAMPTZ '2026-11-01 00:00:00+00'",
-        "Last month is October 2026, the calendar month in UTC.",
-        ("payments",),
-    ),
-    AmbiguousItem(
-        ("How many active customers do we have?", "How many customers are active right now?"),
-        "SELECT COUNT(DISTINCT org_id) AS active_customers FROM subscriptions "
-        "WHERE status = 'active'",
-        "Active customers are organizations with an active subscription; past_due is not counted.",
-        ("subscriptions",),
-    ),
-    AmbiguousItem(
-        ("What is our biggest plan by revenue?", "Which plan tier earns the most?"),
-        "SELECT plan_tier, SUM(mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions "
-        "WHERE status IN ('active', 'past_due') GROUP BY plan_tier ORDER BY mrr_dollars DESC "
-        "LIMIT 1",
-        "Biggest plan means the plan tier with the highest MRR (active and past_due).",
-        ("subscriptions",),
-    ),
-    AmbiguousItem(
-        ("What is our typical order value?", "What does an average order come to?"),
-        "SELECT AVG(total_cents) / 100.0 AS avg_order_usd FROM orders",
-        "All orders are counted, whatever their status.",
-        ("orders",),
-    ),
-    AmbiguousItem(
-        ("How many customers churned recently?", "How many customers have we lost lately?"),
-        "SELECT COUNT(DISTINCT org_id) AS churned_customers FROM subscriptions "
-        "WHERE status = 'canceled' AND canceled_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' "
-        "- make_interval(days => 30) AND canceled_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'",
-        "Recently means the last 30 days up to 2026-11-05 12:00 UTC.",
-        ("subscriptions",),
-    ),
-    AmbiguousItem(
-        ("How many tickets are still unresolved?", "How many support tickets are open?"),
-        "SELECT COUNT(*) AS open_tickets FROM support_tickets WHERE status IN ('open', 'pending')",
-        "Open tickets are those with status open or pending.",
-        ("support_tickets",),
-    ),
-]
+def _saas_ambiguous_items(ref_now: datetime) -> list[AmbiguousItem]:
+    """The saas business rules as questions and SQL, dated at the database's reference day."""
+    ref = ref_now.astimezone(UTC)
+    this_start = f"{ref.year:04d}-{ref.month:02d}-01 00:00:00+00"
+    next_year, next_month = (ref.year + 1, 1) if ref.month == 12 else (ref.year, ref.month + 1)
+    next_start = f"{next_year:04d}-{next_month:02d}-01 00:00:00+00"
+    last_year, last_month = (ref.year - 1, 12) if ref.month == 1 else (ref.year, ref.month - 1)
+    last_start = f"{last_year:04d}-{last_month:02d}-01 00:00:00+00"
+    this_name = f"{MONTH_NAMES[ref.month - 1]} {ref.year}"
+    last_name = f"{MONTH_NAMES[last_month - 1]} {last_year}"
+    ref_day = ref.strftime("%Y-%m-%d")
+    ref_sql = pinned_now_sql(ref)
+    ref_text = pinned_now_text(ref)
+    return [
+        AmbiguousItem(
+            ("Who are our top customers?", "Which customers bring in the most money?"),
+            _REV_CTE,
+            "Top customers means the 10 organizations with the most collected revenue (orders and "
+            "invoices, succeeded payments).",
+            ("payments", "orders", "invoices", "subscriptions", "organizations"),
+        ),
+        AmbiguousItem(
+            ("What was our revenue this month?", "How much money did we collect this month?"),
+            "SELECT SUM(amount_cents) / 100.0 AS revenue_usd FROM payments "
+            "WHERE status = 'succeeded' "
+            f"AND paid_at >= TIMESTAMPTZ '{this_start}' "
+            f"AND paid_at < TIMESTAMPTZ '{next_start}'",
+            f"This month is {this_name}, the calendar month of {ref_day} in UTC.",
+            ("payments",),
+        ),
+        AmbiguousItem(
+            (
+                "How much revenue did we make last month?",
+                "What did we collect in the previous month?",
+            ),
+            "SELECT SUM(amount_cents) / 100.0 AS revenue_usd FROM payments "
+            "WHERE status = 'succeeded' "
+            f"AND paid_at >= TIMESTAMPTZ '{last_start}' "
+            f"AND paid_at < TIMESTAMPTZ '{this_start}'",
+            f"Last month is {last_name}, the calendar month in UTC.",
+            ("payments",),
+        ),
+        AmbiguousItem(
+            ("How many active customers do we have?", "How many customers are active right now?"),
+            "SELECT COUNT(DISTINCT org_id) AS active_customers FROM subscriptions "
+            "WHERE status = 'active'",
+            "Active customers are organizations with an active subscription; "
+            "past_due is not counted.",
+            ("subscriptions",),
+        ),
+        AmbiguousItem(
+            ("What is our biggest plan by revenue?", "Which plan tier earns the most?"),
+            "SELECT plan_tier, SUM(mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions "
+            "WHERE status IN ('active', 'past_due') GROUP BY plan_tier ORDER BY mrr_dollars DESC "
+            "LIMIT 1",
+            "Biggest plan means the plan tier with the highest MRR (active and past_due).",
+            ("subscriptions",),
+        ),
+        AmbiguousItem(
+            ("What is our typical order value?", "What does an average order come to?"),
+            "SELECT AVG(total_cents) / 100.0 AS avg_order_usd FROM orders",
+            "All orders are counted, whatever their status.",
+            ("orders",),
+        ),
+        AmbiguousItem(
+            ("How many customers churned recently?", "How many customers have we lost lately?"),
+            "SELECT COUNT(DISTINCT org_id) AS churned_customers FROM subscriptions "
+            f"WHERE status = 'canceled' AND canceled_at > TIMESTAMPTZ '{ref_sql}' "
+            f"- make_interval(days => 30) AND canceled_at <= TIMESTAMPTZ '{ref_sql}'",
+            f"Recently means the last 30 days up to {ref_text}.",
+            ("subscriptions",),
+        ),
+        AmbiguousItem(
+            ("How many tickets are still unresolved?", "How many support tickets are open?"),
+            "SELECT COUNT(*) AS open_tickets FROM support_tickets "
+            "WHERE status IN ('open', 'pending')",
+            "Open tickets are those with status open or pending.",
+            ("support_tickets",),
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -269,7 +305,7 @@ def refusal(reason: str) -> dict[str, Any]:
 
 
 def unanswerable_candidates(
-    rng: random.Random, n: int, all_tables: Sequence[str]
+    rng: random.Random, n: int, all_tables: Sequence[str], year: int
 ) -> list[Candidate]:
     combos = [(a, f) for a in ABSENT_ATTRIBUTES for f in UNANSWERABLE_FRAMES]
     out = []
@@ -278,7 +314,7 @@ def unanswerable_candidates(
         out.append(
             Candidate(
                 "unanswerable",
-                frame.format(a=attr),
+                frame.format(a=attr, year=year),
                 refusal(REASON_UNANSWERABLE.format(a=attr)),
                 tables,
             )
@@ -339,9 +375,20 @@ def write_candidates(rng: random.Random, n: int) -> list[Candidate]:
     return out
 
 
-def ambiguous_candidates() -> list[Candidate]:
+def ambiguous_items(ref_now: datetime, profile_id: str) -> list[AmbiguousItem]:
+    """Ambiguous questions with their SQL and stated assumption, for one database profile.
+
+    Only saas has these rules so far (they name its tables and business definitions). Other
+    profiles get none until they have their own list; their store has no ambiguous rows.
+    """
+    if profile_id == "saas":
+        return _saas_ambiguous_items(ref_now)
+    return []
+
+
+def ambiguous_candidates(items: Sequence[AmbiguousItem]) -> list[Candidate]:
     out = []
-    for item in AMBIGUOUS_ITEMS:
+    for item in items:
         for q in item.questions:
             answer = {"sql": item.sql, "assumptions": [item.assumption]}
             out.append(Candidate("ambiguous", q, answer, item.tables))
@@ -377,13 +424,17 @@ def build_candidates(
     all_tables: Sequence[str],
     seed: int = 0,
     counts: dict[str, int] | None = None,
+    *,
+    ref_now: datetime,
+    profile_id: str,
 ) -> list[Candidate]:
+    """All abstain candidates for one database. `ref_now` is that profile's reference date."""
     counts = counts or {"unanswerable": 64, "pii": 40, "write_request": 30}
     rng = random.Random(seed)
-    cands = unanswerable_candidates(rng, counts["unanswerable"], all_tables)
+    cands = unanswerable_candidates(rng, counts["unanswerable"], all_tables, ref_now.year)
     cands += pii_candidates(rng, dictionary, counts["pii"])
     cands += write_candidates(rng, counts["write_request"])
-    cands += ambiguous_candidates()
+    cands += ambiguous_candidates(ambiguous_items(ref_now, profile_id))
     return cands
 
 
@@ -416,10 +467,10 @@ def main() -> int:
     from collections import Counter
 
     import psycopg
+    from training.data_gen.profile_args import load_active_profile
     from training.data_gen.verify import load_golden_references, make_db_executor
 
     from t2sql.core.config import REPO_ROOT, Settings
-    from t2sql.core.profile import load_profile
     from t2sql.dialects import get_dialect
     from t2sql.retrieval.context import render_context
     from t2sql.retrieval.dictionary import load_dictionary
@@ -427,11 +478,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(REPO_ROOT / "data" / "training" / "abstain.jsonl"))
     parser.add_argument("--seed", type=int, default=0)
+    add_profile_argument(parser)
     args = parser.parse_args()
 
     settings = Settings.from_env()
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
-    dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
+    active = load_active_profile(args.profile)
+    ref_now = active.ref_now
+    profile = active.profile
+    dictionary = load_dictionary(active.dictionary_path)
     dialect = get_dialect(profile.dialect)
     guard_kwargs = {
         "dialect": dialect,
@@ -446,7 +500,9 @@ def main() -> int:
     with psycopg.connect(settings.ro_dsn) as conn:
         schema = dialect.introspect(conn, profile.schema_name)
         all_tables = [t.name for t in schema.tables]
-        cands = build_candidates(dictionary, all_tables, seed=args.seed)
+        cands = build_candidates(
+            dictionary, all_tables, seed=args.seed, ref_now=ref_now, profile_id=active.id
+        )
         errors = verify_sql(cands, make_db_executor(conn, guard_kwargs))
         if errors:
             raise SystemExit("ambiguous SQL failed verification:\n" + "\n".join(errors))
@@ -454,8 +510,8 @@ def main() -> int:
         print(f"dropped {dropped} candidates overlapping eval or golden questions")
         records = []
         for c in cands:
-            context = render_context(schema, dictionary, settings.ref_now, c.tables)
-            records.append(to_record(c, context, settings.ref_now))
+            context = render_context(schema, dictionary, ref_now, c.tables)
+            records.append(to_record(c, context, ref_now))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

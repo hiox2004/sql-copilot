@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from t2sql.core.config import REPO_ROOT
+from t2sql.core.config import DEFAULT_PROFILE_ID, PROFILE_ID_PATTERN, REPO_ROOT
 
 DEFAULT_FEEDBACK_PATH = REPO_ROOT / "data" / "feedback" / "feedback.jsonl"
 
@@ -49,6 +49,9 @@ class FeedbackRecord:
     question: str
     sql: str
     verdict: str
+    # The database profile the answer came from (data/profiles/<id>.yaml). Lines written before
+    # this field existed load as the saas profile.
+    profile_id: str = DEFAULT_PROFILE_ID
     corrected_sql: str | None = None
     comment: str | None = None
     # Never read from the feedback log. Set only by `apply_reviews` from the reviews file.
@@ -101,6 +104,7 @@ def make_record(
     *,
     now: datetime | None = None,
     record_id: str | None = None,
+    profile_id: str | None = None,
 ) -> FeedbackRecord:
     """Validate and clean one feedback item. Raises FeedbackError on anything out of rules."""
     if not isinstance(verdict, str) or verdict not in VERDICTS:
@@ -110,6 +114,9 @@ def make_record(
         rid = str(uuid.UUID(rid))
     except (ValueError, AttributeError, TypeError) as exc:
         raise FeedbackError("id must be a UUID") from exc
+    pid = DEFAULT_PROFILE_ID if profile_id is None else profile_id
+    if not isinstance(pid, str) or not PROFILE_ID_PATTERN.fullmatch(pid):
+        raise FeedbackError("profile_id must be a profile name such as 'saas'")
     return FeedbackRecord(
         id=rid,
         ts=_now_iso(now),
@@ -122,6 +129,7 @@ def make_record(
         ),  # type: ignore[arg-type]
         sql=clean_text(sql, field="sql", max_chars=MAX_SQL_CHARS, required=True, keep_layout=True),  # type: ignore[arg-type]
         verdict=verdict,
+        profile_id=pid,
         corrected_sql=clean_text(
             corrected_sql,
             field="corrected_sql",
@@ -142,6 +150,7 @@ def _to_json_line(record: FeedbackRecord) -> str:
         "question": record.question,
         "sql": record.sql,
         "verdict": record.verdict,
+        "profile_id": record.profile_id,
         "corrected_sql": record.corrected_sql,
         "comment": record.comment,
     }
@@ -165,6 +174,7 @@ def _from_dict(raw: Mapping[str, Any]) -> FeedbackRecord:
         raw.get("comment"),
         now=parsed,
         record_id=raw.get("id"),
+        profile_id=raw.get("profile_id"),  # missing (older lines) or null: the saas profile
     )
     return replace(rec, ts=_now_iso(parsed))
 
@@ -241,9 +251,17 @@ def append_feedback(
     *,
     now: datetime | None = None,
     record_id: str | None = None,
+    profile_id: str | None = None,
 ) -> FeedbackRecord:
     record = make_record(
-        question, sql, verdict, corrected_sql, comment, now=now, record_id=record_id
+        question,
+        sql,
+        verdict,
+        corrected_sql,
+        comment,
+        now=now,
+        record_id=record_id,
+        profile_id=profile_id,
     )
     append_line(path, _to_json_line(record))
     return record

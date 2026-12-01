@@ -8,7 +8,14 @@ from pathlib import Path
 from typing import Annotated
 
 import yaml
-from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    StrictBool,
+    StringConstraints,
+    ValidationError,
+)
 
 _Name = Annotated[str, StringConstraints(strict=True, pattern=r"^[a-z][a-z0-9_]*$", max_length=64)]
 
@@ -22,6 +29,9 @@ class Profile(BaseModel):
     dictionary: Annotated[str, StringConstraints(strict=True, min_length=1)]  # repo-relative path
     # True when the schema's views (the semantic layer) are described to the model as tables.
     include_views: StrictBool = False
+    # The reference "today" for this database (timezone required). The prompt, metric SQL and the
+    # training templates all use it, so a database whose data is not from 2026 sets its own date.
+    ref_now: AwareDatetime
 
 
 def load_profile(path: Path) -> Profile:

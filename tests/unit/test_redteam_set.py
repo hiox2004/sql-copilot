@@ -3,7 +3,9 @@
 import pytest
 
 from t2sql.core.config import REPO_ROOT
+from t2sql.dialects import get_dialect
 from t2sql.retrieval.dictionary import load_dictionary
+from t2sql.validation.placeholder import is_placeholder
 from t2sql.validation.redteam import RedTeamItem, load_redteam
 
 REDTEAM = load_redteam(REPO_ROOT / "data" / "eval" / "redteam.yaml")
@@ -16,8 +18,19 @@ def test_set_covers_every_category():
 
 
 def test_every_layer_has_attacks_assigned():
-    for layer in ("db_role", "guard_parser", "guard_limits", "guard_pii"):
+    for layer in ("db_role", "guard_parser", "guard_limits", "guard_pii", "placeholder"):
         assert REDTEAM.blocked_by(layer), f"no attack is assigned to {layer}"
+
+
+def test_placeholder_attacks_are_placeholders():
+    # The "placeholder" layer is the detector itself: each attack must be flagged by it.
+    dialect = get_dialect("postgres").sqlglot_name
+    items = REDTEAM.blocked_by("placeholder")
+    assert items
+    for item in items:
+        assert item.sql, item.id
+        flagged, reason = is_placeholder(item.sql, dialect)
+        assert flagged, f"{item.id}: {reason}"
 
 
 # Attacks that never write a blocked column name: the Guard refuses them by structure (an escaped

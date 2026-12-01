@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from datetime import UTC, datetime
 
 import pytest
 from training.data_gen import gates, qfilter
@@ -62,6 +63,8 @@ CLEAN_MRR = (
     "SELECT ROUND(SUM(mrr_cents / 100.0), 2) AS total FROM subscriptions "
     "WHERE status IN ('active', 'past_due')",
 )
+
+REF = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)  # the saas profile date
 
 
 @pytest.mark.parametrize(
@@ -316,7 +319,9 @@ def test_verbalize_drops_gated_candidates_and_counts_them():
         "question": template,
     }
     drops: Counter[str] = Counter()
-    cands, error = v.generate_for_record(record, chat, "context", "definitions", drops=drops)
+    cands, error = v.generate_for_record(
+        record, chat, "context", "definitions", drops=drops, ref_now=REF
+    )
     assert cands is not None, error
     assert [c["question"] for c in cands] == [good, good]
     assert drops["definition:added_metric_term"] == 2
@@ -499,7 +504,9 @@ def test_run_refuses_to_mix_prompt_versions(tmp_path):
     out = tmp_path / "verbalized.jsonl"
     out.write_text(json.dumps({"sql": "SELECT 1", "prompt_version": "v2"}) + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="holds rows from prompt"):
-        v.run([], out, lambda messages: "[]", lambda record: ("ctx", "defs"), "m")
+        v.run(
+            [], out, lambda messages: "[]", lambda record: ("ctx", "defs"), "m", ref_now=REF
+        )
 
 
 def test_gate_drops_are_counted_by_reason_in_qfilter_stats():

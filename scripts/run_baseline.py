@@ -16,16 +16,19 @@ Funnel per question: JSON valid -> Guard passes -> executes -> rows match the go
 
 import argparse
 import json
+import os
 import statistics
 import sys
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
+from pathlib import Path
 
 import psycopg
 
 from t2sql.core.config import REPO_ROOT, Settings
 from t2sql.core.profile import load_profile
 from t2sql.core.result_compare import results_match
+from t2sql.core.test_ledger import TestSpendError, check_and_record
 from t2sql.dialects import get_dialect
 from t2sql.generation.client import ModelServerError, chat
 from t2sql.generation.prompt import (
@@ -67,8 +70,23 @@ def main() -> int:
     parser.add_argument(
         "--split",
         choices=["dev", "test", "all"],
-        default="all",
+        default="dev",
         help="dev for tuning; test only for final numbers (see t2sql.validation.splits)",
+    )
+    parser.add_argument(
+        "--force-respend",
+        action="store_true",
+        help="spend the test split again for an already-spent config (row marked forced)",
+    )
+    parser.add_argument(
+        "--model-file",
+        default="",
+        help="GGUF file being served (recorded in the test ledger; default: $MODEL)",
+    )
+    parser.add_argument(
+        "--spend-recorded",
+        action="store_true",
+        help="internal: run_model_matrix.py already wrote this test spend to the ledger",
     )
     parser.add_argument("--repair", action="store_true", help="verify + repair retries")
     parser.add_argument(
@@ -104,6 +122,29 @@ def main() -> int:
     if args.examples and args.split == "all":
         parser.error("--examples needs --split dev or test (examples are split-aware)")
     label = args.label or f"baseline_{args.mode}"
+    model_file = Path(args.model_file or os.environ.get("MODEL", "")).name
+
+    if args.split in ("test", "all") and not args.spend_recorded:
+        if not model_file:
+            parser.error("test split needs the model file: pass --model-file or set MODEL")
+        config = {
+            "model": model_file,
+            "prompt_version": PROMPT_VERSION_WITH_EXAMPLES if args.examples else PROMPT_VERSION,
+            "mode": args.mode,
+            "repair": args.repair,
+            "retries": args.retries if args.repair else 0,
+            "prerepair": args.prerepair,
+            "split": args.split,
+            "examples": args.examples,
+            "value_hints": args.value_hints,
+            "constrained_json": args.constrained_json,
+            "limit": args.limit,  # a dry run (--limit 3) must not block the full run
+        }
+        try:
+            check_and_record(config, label, force=args.force_respend)
+        except TestSpendError as exc:
+            print(f"REFUSING: {exc}", file=sys.stderr)
+            return 2
 
     settings = Settings.from_env()
     profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")

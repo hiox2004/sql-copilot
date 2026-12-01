@@ -99,10 +99,70 @@ def test_append_then_read_roundtrip(tmp_path):
     lines = path.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     raw = json.loads(lines[0])
-    assert set(raw) == {"id", "ts", "question", "sql", "verdict", "corrected_sql", "comment"}
+    assert set(raw) == {
+        "id",
+        "ts",
+        "question",
+        "sql",
+        "verdict",
+        "profile_id",
+        "corrected_sql",
+        "comment",
+    }
+    assert raw["profile_id"] == "saas"
     records, bad = read_feedback(path)
     assert bad == 0
     assert records[0].id == rec.id and records[0].corrected_sql == "SELECT 2"
+
+
+def test_old_line_without_profile_id_loads_as_saas(tmp_path):
+    path = tmp_path / "feedback.jsonl"
+    old = {
+        "id": str(uuid.uuid4()),
+        "ts": NOW.isoformat(),
+        "question": "How many open tickets?",
+        "sql": "SELECT COUNT(*) FROM tickets",
+        "verdict": "up",
+        "corrected_sql": None,
+        "comment": None,
+    }
+    path.write_text(json.dumps(old) + "\n", encoding="utf-8")
+    records, bad = read_feedback(path)
+    assert bad == 0
+    assert records[0].profile_id == "saas"
+
+
+def test_null_profile_id_loads_as_saas_and_bad_profile_id_is_refused(tmp_path):
+    base = {
+        "id": str(uuid.uuid4()),
+        "ts": NOW.isoformat(),
+        "question": "Q?",
+        "sql": "SELECT 1",
+        "verdict": "up",
+    }
+    path = tmp_path / "feedback.jsonl"
+    lines = [
+        {**base, "profile_id": None},
+        {**base, "id": str(uuid.uuid4()), "profile_id": "../etc"},
+        {**base, "id": str(uuid.uuid4()), "profile_id": "northwind"},
+    ]
+    path.write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
+    records, bad = read_feedback(path)
+    assert bad == 1
+    assert [r.profile_id for r in records] == ["saas", "northwind"]
+
+
+def test_make_record_rejects_a_malformed_profile_id():
+    with pytest.raises(FeedbackError):
+        make_record("Q?", "SELECT 1", "up", profile_id="Saas Prod")
+
+
+def test_append_feedback_stores_the_given_profile(tmp_path):
+    path = tmp_path / "feedback.jsonl"
+    append_feedback(path, "Top customers?", "SELECT 1", "up", now=NOW, profile_id="northwind")
+    (record,), bad = read_feedback(path)
+    assert bad == 0
+    assert record.profile_id == "northwind"
 
 
 def test_append_only_keeps_earlier_lines(tmp_path):

@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 import pytest
 from training.data_gen import assumptions as A
 
-from t2sql.core.config import DEFAULT_REF_NOW
+from t2sql.core.config import DEFAULT_REF_NOW, REPO_ROOT
 from t2sql.retrieval.dictionary import load_dictionary
 
-DICT = load_dictionary(A.DICTIONARY_PATH)
+DICT = load_dictionary(REPO_ROOT / "data" / "dictionaries" / "saas.yaml")
 REF = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 
@@ -274,7 +274,7 @@ def test_coverage_counts_each_row_once():
             ]
         },
     ]
-    by_count, by_text = A.coverage(rows, DICT)
+    by_count, by_text = A.coverage(rows, DICT, REF)
     assert by_count == {0: 1, 1: 1}
     assert by_text[A.OPEN_TICKETS_TEXT] == 1
 

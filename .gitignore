@@ -21,3 +21,11 @@ data/training/
 
 # user feedback logs (untrusted text, never commit)
 data/feedback/
+
+# Upstream sample data: downloaded by scripts/setup_northwind.sh (pinned, checksum-verified; not committed)
+data/external/
+.run/
+
+# run logs and resumable partial files (re-creatable, large)
+eval/results/*.log
+eval/results/*.partial.jsonl

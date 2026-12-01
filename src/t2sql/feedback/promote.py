@@ -18,18 +18,19 @@ import difflib
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
+from t2sql.core.config import DEFAULT_REF_NOW
 from t2sql.feedback.store import FeedbackRecord
 from t2sql.generation.prompt import SYSTEM_PROMPT
 from t2sql.validation.guard import guard_sql
 
 MAX_ROWS = 100
 SQL_SIMILARITY_LIMIT = 0.85
-PINNED_TODAY = (
-    "2026-11-05 12:00 UTC"  # same pin as REF_NOW in infra/postgres/init/02_load_schema.sh
-)
-PINNED_TODAY_SQL = "2026-11-05 12:00:00+00"
+# Used only when a caller does not pass ref_now (scripts/promote_feedback.py does not yet).
+# The saas pin: the same value as the saas profile's ref_now.
+_SAAS_REF_NOW = datetime.fromisoformat(DEFAULT_REF_NOW)
 SOURCE_TAG = "feedback"
 _QUESTION_MARK = "## Question\n"
 
@@ -41,8 +42,18 @@ RunFn = Callable[[str], Sequence[Sequence[Any]]]
 Rejection = tuple[FeedbackRecord, str]
 
 
-def system_text() -> str:
-    return SYSTEM_PROMPT.format(today=PINNED_TODAY, today_sql=PINNED_TODAY_SQL)
+def _pinned_text(ref_now: datetime) -> str:
+    return ref_now.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _pinned_sql(ref_now: datetime) -> str:
+    return ref_now.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S+00")
+
+
+def system_text(ref_now: datetime | None = None) -> str:
+    """The system prompt with the database's reference date (its profile's ref_now)."""
+    ref = _SAAS_REF_NOW if ref_now is None else ref_now
+    return SYSTEM_PROMPT.format(today=_pinned_text(ref), today_sql=_pinned_sql(ref))
 
 
 def norm_question(text: str) -> str:
@@ -62,11 +73,13 @@ def row_question(row: Mapping[str, Any]) -> str | None:
     return user.rsplit(_QUESTION_MARK, 1)[-1].strip() if isinstance(user, str) else None
 
 
-def to_example_row(record: FeedbackRecord, sql: str) -> dict[str, Any]:
+def to_example_row(
+    record: FeedbackRecord, sql: str, ref_now: datetime | None = None
+) -> dict[str, Any]:
     """One training row in the examples_b1 shape. The comment is deliberately absent."""
     return {
         "messages": [
-            {"role": "system", "content": system_text()},
+            {"role": "system", "content": system_text(ref_now)},
             {"role": "user", "content": "\n\n" + _QUESTION_MARK + record.question},
             {"role": "assistant", "content": json.dumps({"sql": sql, "assumptions": []})},
         ],
@@ -154,11 +167,16 @@ def promote(
     run: RunFn,
     golden_items: Iterable[Any],
     existing_store_rows: Iterable[Mapping[str, Any]],
+    ref_now: datetime,
 ) -> tuple[list[dict[str, Any]], list[Rejection]]:
     """Return (accepted example rows, [(record, reason), ...] for everything refused).
 
     `run(sql)` must execute an already-guarded SELECT read-only and return its rows (for the CLI
     that is `run_guarded(conn, sql).rows`). `golden_items` are objects with `.question` and `.sql`.
+    `ref_now` is the reference date of the database the records came from (its profile's ref_now).
+    It is required: there is no default, so a Northwind record cannot pick up the saas date.
+    Every record in one call must come from the same profile; `scripts/promote_feedback.py`
+    groups by `profile_id` and calls this once per group.
     """
     golden = [(norm_question(g.question), norm_sql(g.sql)) for g in golden_items]
     seen: set[str] = set()
@@ -183,5 +201,5 @@ def promote(
             continue
         sql, nq = outcome
         seen.add(nq)
-        accepted.append(to_example_row(record, sql))
+        accepted.append(to_example_row(record, sql, ref_now))
     return accepted, rejected

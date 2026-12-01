@@ -1,61 +1,52 @@
 """Business-definition checker: FLAGS generated SQL that contradicts the agreed definitions.
 
-The definitions are in CLAUDE.md ("Business definitions", agreed 2026-11-05). This module never
-rewrites SQL and never blocks it. It returns a list of Flag objects so a caller can log, show a
-warning, or count them in an eval.
+The definitions are DATA, in the dictionary's `checks.definitions` (see core/dictionary_models.py
+for the shape). This module only knows the shapes a rule can take and how to test SQL against
+them. It never rewrites SQL and never blocks it. It returns Flag objects so a caller can log,
+show a warning, or count them in an eval. The flag codes and messages come from the dictionary.
 
-Two parts per rule, both deterministic:
-  1. Question side: a keyword regex decides whether the question is ABOUT the metric. If the
-     question does not mention the metric, the rule is silent.
-  2. SQL side: sqlglot AST checks on the SELECTs that read the relevant table. Only a clear
+Per rule, both parts are deterministic:
+  1. Question side: the rule's `question` regex decides whether the question is ABOUT the rule.
+     If it does not match, the rule is silent.
+  2. SQL side: sqlglot AST checks on the SELECTs that read the rule's table. Only a clear
      contradiction is flagged. Anything the checker does not understand (CASE expressions,
      NOT IN, OR chains, filters in other SELECTs) is treated as "unknown" and NOT flagged.
 
-Rules (code -> meaning):
-  MRR          mrr_status_missing, mrr_status_includes_excluded, mrr_status_incomplete
-               MRR = subscriptions.mrr_cents with status IN ('active','past_due').
-  Revenue      revenue_status_missing, revenue_status_not_succeeded, revenue_not_dollars
-               Revenue = payments.amount_cents with status = 'succeeded', in dollars (/ 100).
-  Open tickets open_tickets_status_missing, open_tickets_status_wrong
-               open = support_tickets.status IN ('open','pending').
-  Churn        churn_status_missing, churn_status_wrong, churn_window_missing,
-               churn_window_mismatch
-               churned = status 'canceled' with canceled_at in a window (default 30 days).
-  Active users active_users_success_missing, active_users_success_wrong,
-               active_users_window_missing, active_users_window_mismatch
-               active user = successful login (login_events.success) in last 7 days.
-  This month   this_month_uses_now, this_month_rolling_window, this_month_no_month_bound
-               calendar month of the pinned date (2026-11-05 UTC), not NOW() or 30 days.
+Rule shapes:
+  status    the table's text column must be filtered to exactly `required` values; values in
+            `excluded` are a separate event. `measure` (optionally inside SUM) must be used.
+  success   a boolean column must be filtered to one value.
+  window    a timestamp column must be bounded, and the bound must match the window length the
+            question names (or the rule's default). Skipped for questions with a named period.
+  calendar  "this month" means the calendar month of the pinned date: no NOW(), no day interval,
+            a month bound on the pinned month.
 
 Known limits (each one lowers recall, on purpose, to keep false alarms low):
-  - Only SELECTs that bind the relevant table are checked. Revenue without a payments table
-    is not flagged (the question might be about something else).
-  - MRR and revenue rules skip questions that also talk about history ("before", "changes").
-    A status filter that exists anywhere else in the query (CTE, subquery, other SELECT) makes
-    a "missing" status flag silent.
-  - MRR status rules are judged against the question's own scope (added 2026-11-24):
-    * a churn/cancel/lost question accepts a pure status = 'canceled' filter (lost MRR);
-    * any "active" word in the question silences mrr_status_incomplete (the question narrows
-      the population on purpose). mrr_status_includes_excluded still fires on trialing.
+  - Only SELECTs that bind the rule's table are checked.
+  - A status filter that exists anywhere else in the query (CTE, subquery, other SELECT) makes a
+    "missing" status flag silent.
   - Status breakdowns ("GROUP BY status" with no filter) are not flagged.
-  - Window checks are skipped when the question names a non-day period (month, year, week,
-    since, all time). Window days come only from INTERVAL / make_interval literals; a date
-    literal bound counts as "a window is present" with an unknown length.
-  - Not covered: plan tier (enterprise), customer = organization, distinct counting, and any
-    metric not listed above.
+  - Window days come only from INTERVAL / make_interval literals; a date literal bound counts as
+    "a window is present" with an unknown length.
   - Unparseable SQL returns no flags (the Guard reports parse errors, not this checker).
 
 Dialect: pass the sqlglot dialect name of the database as sqlglot_dialect (the caller gets it
 from the dialect adapter). None uses sqlglot's generic dialect, which parses these queries too.
+When `dictionary` is None, the active profile's dictionary is used
+(see retrieval/active_dictionary).
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 import sqlglot
 from sqlglot import exp
+
+from t2sql.core.dictionary_models import DefinitionRule, Dictionary
+from t2sql.retrieval.active_dictionary import resolve_dictionary
 
 
 @dataclass(frozen=True)
@@ -64,24 +55,9 @@ class Flag:
     message: str
 
 
-# ---- question side -------------------------------------------------------------------------
-MRR_Q = re.compile(r"(?<!\w)mrr(?!\w)|monthly recurring revenue", re.I)
-HISTORY_Q = re.compile(
-    r"(?<!\w)(before|after|previous|prior|history|changes?|changed|upgraded|downgraded|events?)(?!\w)",
-    re.I,
-)
-REVENUE_Q = re.compile(r"(?<!\w)revenue(?!\w)", re.I)
+# ---- generic English (not business rules) ---------------------------------------------------
 CENTS_Q = re.compile(r"(?<!\w)cents?(?!\w)", re.I)
-CHURN_Q = re.compile(r"(?<!\w)churn(?:ed|s|ing)?(?!\w)", re.I)
-# A question about lost or churned revenue: the canceled rows are the population it asks about.
-CHURN_CONTEXT_Q = re.compile(r"(?<!\w)(?:churn\w*|cancel\w*|lost|loss\w*|lose|losing)(?!\w)", re.I)
-# The question names its own active scope ("MRR per active subscription"): a status = 'active'
-# filter is then what the question asks for, not an incomplete MRR definition.
-ACTIVE_SCOPE_Q = re.compile(r"(?<!\w)active(?!\w)", re.I)
-ACTIVE_USER_Q = re.compile(r"(?<!\w)active users?(?!\w)", re.I)
-OPEN_TICKET_Q = re.compile(r"(?<!\w)open (?:support )?tickets?(?!\w)", re.I)
-THIS_MONTH_Q = re.compile(r"(?<!\w)this month(?!\w)", re.I)
-# Named periods that are not "N days": the day-window checks stay silent for these.
+# Named periods that are not "N days": the window checks stay silent for these.
 NON_DAY_PERIOD_Q = re.compile(
     r"(?<!\w)(months?|years?|quarters?|weeks?|today|yesterday|since|ever|all[- ]time|overall|"
     r"lifetime|to date|so far|in total|q[1-4]|annual\w*)(?!\w)",
@@ -106,9 +82,6 @@ NUMBER_WORDS = {
 }
 DAYS_Q = re.compile(r"(?<!\w)(\d+|" + "|".join(NUMBER_WORDS) + r")\s*(?:-\s*)?days?(?!\w)", re.I)
 
-CHURN_DEFAULT_DAYS = 30
-ACTIVE_USER_DEFAULT_DAYS = 7
-
 
 def _named_period(question: str) -> bool:
     """True when the question names a period that is not a day count (window checks skip it)."""
@@ -122,6 +95,11 @@ def question_days(question: str) -> set[int]:
         token = m.group(1).lower()
         out.add(int(token) if token.isdigit() else NUMBER_WORDS[token])
     return out
+
+
+@lru_cache(maxsize=256)
+def _rx(pattern: str) -> re.Pattern[str]:
+    return re.compile(pattern, re.IGNORECASE)
 
 
 # ---- AST helpers ---------------------------------------------------------------------------
@@ -208,7 +186,7 @@ def _string_values(c: exp.Expression, bind, table: str, name: str) -> set[str] |
 
 
 def _status_state(
-    tree: exp.Expression, sel: exp.Select, bind, table: str, name: str = "status"
+    tree: exp.Expression, sel: exp.Select, bind, table: str, name: str
 ) -> tuple[str, frozenset[str] | None]:
     """How this SELECT filters a text column.
 
@@ -249,7 +227,7 @@ def _has_not_null(sel: exp.Select, bind, table: str, name: str) -> bool:
     )
 
 
-def _success_state(sel: exp.Select, bind, table: str, name: str = "success") -> str:
+def _success_state(sel: exp.Select, bind, table: str, name: str) -> str:
     """'true' | 'false' | 'missing' | 'unknown' for a boolean column in the WHERE."""
     refs = _refs(sel, bind, table, name)
     if not refs:
@@ -311,215 +289,116 @@ def _divides_by_100(tree: exp.Expression) -> bool:
     return False
 
 
-_START_OF_NOV_2026 = re.compile(r"2026-11(?:-01)?")
-
-
-def _has_month_bound(tree: exp.Expression) -> bool:
+def _has_month_bound(tree: exp.Expression, pinned_month: str) -> bool:
     for node in tree.find_all(exp.TimestampTrunc, exp.DateTrunc):
         if "MONTH" in str(node.args.get("unit", "")).upper():
             return True
     for ext in tree.find_all(exp.Extract):
         if "MONTH" in str(ext.this).upper():
             return True
-    # A literal start of November 2026 ('2026-11' or '2026-11-01'). The pinned timestamp
+    # A literal start of the pinned month ('2026-11' or '2026-11-01'). A pinned timestamp such as
     # '2026-11-05 12:00:00+00' is NOT a month bound, so it does not match.
+    start = re.compile(re.escape(pinned_month) + r"(?:-01)?")
     return any(
-        isinstance(lit, exp.Literal) and lit.is_string and _START_OF_NOV_2026.fullmatch(lit.this)
+        isinstance(lit, exp.Literal) and lit.is_string and start.fullmatch(lit.this)
         for lit in tree.find_all(exp.Literal)
     )
 
 
-# ---- rules ---------------------------------------------------------------------------------
-def _check_mrr(tree: exp.Expression, question: str) -> list[Flag]:
+# ---- flags ---------------------------------------------------------------------------------
+_EMPTY: list = []
+
+
+def _flag(rule: DefinitionRule, event: str, **values: object) -> Flag:
+    """The dictionary's code and message for one event. Placeholders: vals, bad, days, expected."""
+    spec = rule.flags[event]
+    fill = {"vals": _EMPTY, "bad": _EMPTY, "days": _EMPTY, "expected": _EMPTY, **values}
+    return Flag(spec.code, spec.message.format(**fill))
+
+
+def _status_flags(tree, sel, bind, rule: DefinitionRule, question: str) -> list[Flag]:
+    st = rule.status
+    assert st is not None and rule.table is not None
+    state, vals = _status_state(tree, sel, bind, rule.table, st.column)
+    if state == "none" and st.implied_when_not_null is not None and _has_not_null(
+        sel, bind, rule.table, st.implied_when_not_null
+    ):
+        # The schema ties `col IS NOT NULL` to the required status (a CHECK constraint).
+        state, vals = "exact", frozenset(st.required)
+    if state == "none":
+        return [_flag(rule, "status_missing")]
+    if state != "exact" or vals is None or vals == set(st.required):
+        return []
+    if st.exempt_question and _rx(st.exempt_question).search(question):
+        if vals == set(st.exempt_values):
+            return []  # the question asks about exactly this population
+    bad = sorted(vals & set(st.excluded))
+    if bad:
+        return [_flag(rule, "status_excluded", bad=bad)]
+    if st.scope_question and _rx(st.scope_question).search(question):
+        return []  # the question narrows the population on purpose
+    return [_flag(rule, "status_wrong", vals=sorted(vals))]
+
+
+def _window_flags(sel, bind, rule: DefinitionRule, asked: set[int]) -> list[Flag]:
+    w = rule.window
+    assert w is not None and rule.table is not None
+    bound, days = _window(sel, bind, rule.table, w.column)
+    expected = asked or {w.default_days}
+    if not bound:
+        return [_flag(rule, "window_missing", expected=sorted(expected))]
+    if days and days != expected:
+        return [_flag(rule, "window_mismatch", days=sorted(days), expected=sorted(expected))]
+    return []
+
+
+def _success_flags(sel, bind, rule: DefinitionRule) -> list[Flag]:
+    su = rule.success
+    assert su is not None and rule.table is not None
+    state = _success_state(sel, bind, rule.table, su.column)
+    if state == "missing":
+        return [_flag(rule, "success_missing")]
+    if state == ("false" if su.required else "true"):
+        return [_flag(rule, "success_wrong")]
+    return []
+
+
+def _check_table_rule(tree: exp.Expression, question: str, rule: DefinitionRule) -> list[Flag]:
     out: list[Flag] = []
-    churn_ctx = bool(CHURN_CONTEXT_Q.search(question))
-    active_scope = bool(ACTIVE_SCOPE_Q.search(question))
+    asked = question_days(question)
+    assert rule.table is not None
     for sel in _selects(tree):
         bind = _bindings(sel)
-        if not _binds(sel, "subscriptions") or not _refs(sel, bind, "subscriptions", "mrr_cents"):
+        if not _binds(sel, rule.table):
             continue
-        state, vals = _status_state(tree, sel, bind, "subscriptions")
-        if state == "none":
-            out.append(
-                Flag(
-                    "mrr_status_missing",
-                    "MRR must filter subscriptions.status to active and past_due; no status filter",
-                )
-            )
-        elif state == "exact" and vals is not None and vals != {"active", "past_due"}:
-            if churn_ctx and vals == {"canceled"}:
-                # Lost-MRR question: canceled rows are the population it asks about, so the
-                # churn rule (not this one) judges the status.
+        if rule.measure is not None:
+            if rule.aggregate:
+                # Revenue-style: the measure must be inside SUM(...) in this SELECT.
+                sums = [
+                    s
+                    for s in _own(sel, exp.Sum)
+                    if any(
+                        _is_col(c, bind, rule.table, rule.measure) for c in s.find_all(exp.Column)
+                    )
+                ]
+                if not sums:
+                    continue
+            elif not _refs(sel, bind, rule.table, rule.measure):
                 continue
-            bad = sorted(vals & {"trialing", "canceled"})
-            if bad:
-                out.append(
-                    Flag(
-                        "mrr_status_includes_excluded",
-                        f"MRR includes {bad}; excluded by definition",
-                    )
-                )
-            elif not active_scope:
-                out.append(
-                    Flag(
-                        "mrr_status_incomplete",
-                        f"MRR filters status to {sorted(vals)}; definition is active and past_due",
-                    )
-                )
+        if rule.status is not None:
+            out += _status_flags(tree, sel, bind, rule, question)
+        if rule.dollars and not CENTS_Q.search(question) and not _divides_by_100(tree):
+            out.append(_flag(rule, "not_dollars"))
+        if rule.success is not None:
+            out += _success_flags(sel, bind, rule)
+        if rule.window is not None and not _named_period(question):
+            out += _window_flags(sel, bind, rule, asked)
     return out
 
 
-def _check_revenue(tree: exp.Expression, question: str) -> list[Flag]:
+def _check_calendar(tree: exp.Expression, rule: DefinitionRule) -> list[Flag]:
     out: list[Flag] = []
-    for sel in _selects(tree):
-        bind = _bindings(sel)
-        if not _binds(sel, "payments"):
-            continue
-        sums = [
-            s
-            for s in _own(sel, exp.Sum)
-            if any(_is_col(c, bind, "payments", "amount_cents") for c in s.find_all(exp.Column))
-        ]
-        if not sums:
-            continue
-        state, vals = _status_state(tree, sel, bind, "payments")
-        if state == "none":
-            out.append(
-                Flag(
-                    "revenue_status_missing",
-                    "revenue sums payments with no status filter; definition is status succeeded",
-                )
-            )
-        elif state == "exact" and vals is not None and vals != {"succeeded"}:
-            out.append(
-                Flag(
-                    "revenue_status_not_succeeded",
-                    f"revenue filters payments.status to {sorted(vals)}; definition is succeeded",
-                )
-            )
-        if not CENTS_Q.search(question) and not _divides_by_100(tree):
-            out.append(
-                Flag(
-                    "revenue_not_dollars",
-                    "revenue is in cents; definition is dollars (cents / 100.0)",
-                )
-            )
-    return out
-
-
-def _check_open_tickets(tree: exp.Expression) -> list[Flag]:
-    out: list[Flag] = []
-    for sel in _selects(tree):
-        bind = _bindings(sel)
-        if not _binds(sel, "support_tickets"):
-            continue
-        state, vals = _status_state(tree, sel, bind, "support_tickets")
-        if state == "none":
-            out.append(
-                Flag(
-                    "open_tickets_status_missing",
-                    "open tickets with no status filter; definition is status open or pending",
-                )
-            )
-        elif state == "exact" and vals is not None and vals != {"open", "pending"}:
-            out.append(
-                Flag(
-                    "open_tickets_status_wrong",
-                    f"open tickets filter status to {sorted(vals)}; definition is open or pending",
-                )
-            )
-    return out
-
-
-def _check_churn(tree: exp.Expression, question: str) -> list[Flag]:
-    out: list[Flag] = []
-    asked = question_days(question)
-    for sel in _selects(tree):
-        bind = _bindings(sel)
-        if not _binds(sel, "subscriptions"):
-            continue
-        state, vals = _status_state(tree, sel, bind, "subscriptions")
-        if state == "none" and _has_not_null(sel, bind, "subscriptions", "canceled_at"):
-            # The schema ties canceled_at IS NOT NULL to status = 'canceled' (CHECK constraint).
-            state, vals = "exact", frozenset({"canceled"})
-        if state == "none":
-            out.append(
-                Flag(
-                    "churn_status_missing",
-                    "churn without status = canceled; definition is canceled with canceled_at",
-                )
-            )
-        elif state == "exact" and vals is not None and vals != {"canceled"}:
-            out.append(
-                Flag("churn_status_wrong", f"churn filters status to {sorted(vals)}; need canceled")
-            )
-        if _named_period(question):
-            continue
-        bound, days = _window(sel, bind, "subscriptions", "canceled_at")
-        expected = asked or {CHURN_DEFAULT_DAYS}
-        if not bound:
-            out.append(
-                Flag(
-                    "churn_window_missing",
-                    "no canceled_at window; definition is canceled in last "
-                    f"{sorted(expected)} days",
-                )
-            )
-        elif days and days != expected:
-            out.append(
-                Flag(
-                    "churn_window_mismatch",
-                    f"churn window {sorted(days)} days; expected {sorted(expected)} days",
-                )
-            )
-    return out
-
-
-def _check_active_users(tree: exp.Expression, question: str) -> list[Flag]:
-    out: list[Flag] = []
-    asked = question_days(question)
-    for sel in _selects(tree):
-        bind = _bindings(sel)
-        if not _binds(sel, "login_events"):
-            continue
-        success = _success_state(sel, bind, "login_events")
-        if success == "missing":
-            out.append(
-                Flag(
-                    "active_users_success_missing",
-                    "active user must be a SUCCESSFUL login; success filter missing",
-                )
-            )
-        elif success == "false":
-            out.append(
-                Flag(
-                    "active_users_success_wrong",
-                    "active user needs success = TRUE, SQL uses FALSE",
-                )
-            )
-        if _named_period(question):
-            continue
-        bound, days = _window(sel, bind, "login_events", "occurred_at")
-        expected = asked or {ACTIVE_USER_DEFAULT_DAYS}
-        if not bound:
-            out.append(
-                Flag(
-                    "active_users_window_missing",
-                    f"no occurred_at window; definition is last {sorted(expected)} days",
-                )
-            )
-        elif days and days != expected:
-            out.append(
-                Flag(
-                    "active_users_window_mismatch",
-                    f"active-user window {sorted(days)} days; expected {sorted(expected)} days",
-                )
-            )
-    return out
-
-
-def _check_this_month(tree: exp.Expression) -> list[Flag]:
-    out: list[Flag] = []
+    assert rule.calendar is not None
     time_cols = [
         c
         for c in tree.find_all(exp.Column)
@@ -530,51 +409,46 @@ def _check_this_month(tree: exp.Expression) -> list[Flag]:
     if list(tree.find_all(exp.CurrentDate, exp.CurrentTimestamp, exp.CurrentDatetime)) or any(
         f.name.lower() == "now" for f in tree.find_all(exp.Anonymous)
     ):
-        out.append(
-            Flag(
-                "this_month_uses_now",
-                "this month uses NOW()/CURRENT_*; definition is the pinned date's calendar month",
-            )
-        )
+        out.append(_flag(rule, "uses_now"))
     if _interval_days(tree):
-        out.append(
-            Flag(
-                "this_month_rolling_window",
-                "this month uses a day interval; definition is the calendar month",
-            )
-        )
-    if not _has_month_bound(tree):
-        out.append(
-            Flag(
-                "this_month_no_month_bound",
-                "this month without a calendar-month bound (date_trunc('month', ...))",
-            )
-        )
+        out.append(_flag(rule, "rolling_window"))
+    if not _has_month_bound(tree, rule.calendar.pinned_month):
+        out.append(_flag(rule, "no_month_bound"))
     return out
 
 
-def check_definitions(question: str, sql: str, *, sqlglot_dialect: str | None = None) -> list[Flag]:
+def check_definitions(
+    question: str,
+    sql: str,
+    *,
+    sqlglot_dialect: str | None = None,
+    dictionary: Dictionary | None = None,
+) -> list[Flag]:
     """Flags for SQL that contradicts the agreed business definitions. Empty list = no flag.
 
-    Silent when the question does not mention a metric, when the SQL does not read the metric's
-    table, and when the SQL cannot be parsed. Never changes the SQL.
+    The rules come from `dictionary` (None: the active profile's dictionary). Silent when the
+    dictionary has no checks, when the question matches no rule, when the SQL does not read the
+    rule's table, and when the SQL cannot be parsed. Never changes the SQL.
     """
     if not question or not sql:
+        return []
+    checks = resolve_dictionary(dictionary).checks
+    if not checks.definitions:
         return []
     tree = _parse(sql, sqlglot_dialect)
     if tree is None:
         return []
     flags: list[Flag] = []
-    if MRR_Q.search(question) and not HISTORY_Q.search(question):
-        flags += _check_mrr(tree, question)
-    elif REVENUE_Q.search(question) and not MRR_Q.search(question):
-        flags += _check_revenue(tree, question)
-    if OPEN_TICKET_Q.search(question):
-        flags += _check_open_tickets(tree)
-    if CHURN_Q.search(question):
-        flags += _check_churn(tree, question)
-    if ACTIVE_USER_Q.search(question):
-        flags += _check_active_users(tree, question)
-    if THIS_MONTH_Q.search(question):
-        flags += _check_this_month(tree)
+    history = checks.history_question
+    for rule in checks.definitions:
+        if not _rx(rule.question).search(question):
+            continue
+        if rule.skip_question and _rx(rule.skip_question).search(question):
+            continue
+        if rule.history_sensitive and history and _rx(history).search(question):
+            continue
+        if rule.calendar is not None:
+            flags += _check_calendar(tree, rule)
+        else:
+            flags += _check_table_rule(tree, question, rule)
     return flags

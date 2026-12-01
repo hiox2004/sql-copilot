@@ -53,27 +53,13 @@ _WINDOW_DAYS = re.compile(
     r"\b(?:last|past|previous|within)?\s*(\d{1,4})[- ]?days?\b", re.IGNORECASE
 )
 
+# A stated window in days: "14 days", "30-day", "last 12345 days". A metric accepts it only when
+# its dictionary hints say accepts_stated_days.
+_STATED_DAYS = re.compile(r"(?<!\w)(?:\d{1,4}[- ]?days?|last\s+\d+\s+days?)(?!\w)", re.IGNORECASE)
+
 NAME_ONLY = False  # True: score only the metric name and synonyms (see design note)
 
-# Extra words per metric that the dictionary description does not say. Keyed by metric id;
-# unknown ids are ignored. Kept small and reviewed by hand.
-SYNONYMS: dict[str, str] = {
-    "mrr": "recurring revenue subscription monthly arr",
-    "active_customers": "customers organizations paying accounts",
-    "big_accounts": "enterprise accounts large customers",
-    "churned_customers": "churn churned lost cancelled canceled",
-    "revenue_total": "sales income collected money total",
-    "revenue_this_month": "revenue collected month so far",
-    "active_users": "logins logged in users engaged",
-    "open_tickets": "support tickets backlog open pending",
-}
 
-# Which time phrases each metric really implements. A metric not listed accepts no time phrase.
-_TIME_SCOPES: dict[str, re.Pattern[str]] = {
-    "revenue_this_month": re.compile(r"\b(this month|current month|month to date|mtd)\b", re.I),
-    "churned_customers": re.compile(r"\b(\d{1,4})[- ]?days?\b|\blast\s+\d+\s+days?\b", re.I),
-    "active_users": re.compile(r"\b(\d{1,4})[- ]?days?\b|\blast\s+\d+\s+days?\b", re.I),
-}
 
 
 @dataclass(frozen=True)
@@ -89,7 +75,7 @@ def _metric_docs(dictionary: Dictionary) -> list[TableDoc]:
     docs = []
     for metric_id, metric in sorted(dictionary.metrics.items()):
         text = " ".join(
-            [metric_id.replace("_", " "), SYNONYMS.get(metric_id, "")]
+            [metric_id.replace("_", " "), metric.match.synonyms]
             + ([] if NAME_ONLY else [metric.description])
         )
         docs.append(TableDoc(name=metric_id, tokens=tuple(tokenize(text))))
@@ -105,11 +91,21 @@ def _stated_window(question: str, metric: Metric) -> dict[str, int] | None:
     return {name: int(found.group(1))}
 
 
-def _time_phrase_allowed(question: str, metric_id: str) -> bool:
+def _time_phrase_allowed(question: str, metric: Metric) -> bool:
+    """A time phrase is allowed only if the metric implements it (dictionary: match hints)."""
     if not _TIME_WORDS.search(question):
         return True
-    scope = _TIME_SCOPES.get(metric_id)
-    return scope is not None and scope.search(question) is not None
+    hints = metric.match
+    if hints.accepts_stated_days and _STATED_DAYS.search(question):
+        return True
+    if not hints.time_phrases:
+        return False
+    return _phrase_pattern(hints.time_phrases).search(question) is not None
+
+
+def _phrase_pattern(phrases: list[str]) -> re.Pattern[str]:
+    alternatives = "|".join(re.escape(p) for p in phrases)
+    return re.compile(r"(?<!\w)(?:" + alternatives + r")(?!\w)", re.IGNORECASE)
 
 
 def match_metric(question: str, dictionary: Dictionary, *, today: datetime) -> MetricMatch | None:
@@ -132,7 +128,7 @@ def match_metric(question: str, dictionary: Dictionary, *, today: datetime) -> M
         return None
 
     metric = dictionary.metrics[best_id]
-    if not _time_phrase_allowed(question, best_id):
+    if not _time_phrase_allowed(question, metric):
         return None
     overrides = _stated_window(question, metric)
     sql = render_metric_sql(metric, today, **(overrides or {}))

@@ -399,9 +399,9 @@ def main() -> int:
     import random as _random
 
     import psycopg
+    from training.data_gen.profile_args import add_profile_argument, load_active_profile
 
     from t2sql.core.config import REPO_ROOT, Settings
-    from t2sql.core.profile import load_profile
     from t2sql.dialects import get_dialect
     from t2sql.retrieval.dictionary import load_dictionary
     from t2sql.validation.verify import verify_sql
@@ -412,6 +412,7 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--per-row", type=int, default=2)
     parser.add_argument("--out", default=str(REPO_ROOT / "data" / "training" / "repair.jsonl"))
+    add_profile_argument(parser)
     args = parser.parse_args()
 
     with open(args.train, encoding="utf-8") as fh:
@@ -422,7 +423,8 @@ def main() -> int:
     sources = [rows[i] for i in order[: len(rows) // SOURCE_SHARE]]
 
     settings = Settings.from_env()
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
+    active = load_active_profile(args.profile)
+    profile = active.profile
     dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
     dialect = get_dialect(profile.dialect)
     blocked = dictionary.blocked_columns()

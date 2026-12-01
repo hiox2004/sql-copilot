@@ -30,7 +30,9 @@ def dictionary():
 
 @pytest.fixture(scope="module")
 def candidates(dictionary):
-    return ar.build_candidates(dictionary, sorted(dictionary.tables), seed=0)
+    return ar.build_candidates(
+        dictionary, sorted(dictionary.tables), seed=0, ref_now=TODAY, profile_id="saas"
+    )
 
 
 @pytest.fixture(scope="module")
@@ -153,6 +155,6 @@ def test_shipped_rows_do_not_overlap_eval_or_are_contract_valid(eval_questions):
 
 
 def test_random_sampling_is_deterministic(dictionary):
-    a = ar.unanswerable_candidates(random.Random(3), 10, ["users"])
-    b = ar.unanswerable_candidates(random.Random(3), 10, ["users"])
+    a = ar.unanswerable_candidates(random.Random(3), 10, ["users"], 2026)
+    b = ar.unanswerable_candidates(random.Random(3), 10, ["users"], 2026)
     assert [c.question for c in a] == [c.question for c in b]

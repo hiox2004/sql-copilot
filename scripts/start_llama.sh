@@ -8,6 +8,9 @@
 #           headroom for the 4B model with retrieval; 8192 left only ~300 MB (docs/results/003).
 # --host    127.0.0.1 only: reachable from this machine, not from the network
 # Override the model with:  MODEL=path/to/file.gguf bash scripts/start_llama.sh
+# Extra llama-server flags (appended after the defaults, so they win for repeated flags):
+#   LLAMA_EXTRA_ARGS="-fa on -ctk q8_0 -ctv q8_0 -np 3" bash scripts/start_llama.sh
+# LLAMA_EXTRA is the older name of the same variable and still works.
 set -euo pipefail
 
 LLAMA_TAG="b12175"
@@ -27,4 +30,4 @@ else
   echo "nvidia-smi not found: VRAM not checked"
 fi
 echo "Starting llama-server with context CTX=${CTX} tokens (must match LLM_CONTEXT_TOKENS in .env)"
-exec "$SERVER" -m "$MODEL" -ngl 99 -c "$CTX" ${LLAMA_EXTRA:-} --host 127.0.0.1 --port 8080
+exec "$SERVER" -m "$MODEL" -ngl 99 -c "$CTX" ${LLAMA_EXTRA_ARGS:-${LLAMA_EXTRA:-}} --host 127.0.0.1 --port 8080

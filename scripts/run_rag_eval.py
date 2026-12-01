@@ -28,12 +28,15 @@ import argparse
 import difflib
 import hashlib
 import json
+import os
 import statistics
 import subprocess
 import sys
+import uuid
 from collections import Counter, defaultdict
-from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from collections.abc import Callable, Collection, Sequence
+from datetime import UTC, date, datetime, time
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -47,12 +50,15 @@ from t2sql.generation.client import ModelServerError, chat
 from t2sql.generation.prompt import (
     MAX_EXAMPLES,
     PROMPT_VERSION,
-    PROMPT_VERSION_WITH_EXAMPLES,
+    PROMPT_VERSION_REFUSAL,
+    REFUSAL_OUTPUT_SCHEMA,
     build_messages,
     prompt_version,
+    render_examples,
 )
-from t2sql.graph.pipeline import prerepair_rewriter
+from t2sql.graph.pipeline import RefusalReply, prerepair_rewriter, refusal_aware
 from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
+from t2sql.retrieval.bm25 import TableDoc, bm25_scores, tokenize
 from t2sql.retrieval.context import render_context
 from t2sql.retrieval.dictionary import load_dictionary
 from t2sql.retrieval.examples import (
@@ -81,7 +87,11 @@ RUN_BASELINE_SUMMARY_KEYS = frozenset(
         "avg_prompt_tokens", "errors",
     }
 )  # fmt: skip
-RAG_SUMMARY_KEYS = ("store_path", "store_sha256_12", "store_size", "selector", "git_head")
+RAG_SUMMARY_KEYS = (
+    "store_path", "store_sha256_12", "store_size", "selector", "git_head",
+    "refusal_contract", "refused",
+)  # fmt: skip
+# Every golden item is answerable, so any refusal here is a FALSE refusal (see docs/audit/20).
 
 
 def percentile(values: list[float], q: float) -> float:
@@ -177,6 +187,104 @@ def select_examples_for(
     return out
 
 
+RESULT_ROW_CAP = 50
+
+
+def json_safe(value: Any) -> Any:
+    """Turn one DB value into something json.dumps accepts without losing the readable form."""
+    if value is None or isinstance(value, bool | int | str):
+        return value
+    if isinstance(value, float):
+        return value
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, datetime | date | time):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, bytes | bytearray | memoryview):
+        return bytes(value).hex()
+    if isinstance(value, list | tuple):
+        return [json_safe(v) for v in value]
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    return str(value)
+
+
+def rows_for_record(rows: Sequence[Sequence[Any]], cap: int = RESULT_ROW_CAP) -> list[list[Any]]:
+    """The first `cap` rows of a query result, each cell JSON-safe."""
+    return [[json_safe(cell) for cell in row] for row in list(rows)[:cap]]
+
+
+def example_id(ex: Example) -> str:
+    """Stable id for a store example: hash of its question and SQL (the store has no ids)."""
+    return hashlib.sha256(f"{ex.question}\n{ex.sql}".encode()).hexdigest()[:12]
+
+
+def example_scores(
+    selector: str,
+    store_examples: Sequence[Example],
+    question: str,
+    tables: Sequence[str],
+    shown: Sequence[Example],
+) -> list[float]:
+    """Relevance score per shown example, computed here with the selector's own formula.
+
+    lexical: raw BM25 over example questions (what ExampleStore.top_examples ranks by).
+    examples_v2 selectors: BM25 scaled to 0..1 by the store maximum (the relevance term they rank
+    by). hybrid: its blended relevance (table overlap and lexical), exactly as it ranks.
+    examples_v2 does not return scores, so this is recomputed, not read back.
+    """
+    if not shown:
+        return []
+    docs = [
+        TableDoc(name=str(i), tokens=tuple(tokenize(ex.question)))
+        for i, ex in enumerate(store_examples)
+    ]
+    raw = bm25_scores(tokenize(question), docs)
+    index = {(ex.question, ex.sql): i for i, ex in enumerate(store_examples)}
+    top = max(raw.values(), default=0.0)
+    want = {t.lower() for t in tables}
+    hybrid_weight = 0.5
+    if selector != LEXICAL:
+        from t2sql.retrieval.examples_v2 import HYBRID_TABLE_WEIGHT
+
+        hybrid_weight = HYBRID_TABLE_WEIGHT
+    out: list[float] = []
+    for ex in shown:
+        lex_raw = raw[str(index[(ex.question, ex.sql)])]
+        if selector == LEXICAL:
+            score = lex_raw
+        else:
+            lex = lex_raw / top if top > 0 else 0.0
+            if selector == "hybrid":
+                frac = len(want & {t.lower() for t in ex.tables}) / len(want) if want else 0.0
+                score = hybrid_weight * frac + (1 - hybrid_weight) * lex
+            else:
+                score = lex
+        out.append(round(float(score), 6))
+    return out
+
+
+def example_fields(
+    selector: str,
+    store_examples: Sequence[Example],
+    question: str,
+    tables: Sequence[str],
+    shown: Sequence[Example],
+    known: Collection[str],
+    sqlglot_name: str,
+) -> dict[str, Any]:
+    """Per-item fields that say which examples the model saw, how they scored, and their tables."""
+    return {
+        "example_ids": [example_id(ex) for ex in shown],
+        "example_scores": example_scores(selector, store_examples, question, tables, shown),
+        "example_tables": [
+            tables_in_sql(ex.sql, sqlglot_name, set(known) | set(ex.tables)) for ex in shown
+        ],
+    }
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -185,6 +293,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--split", choices=["dev", "test", "all"], default="dev")
     parser.add_argument(
         "--allow-test", action="store_true", help="required to run the test split (spend once)"
+    )
+    parser.add_argument(
+        "--force-respend",
+        action="store_true",
+        help="with --allow-test: record and run a test-split spend the test ledger refused",
     )
     parser.add_argument("--store", type=Path, default=DEFAULT_STORE, help="train.jsonl-format file")
     parser.add_argument("--selector", default=LEXICAL, help="'lexical' or an examples_v2 name")
@@ -213,6 +326,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--constrained-json", action="store_true", help="ask the server for schema-constrained JSON"
     )
+    parser.add_argument(
+        "--refusal-contract",
+        action="store_true",
+        help="prompt v4: the model may refuse (sql '' plus a reason); off by default (v3)",
+    )
     return parser
 
 
@@ -225,6 +343,8 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error("the test split is spent once: rerun with --allow-test")
     if args.prerepair is None:
         args.prerepair = args.repair
+    if args.refusal_contract and args.constrained_json:
+        parser.error("--refusal-contract cannot combine with --constrained-json (no reason field)")
 
 
 def build_summary(records: list[dict], cfg: dict[str, Any]) -> dict[str, Any]:
@@ -272,6 +392,8 @@ def build_summary(records: list[dict], cfg: dict[str, Any]) -> dict[str, Any]:
         "store_size": cfg["store_size"],
         "selector": cfg["selector"],
         "git_head": cfg["git_head"],
+        "refusal_contract": bool(cfg.get("refusal_contract", False)),
+        "refused": sum(1 for r in records if r.get("refused")),
     }
 
 
@@ -318,11 +440,35 @@ def evaluate_item(
     shown = select_examples_for(
         args.selector, store, item.question, sorted(tables or ()), args.examples
     )
-    messages = build_messages(item.question, context, settings.ref_now, shown or None)
+    refusal = bool(cfg.get("refusal_contract", False))
+    messages = build_messages(
+        item.question, context, settings.ref_now, shown or None, refusal_contract=refusal
+    )
     record["examples_used"] = len(shown)
-    record["prompt_version"] = prompt_version(shown or None)
-    record["examples_rendered"] = record["prompt_version"] == PROMPT_VERSION_WITH_EXAMPLES
+    record["prompt_version"] = prompt_version(shown or None, refusal_contract=refusal)
+    # Rendered examples, whatever the version label says (v4 labels the system prompt).
+    record["examples_rendered"] = bool(shown) and bool(render_examples(shown))
+    record["refused"] = False
+    record.update(
+        example_fields(
+            args.selector,
+            store.examples,
+            item.question,
+            sorted(tables or ()),
+            shown,
+            known,
+            dialect.sqlglot_name,
+        )
+    )
+    # None means the model saw the whole schema (render_context's tables=None).
+    record["retrieved_tables"] = (
+        sorted(tables) if tables is not None else sorted(t.name for t in schema.tables)
+    )
+    record["gold_rows_n"] = len(expected)
+    record["result_rows"] = []
     replies: list[Any] = []
+
+    schema_kwargs = {"json_schema": REFUSAL_OUTPUT_SCHEMA} if refusal else {}
 
     def ask(msgs, replies=replies):
         reply = model_chat(
@@ -330,6 +476,7 @@ def evaluate_item(
             msgs,
             max_tokens=args.max_tokens,
             constrained=args.constrained_json,
+            **schema_kwargs,
         )
         replies.append(reply)
         return reply
@@ -347,14 +494,37 @@ def evaluate_item(
         )
 
     rewriter = prerepair_rewriter(schema, dictionary, dialect)
-    outcome = generate_with_repair(
-        messages,
-        ask=ask,
-        verify=verify,
-        hint=hint,
-        max_retries=args.retries if args.repair else 0,
-        prerepair=rewriter if args.prerepair else None,
-    )
+    try:
+        outcome = generate_with_repair(
+            messages,
+            ask=refusal_aware(ask) if refusal else ask,
+            verify=verify,
+            hint=hint,
+            max_retries=args.retries if args.repair else 0,
+            prerepair=rewriter if args.prerepair else None,
+        )
+    except RefusalReply as refused:
+        # Same pipeline rule as answer_question: a refusal is never verified or run.
+        record.update(
+            seconds=round(sum(r.seconds for r in replies), 2),
+            prompt_tokens=replies[0].prompt_tokens,
+            attempts=len(replies),
+            constrained=replies[0].constrained,
+            json_ok=True,
+            stage="refused",
+            refused=True,
+            reason=refused.reason,
+            guard_ok=False,
+            exec_ok=False,
+            match=False,
+            retries_used=max(len(replies) - 1, 0),
+            prerepaired=False,
+            first_error="",
+            error_text="",
+            first_try_ok=False,
+            sql=None,
+        )
+        return record
     seconds = outcome.seconds
     record.update(
         seconds=round(seconds, 2),
@@ -378,6 +548,7 @@ def evaluate_item(
             record["stage"] = "guard"
             try:
                 actual = run_guarded(conn, outcome.sql)
+                record["result_rows"] = rows_for_record(actual.rows)
                 record["exec_ok"] = True
                 record["stage"] = "exec"
                 record["match"] = results_match(
@@ -413,6 +584,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     label = args.label or f"rag_{args.mode}_k{args.examples}_{args.selector}"
     if args.profile != "saas" and not args.label:
         label = f"{label}_{args.profile}"  # keep the default saas labels unchanged
+    if args.refusal_contract and not args.label:
+        label = f"{label}_v4"
 
     settings = Settings.from_env()
     profile = load_profile(REPO_ROOT / "data" / "profiles" / f"{args.profile}.yaml")
@@ -444,6 +617,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "prerepair": args.prerepair,
         "value_hints": args.value_hints,
         "constrained_json": args.constrained_json,
+        "refusal_contract": args.refusal_contract,
         "examples": args.examples,
         "store_path": str(args.store) if args.examples else "none",
         "store_sha256_12": store_fp,
@@ -453,6 +627,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         "settings": settings,
         "args": args,
     }
+    if args.allow_test and args.split in ("test", "all"):
+        # Ledger check before any model call. Lazy import: only the spend path needs the module.
+        try:
+            from t2sql.core.test_ledger import TestSpendError, check_and_record
+        except ImportError as exc:
+            raise SystemExit(f"test spend needs t2sql.core.test_ledger: {exc}") from exc
+        # The model file is part of the config: a new model must not look like an old spend.
+        model_file = Path(os.environ.get("MODEL", "")).name
+        if not model_file:
+            raise SystemExit("test split needs the served model file: set MODEL")
+        ledger_config = {
+            "model": model_file,
+            "mode": args.mode,
+            "split": args.split,
+            "store_path": cfg["store_path"],
+            "store_sha256_12": cfg["store_sha256_12"],
+            "selector": cfg["selector"],
+            "examples": cfg["examples"],
+            "prompt_version": PROMPT_VERSION_REFUSAL if args.refusal_contract else PROMPT_VERSION,
+            "repair": args.repair,
+            "retries": cfg["retries"],
+            "profile": args.profile,
+            "llm_base_url": settings.llm_base_url,
+        }
+        try:
+            check_and_record(ledger_config, label, force=args.force_respend)
+        except TestSpendError as exc:
+            print(f"test split refused by the ledger: {exc}", file=sys.stderr)
+            return 1
     records = []
     try:
         with psycopg.connect(settings.ro_dsn) as conn:

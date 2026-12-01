@@ -7,7 +7,11 @@ format. t2sql.retrieval.examples.load_training_jsonl reads it unchanged.
 No model, no GPU, no database: the guard, the PII list, the golden set and the dictionary all come
 from files in the repo. Output is deterministic (seeded, sorted before every random choice).
 
-Usage: python -m training.data_gen.build_example_store [--out PATH]
+Usage: python -m training.data_gen.build_example_store [--profile ID] [--out PATH]
+       [--pool PATH --verbalized PATH --conflicts PATH]
+
+--profile picks data/profiles/<id>.yaml (saas by default); its ref_now dates the prompt. The pool
+and verbalized inputs default to the saas files; another database passes its own.
 """
 
 from __future__ import annotations
@@ -17,7 +21,7 @@ import json
 import random
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 import sqlglot
@@ -26,9 +30,9 @@ from sqlglot.errors import SqlglotError
 from training.data_gen import build_dataset as bd
 from training.data_gen.assumptions import with_assumptions
 from training.data_gen.gates import gate_reject
+from training.data_gen.profile_args import add_profile_argument, load_active_profile
 
 from t2sql.core.config import REPO_ROOT
-from t2sql.core.profile import load_profile
 from t2sql.dialects import get_dialect
 from t2sql.generation.prompt import build_messages
 from t2sql.retrieval.dictionary import load_dictionary
@@ -39,7 +43,6 @@ VERBALIZED_PATH = REPO_ROOT / "data" / "training" / "verbalized_kept.jsonl"
 CONFLICTS_PATH = REPO_ROOT / "data" / "training" / "definition_conflicts.jsonl"
 OUT_PATH = REPO_ROOT / "data" / "training" / "examples_b1.jsonl"
 
-REF_NOW = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 SEED = bd.SEED
 PER_SQL_CAP = 2  # rows per normalised SQL (a template row first, then paraphrases)
 SKELETON_CAP = bd.B1_SKELETON_CAP  # 12 rows per structural skeleton
@@ -234,8 +237,8 @@ def balance(
     return final, stats
 
 
-def to_row(c: Cand, dictionary) -> dict:
-    messages = build_messages(c.question, "", REF_NOW)
+def to_row(c: Cand, dictionary, ref_now: datetime) -> dict:
+    messages = build_messages(c.question, "", ref_now)
     answer = json.dumps({"sql": c.sql, "assumptions": []}, ensure_ascii=False)
     row = {
         "messages": [*messages, {"role": "assistant", "content": answer}],
@@ -247,7 +250,7 @@ def to_row(c: Cand, dictionary) -> dict:
             "kind": "example_store",
         },
     }
-    return with_assumptions(row, dictionary, REF_NOW)
+    return with_assumptions(row, dictionary, ref_now)
 
 
 def summarise(rows: list[Cand], dictionary, sqlglot_name: str | None) -> dict:
@@ -279,6 +282,7 @@ def build(
     golden: list[tuple[str, str]],
     sqlglot_name: str | None,
     seed: int = SEED,
+    ref_now: datetime,
 ) -> tuple[list[dict], dict]:
     conflicts = {bd.norm_sql(r["sql"], sqlglot_name) for r in conflict_rows}
     para, para_drops = paraphrase_cands(verbalized_rows)
@@ -292,7 +296,7 @@ def build(
         sqlglot_name=sqlglot_name,
     )
     final, bal_stats = balance(filtered, sqlglot_name, seed)
-    rows = [to_row(c, dictionary) for c in final]
+    rows = [to_row(c, dictionary, ref_now) for c in final]
     stats = {
         "candidates": {
             "template": len(pool_rows),
@@ -311,24 +315,32 @@ def build(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=OUT_PATH)
+    parser.add_argument("--pool", type=Path, default=POOL_PATH, help="verified template pool")
+    parser.add_argument("--verbalized", type=Path, default=VERBALIZED_PATH)
+    parser.add_argument("--conflicts", type=Path, default=CONFLICTS_PATH)
+    add_profile_argument(parser)
     args = parser.parse_args(argv)
 
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
-    dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
+    active = load_active_profile(args.profile)
+    profile = active.profile
+    dictionary = load_dictionary(active.dictionary_path)
     dialect = get_dialect(profile.dialect)
     sqlglot_name = dialect.sqlglot_name
     golden = bd.golden_norms(sqlglot_name)
 
     rows, stats = build(
-        _read_jsonl(POOL_PATH),
-        _read_jsonl(VERBALIZED_PATH),
-        _read_jsonl(CONFLICTS_PATH),
+        _read_jsonl(args.pool),
+        _read_jsonl(args.verbalized),
+        _read_jsonl(args.conflicts),
         dictionary=dictionary,
         dialect=dialect,
         golden=golden,
         sqlglot_name=sqlglot_name,
+        ref_now=active.ref_now,  # the profile's reference date
     )
     sha = bd.write_jsonl(rows, args.out)
+    stats["profile"] = active.id
+    stats["ref_now"] = active.ref_now.isoformat()
     stats["out"] = str(args.out)
     stats["sha256"] = sha
     print(json.dumps(stats, indent=2, ensure_ascii=False))

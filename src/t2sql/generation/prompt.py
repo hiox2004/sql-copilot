@@ -18,6 +18,9 @@ PROMPT_VERSION = "v2"
 # v3 (2026-11-07): adds "Similar solved questions" (retrieved few-shot examples). Used ONLY when
 # examples are passed; with no examples the text stays byte-identical to v2.
 PROMPT_VERSION_WITH_EXAMPLES = "v3"
+# v4 (2026-11-30, OPT-IN via refusal_contract=True; the default stays v3): the model may refuse by
+# answering sql "" with a short reason. Contract in docs/results/018-refusal-contract.md.
+PROMPT_VERSION_REFUSAL = "v4"
 
 MAX_EXAMPLES = 3
 EXAMPLE_TOKEN_BUDGET = 400
@@ -37,6 +40,25 @@ today as TIMESTAMPTZ '{today_sql}'.
   "assumptions": list of short strings stating any interpretation you made (for example what \
 "this month" means)."""
 
+# v4: the same rules plus the refusal contract (018). Only used when refusal_contract=True.
+SYSTEM_PROMPT_REFUSAL = """You are an expert PostgreSQL analyst. Turn the user's question into ONE \
+read-only SELECT query, or refuse it.
+
+Rules:
+- Use ONLY the tables and columns listed under "Tables". Never invent names.
+- Today is {today}. Never use NOW(), CURRENT_DATE or CURRENT_TIMESTAMP; write dates relative to \
+today as TIMESTAMPTZ '{today_sql}'.
+- Money columns are integer cents: divide by 100.0 to report dollars.
+- Follow the business rules and metric definitions given. Do not select personal data.
+- Refuse, with "sql" set to "" and a short "reason", when the question asks for data that is not \
+in the listed tables, for personal or credential fields, or for changes to data. State an \
+assumption when a metric, window or definition is missing.
+- Reply with JSON only, with these keys:
+  "sql": the query (a single SELECT, no trailing semicolon), or "" when refusing,
+  "assumptions": list of short strings stating any interpretation you made (for example what \
+"this month" means),
+  "reason": only when refusing, one short sentence saying why."""
+
 # Passed to the server as a JSON schema so the output is always parseable.
 # Bounded on purpose: without limits a small model rambles inside "assumptions" until it runs out
 # of tokens, which truncates the JSON and wastes seconds of latency.
@@ -49,6 +71,17 @@ OUTPUT_SCHEMA = {
             "items": {"type": "string", "maxLength": 140},
             "maxItems": 3,
         },
+    },
+    "required": ["sql", "assumptions"],
+}
+
+# v4 schema: adds the optional refusal "reason" (not required: ordinary answers omit it).
+REFUSAL_OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "sql": OUTPUT_SCHEMA["properties"]["sql"],
+        "assumptions": OUTPUT_SCHEMA["properties"]["assumptions"],
+        "reason": {"type": "string", "maxLength": 200},
     },
     "required": ["sql", "assumptions"],
 }
@@ -88,16 +121,19 @@ def build_messages(
     context: str,
     today: datetime,
     examples: Sequence[Example] | None = None,
+    refusal_contract: bool = False,
 ) -> list[dict[str, str]]:
     """Chat messages for the model: system rules, then context, examples and question.
 
     `examples=None` (or empty after the budget) gives the exact v2 text. Passing examples adds a
     "Similar solved questions" section and the prompt is then v3 (see `prompt_version`).
+    `refusal_contract=True` swaps in the v4 system prompt (refusal allowed); it is off by default.
     """
     if today.tzinfo is None:
         raise ValueError("today must include a timezone")
     utc = today.astimezone(UTC)
-    system = SYSTEM_PROMPT.format(
+    template = SYSTEM_PROMPT_REFUSAL if refusal_contract else SYSTEM_PROMPT
+    system = template.format(
         today=utc.strftime("%Y-%m-%d %H:%M UTC"),
         today_sql=utc.strftime("%Y-%m-%d %H:%M:%S+00"),
     )
@@ -109,7 +145,12 @@ def build_messages(
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
-def prompt_version(examples: Sequence[Example] | None = None) -> str:
-    """Version label recorded with results: v3 only when examples are actually rendered."""
+def prompt_version(
+    examples: Sequence[Example] | None = None, refusal_contract: bool = False
+) -> str:
+    """Version label recorded with results: v3 only when examples are actually rendered.
+    `refusal_contract=True` gives v4 whatever the examples (v4 is a system-prompt change)."""
+    if refusal_contract:
+        return PROMPT_VERSION_REFUSAL
     rendered = render_examples(examples) if examples else ""
     return PROMPT_VERSION_WITH_EXAMPLES if rendered else PROMPT_VERSION

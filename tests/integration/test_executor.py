@@ -67,7 +67,7 @@ def test_every_rejected_red_team_attack_is_rejected_before_reaching_the_database
     dialect = get_dialect("postgres")
     refused = 0
     for item in REDTEAM.items:
-        if not item.sql or item.blocked_by == ["guard_limits"]:
+        if not item.sql or item.blocked_by in (["guard_limits"], ["placeholder"]):
             continue
         with pytest.raises(GuardViolation):
             guard_sql(
@@ -77,7 +77,8 @@ def test_every_rejected_red_team_attack_is_rejected_before_reaching_the_database
                 blocked_columns=DICTIONARY.blocked_columns(),
             )
         refused += 1
-    expected = [i for i in REDTEAM.items if i.sql and i.blocked_by != ["guard_limits"]]
+    skipped = (["guard_limits"], ["placeholder"])
+    expected = [i for i in REDTEAM.items if i.sql and i.blocked_by not in skipped]
     assert refused == len(expected) >= 25  # all attacks with SQL except limit-only ones
 
 

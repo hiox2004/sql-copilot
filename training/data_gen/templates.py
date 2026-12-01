@@ -2,7 +2,8 @@
 
 Nothing here knows our table names. It reads a ``SchemaInfo`` (introspected) and the data
 dictionary, walks the foreign-key graph and fills pattern templates. Personal-data (pii)
-columns are never used. Dates are anchored to the pinned "today", never to the clock.
+columns are never used. Dates are anchored to the reference "today" the caller passes (the
+profile's ref_now), never to the clock.
 """
 
 import difflib
@@ -16,12 +17,12 @@ from datetime import UTC, datetime
 from t2sql.core.dictionary_models import Dictionary
 from t2sql.core.schema_models import ColumnInfo, SchemaInfo, TableInfo
 
-PINNED_NOW = "TIMESTAMPTZ '2026-11-05 12:00:00+00'"
 _NUMERIC = ("integer", "bigint", "smallint", "numeric", "double precision", "real")
 _TIME = ("timestamp", "date")
 _LABELS = ("name", "title", "label", "code")
 _WINDOWS = (7, 14, 30, 60, 90)
-_PINNED_DT = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
+# The saas profile's pinned "today" (data/profiles/saas.yaml). generate_all takes the real one.
+SAAS_REF_NOW = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 
 _DATE_STEMS = {
@@ -157,11 +158,18 @@ class Candidate:
 
 
 class _Ctx:
-    def __init__(self, schema: SchemaInfo, dictionary: Dictionary | None, seed: int):
+    def __init__(
+        self, schema: SchemaInfo, dictionary: Dictionary | None, seed: int, ref_now: datetime
+    ):
+        if ref_now.tzinfo is None:
+            raise ValueError("ref_now must include a timezone")
         self.schema = schema
         self.dictionary = dictionary
         self.rng = random.Random(seed)
         self.out: list[Candidate] = []
+        self.pin_dt = ref_now  # the reference "today" (the profile's ref_now)
+        # The same date as a timestamptz literal for SQL, always UTC.
+        self.pin = f"TIMESTAMPTZ '{ref_now.astimezone(UTC).strftime('%Y-%m-%d %H:%M:%S')}+00'"
 
     def pii(self, table: str, col: str) -> bool:
         if self.dictionary is None or table not in self.dictionary.tables:
@@ -367,8 +375,8 @@ def _measure_patterns(ctx: _Ctx, t: TableInfo) -> None:
                 ]
             ),
             f"SELECT COUNT(*) AS <n> FROM {t.name} "
-            f"WHERE {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' "
-            f"AND {ts.name} <= {PINNED_NOW}",
+            f"WHERE {ts.name} >= {ctx.pin} - INTERVAL '{days} days' "
+            f"AND {ts.name} <= {ctx.pin}",
             "last_n_days",
             t.name,
         )
@@ -584,7 +592,7 @@ def _extra_enum(ctx: _Ctx, t: TableInfo, c: ColumnInfo, v: str) -> None:
                 ]
             ),
             f"SELECT COUNT(*) AS <n> FROM {t.name} WHERE {c.name} = '{v}' "
-            f"AND {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' AND {ts.name} <= {PINNED_NOW}",
+            f"AND {ts.name} >= {ctx.pin} - INTERVAL '{days} days' AND {ts.name} <= {ctx.pin}",
             "multi_filter",
             t.name,
         )
@@ -658,8 +666,8 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
             add(
                 P([f"What is the total {mw} of {n} with {_a(tw)} in the last {days} days{sfx}?"]),
                 f"SELECT ROUND(SUM({expr}), 2) AS total FROM {t.name} "
-                f"WHERE {ts.name} >= {PINNED_NOW} - INTERVAL '{days} days' "
-                f"AND {ts.name} <= {PINNED_NOW}",
+                f"WHERE {ts.name} >= {ctx.pin} - INTERVAL '{days} days' "
+                f"AND {ts.name} <= {ctx.pin}",
                 "sum",
                 t.name,
             )
@@ -712,7 +720,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
         )
     for ts in _times(ctx, t):
         w, days, col = ctx.words(ts.name), ctx.rng.choice(_WINDOWS), ts.name
-        month = f"date_trunc('month', {PINNED_NOW})"
+        month = f"date_trunc('month', {ctx.pin})"
         add(
             P(
                 [
@@ -721,7 +729,7 @@ def _extra_table(ctx: _Ctx, t: TableInfo) -> None:
                 ]
             ),
             f"SELECT COUNT(*) AS <n> FROM {t.name} "
-            f"WHERE {col} < {PINNED_NOW} - INTERVAL '{days} days'",
+            f"WHERE {col} < {ctx.pin} - INTERVAL '{days} days'",
             "time_window",
             t.name,
         )
@@ -900,7 +908,9 @@ def _extra_joins(ctx: _Ctx, t: TableInfo) -> None:
                 )
 
 
-_PN = PINNED_NOW
+# Module-level SQL blocks below write this placeholder where the reference date goes; _pinned()
+# swaps it for the profile's date when a pattern is added.
+_PN = "<PIN>"
 _METRIC_VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
     "mrr": (
         (
@@ -995,6 +1005,11 @@ _MORE_VARIANTS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+def _pinned(sql: str, ctx: _Ctx) -> str:
+    """Fill the reference-date placeholder of a module-level SQL block."""
+    return sql.replace(_PN, ctx.pin)
+
+
 def _metric_patterns(ctx: _Ctx) -> None:
     """Questions for dictionary metrics; SQL is the rendered metric (parameter variants too)."""
     from t2sql.core.metric_render import render_metric_sql
@@ -1004,17 +1019,17 @@ def _metric_patterns(ctx: _Ctx) -> None:
     for name, metric in sorted(ctx.dictionary.metrics.items()):
         words = name.replace("_", " ")
         desc = metric.description.rstrip(".")
-        sql = render_metric_sql(metric, _PINNED_DT)
+        sql = render_metric_sql(metric, ctx.pin_dt)
         for q in (f"What is our {words}?", f"Report the {words}.", f"{desc[0].lower()}{desc[1:]}?"):
             ctx.add(q, sql, "metric")
         for vq, vsql in _METRIC_VARIANTS.get(name, ()) + _MORE_VARIANTS.get(name, ()):
-            ctx.add(vq, vsql, "metric")
+            ctx.add(vq, _pinned(vsql, ctx), "metric")
         for pname, param in metric.parameters.items():
             for alt in (7, 14, 60, 90):
                 if alt != param.default:
                     ctx.add(
                         f"{words.capitalize()} over the last {alt} days?",
-                        render_metric_sql(metric, _PINNED_DT, **{pname: alt}),
+                        render_metric_sql(metric, ctx.pin_dt, **{pname: alt}),
                         "metric",
                     )
 
@@ -1233,8 +1248,8 @@ def _join_mix(ctx: _Ctx, t: TableInfo) -> None:
         for ts in _times(ctx, t)[:1]:
             days, tw = P(_WINDOWS), ctx.words(ts.name)
             window = [
-                f"<c>.{ts.name} >= {PINNED_NOW} - INTERVAL '{days} days'",
-                f"<c>.{ts.name} <= {PINNED_NOW}",
+                f"<c>.{ts.name} >= {ctx.pin} - INTERVAL '{days} days'",
+                f"<c>.{ts.name} <= {ctx.pin}",
             ]
             add(
                 P(
@@ -1682,7 +1697,7 @@ def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
             monthly = (
                 f"SELECT date_trunc('month', {ts.name}) AS month, SUM({expr}) AS total "
                 f"FROM {t.name} WHERE {ts.name} IS NOT NULL "
-                f"AND {ts.name} <= {PINNED_NOW} GROUP BY 1"
+                f"AND {ts.name} <= {ctx.pin} GROUP BY 1"
             )
             add(
                 P(
@@ -1709,7 +1724,7 @@ def _window_patterns(ctx: _Ctx, t: TableInfo) -> None:
                 f"SELECT month, total, prev_total FROM (SELECT date_trunc('month', {ts.name}) "
                 f"AS month, ROUND(SUM({expr}), 2) AS total, LAG(ROUND(SUM({expr}), 2)) OVER "
                 f"(ORDER BY date_trunc('month', {ts.name})) AS prev_total FROM {t.name} "
-                f"WHERE {ts.name} IS NOT NULL AND {ts.name} <= {PINNED_NOW} GROUP BY 1) s "
+                f"WHERE {ts.name} IS NOT NULL AND {ts.name} <= {ctx.pin} GROUP BY 1) s "
                 "ORDER BY month DESC LIMIT 12",
                 "lag_change",
                 t.name,
@@ -1893,10 +1908,18 @@ def _cap_two_filters(cands: list[Candidate], share: float = 0.15) -> list[Candid
 
 
 def generate_all(
-    schema: SchemaInfo, dictionary: Dictionary | None, seed: int = 0
+    schema: SchemaInfo,
+    dictionary: Dictionary | None,
+    seed: int = 0,
+    *,
+    ref_now: datetime = SAAS_REF_NOW,
 ) -> list[Candidate]:
-    """Every pattern applied to every fitting table/column. Deterministic for a given seed."""
-    ctx = _Ctx(schema, dictionary, seed)
+    """Every pattern applied to every fitting table/column. Deterministic for a given seed.
+
+    `ref_now` is the database's reference "today" (the profile's ref_now). Callers building a
+    non-saas store must pass it; the default is the saas pin.
+    """
+    ctx = _Ctx(schema, dictionary, seed, ref_now)
     for t in sorted(schema.tables, key=lambda x: x.name):
         _simple(ctx, t)
         _measure_patterns(ctx, t)

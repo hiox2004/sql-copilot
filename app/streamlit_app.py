@@ -48,6 +48,22 @@ def ask_api(question: str) -> dict:
     raise ValueError(str(detail))
 
 
+def check_trust(entry: dict) -> None:
+    """Step two of the trust check: POST /trust/{answer_id} after the answer is on screen, then
+    redraw so the badge shows the final state. A failed call shows 'check', never 'confident'."""
+    answer_id = entry["result"]["answer_id"]
+    reply = None
+    try:
+        with st.spinner("Checking the answer again..."):
+            response = requests.post(f"{API_URL}/trust/{answer_id}", timeout=120)
+        if response.status_code == 200:
+            reply = response.json()
+    except (requests.RequestException, ValueError):
+        reply = None
+    entry["result"] = view.with_trust(entry["result"], reply)
+    st.rerun()  # the entry is shared with the history, so the sidebar and badge both update
+
+
 def send_feedback(payload: dict) -> bool:
     """POST one thumbs vote. True when the API stored it. Raises requests exceptions when down."""
     response = requests.post(f"{API_URL}/feedback", json=payload, timeout=10)
@@ -165,9 +181,20 @@ def show_feedback(entry: dict, number: int) -> None:
                 record_feedback(entry, number, "down", corrected, comment)
 
 
+def show_refusal(entry: dict) -> None:
+    """The model said it cannot answer: a panel with the reason. No table, no SQL, nothing run."""
+    st.markdown(f"##### {entry['question']}")
+    with st.container(border=True):
+        st.warning(view.refusal_text(entry["result"]))
+        st.caption("No SQL was written or run for this question.")
+
+
 def show_result(entry: dict) -> None:
     result = entry["result"]
     number = entry.get("no", 0)
+    if view.refusal_text(result):
+        show_refusal(entry)
+        return
     trust = view.trust_view(result)
     st.markdown(f"##### {entry['question']}")
     st.markdown(f":{trust['colour']}-background[{trust['label']}]")
@@ -203,6 +230,10 @@ def show_result(entry: dict) -> None:
         if result["sql"]:
             st.code(result["sql"], language="sql")
             st.caption("Checked as a single read-only SELECT before it ran.")
+            explanation = view.explanation_lines(result)
+            if explanation:
+                st.markdown("**What this query does**")
+                st.markdown("\n".join(f"- {line}" for line in explanation))
         else:
             st.info("No SQL was produced.")
     with tab_detail:
@@ -211,6 +242,8 @@ def show_result(entry: dict) -> None:
             st.markdown("**Trust checks**")
             st.markdown("\n".join(f"- {reason}" for reason in trust["reasons"]))
     show_feedback(entry, number)
+    if view.is_checking(result):
+        check_trust(entry)
 
 
 st.set_page_config(page_title="SQL Copilot", page_icon="🔎", layout="wide")

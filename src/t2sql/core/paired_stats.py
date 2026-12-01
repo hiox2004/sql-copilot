@@ -25,6 +25,7 @@ ALPHA = 0.05
 
 FAILURE_CLASSES = (
     "correct",
+    "refused",
     "json_failure",
     "guard_reject",
     "invented_column",
@@ -33,6 +34,9 @@ FAILURE_CLASSES = (
     "wrong_rows",
     "unknown",
 )
+# A refusal (prompt v4) answers nothing: it is never correct for accuracy, but it is reported
+# on its own so "said no" is not mixed up with "wrong SQL" or with unknown records.
+REFUSED_CLASS = "refused"
 # Postgres messages: 'column "x" does not exist', 'undefined column'.
 _COLUMN_MISSING = re.compile(r"\bcolumn\b[^\n]*\bdoes not exist|undefined column", re.IGNORECASE)
 # Postgres message: 'relation "x" does not exist'.
@@ -140,6 +144,8 @@ def failure_class(record: Mapping) -> str:
     """
     if record.get("match") or record.get("stage") == "match":
         return "correct"
+    if record.get("refused") or record.get("stage") == "refused":
+        return REFUSED_CLASS
     stage = record.get("stage")
     # New result files mark verify rejections as stage 'verify'. Older files left them at 'json'
     # with json_ok true (valid JSON, but the Guard/EXPLAIN rejected the SQL): classify by error.
@@ -164,6 +170,11 @@ def failure_class(record: Mapping) -> str:
             return "invented_table"
         return "other_error"
     return "unknown"
+
+
+def is_correct(record: Mapping) -> bool:
+    """Accuracy flag for one item: only 'correct' counts. Refusals and failures are not correct."""
+    return failure_class(record) == "correct"
 
 
 def flip_counts(classes_a: Sequence[str], classes_b: Sequence[str]) -> Counter:

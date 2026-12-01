@@ -28,7 +28,13 @@ from t2sql.core.dictionary_models import Dictionary
 from t2sql.core.schema_models import SchemaInfo
 from t2sql.core.trust import decide_state
 from t2sql.dialects.base import Dialect
-from t2sql.generation.client import DEFAULT_MAX_TOKENS, Completion, parse_model_json
+from t2sql.explain.explain import explain_sql
+from t2sql.generation.client import (
+    DEFAULT_MAX_TOKENS,
+    Completion,
+    is_refusal,
+    parse_model_json,
+)
 from t2sql.generation.prompt import build_messages
 from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
 from t2sql.retrieval.ambiguity import detect_ambiguity
@@ -37,10 +43,11 @@ from t2sql.retrieval.retrieve import RETRIEVAL_MIN_TABLES, select_tables_with_re
 from t2sql.validation.definition_check import check_definitions
 from t2sql.validation.executor import QueryResult, QueryTimeout, run_guarded
 from t2sql.validation.guard import GuardViolation, guard_sql
+from t2sql.validation.placeholder import is_placeholder
 from t2sql.validation.prerepair import prerepair
 from t2sql.validation.sanity import check_result
 from t2sql.validation.units_check import check_units
-from t2sql.validation.verify import repair_hint, tables_in_sql, verify_sql, widen_tables
+from t2sql.validation.verify import Verdict, repair_hint, tables_in_sql, verify_sql, widen_tables
 
 MAX_ANSWER_ROWS = 200  # rows returned to the caller; the query itself is already LIMIT-capped
 DEFAULT_CONTEXT_TOKENS = 4096  # matches the llama-server -c default (Settings.llm_context_tokens)
@@ -87,6 +94,49 @@ class Answer:
     trust_reasons: list[str] = field(default_factory=list)
     agreement: float | None = None  # share of answers whose rows match the greedy rows
     clarification: str | None = None  # one question to ask before any query is written
+    refused: bool = False  # v4 contract: the model refused; no SQL was verified or run
+    reason: str | None = None  # the model's short reason for the refusal (refused only)
+    explanation: list[str] = field(default_factory=list)  # plain-English steps of the final SQL
+
+
+class RefusalReply(Exception):
+    """Raised inside the ask step when the model refuses (v4). It stops the repair loop."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+REFUSAL_REASON_MAX = 200  # matches the "reason" maxLength in REFUSAL_OUTPUT_SCHEMA
+PLACEHOLDER_REASON = (
+    "the data needed for this question is not in the database (placeholder query)"
+)
+
+
+class PlaceholderSQL(Exception):
+    """The model wrote a stand-in query (SELECT NULL and similar). Raised before the Guard."""
+
+    def __init__(self, sql: str) -> None:
+        super().__init__("placeholder query")
+        self.sql = sql
+
+
+def refusal_aware(ask: Callable[[list[dict[str, str]]], Completion]) -> Callable[..., Completion]:
+    """Wrap `ask` so a refusal reply raises RefusalReply before any parse, verify or repair.
+
+    The repair loop (graph/repair.py) only sees replies that are not refusals, so a refusal never
+    reaches EXPLAIN, the Guard or the retry message. Non-refusal replies pass through unchanged.
+    """
+
+    def checked(history: list[dict[str, str]]) -> Completion:
+        reply = ask(history)
+        data = parse_model_json(reply.text, allow_refusal=True)
+        if data is not None and is_refusal(data):
+            reason = str(data["reason"]).strip()[:REFUSAL_REASON_MAX]
+            raise RefusalReply(reason)
+        return reply
+
+    return checked
 
 
 def repair_hinter(
@@ -165,11 +215,18 @@ def answer_question(
     trust_temperature: float = TRUST_DEFAULT_TEMPERATURE,
     sample: SampleFn | None = None,
     check_ambiguity: bool = False,
+    refusal_contract: bool = False,
+    final_messages: list[dict[str, str]] | None = None,
 ) -> Answer:
     """Answer one question. The defaults keep the original behaviour: no extra model calls and
     no clarification. `trust_samples` (0 to 4) asks the model that many more times at
     `trust_temperature` through `sample`, and compares the rows. `check_ambiguity` returns a
-    clarifying question, with no model call, for a vague word the dictionary does not define."""
+    clarifying question, with no model call, for a vague word the dictionary does not define.
+    `refusal_contract=True` (opt-in, prompt v4) lets the model refuse: the answer then has
+    `refused=True`, `reason`, no SQL, and nothing is verified or run.
+    `final_messages`, when given, is filled with the exact messages of the model call that
+    produced the answer's SQL (after any repair turns), so a caller's trust samples can reuse
+    them. It stays empty when no SQL was produced."""
     if isinstance(trust_samples, bool) or not isinstance(trust_samples, int):
         raise ValueError("trust_samples must be an integer")
     if not 0 <= trust_samples <= TRUST_MAX_SAMPLES:
@@ -203,6 +260,7 @@ def answer_question(
         context_tokens=context_tokens,
         reply_tokens=reply_tokens,
         catalog=fallback,
+        refusal_contract=refusal_contract,
     )
     blocked = dictionary.blocked_columns()
     # Retrieval may have hidden a table the SQL needs; see repair_hinter.
@@ -217,20 +275,42 @@ def answer_question(
             raise PromptTooLarge(estimated, context_tokens)
         return ask(history)
 
-    outcome = generate_with_repair(
-        messages,
-        ask=budgeted_ask,
-        verify=lambda sql: verify_sql(
+    def checked_verify(sql: str) -> Verdict:
+        # Contract on: a stand-in query is refused before the Guard or EXPLAIN ever see it.
+        if refusal_contract:
+            placeholder, _why = is_placeholder(sql, dialect.sqlglot_name)
+            if placeholder:
+                raise PlaceholderSQL(sql)
+        return verify_sql(
             conn,
             sql,
             dialect=dialect,
             allowed_tables=set(dictionary.tables),
             blocked_columns=blocked,
-        ),
-        hint=hint,
-        max_retries=max_retries,
-        prerepair=prerepair_rewriter(schema, dictionary, dialect) if prerepair else None,
-    )
+        )
+
+    started = time.perf_counter()
+    try:
+        outcome = generate_with_repair(
+            messages,
+            ask=refusal_aware(budgeted_ask) if refusal_contract else budgeted_ask,
+            verify=checked_verify,
+            hint=hint,
+            max_retries=max_retries,
+            prerepair=prerepair_rewriter(schema, dictionary, dialect) if prerepair else None,
+        )
+    except (RefusalReply, PlaceholderSQL) as stop:
+        # A refusal is a state, not an error: no SQL to show, nothing verified or run.
+        reason = stop.reason if isinstance(stop, RefusalReply) else PLACEHOLDER_REASON
+        return Answer(
+            ok=False,
+            question=question,
+            fallback=fallback,
+            seconds=round(time.perf_counter() - started, 2),
+            examples_used=len(examples or []),
+            refused=True,
+            reason=reason,
+        )
     answer = Answer(
         ok=False,
         question=question,
@@ -247,6 +327,8 @@ def answer_question(
         last = outcome.attempts[-1].error if outcome.attempts else "no answer"
         answer.error = f"Could not produce a safe, valid query: {last}"
         return _unanswered(answer)
+    if final_messages is not None:
+        final_messages[:] = outcome.messages
     try:
         result = run_guarded(conn, outcome.sql)
     except QueryTimeout:
@@ -262,6 +344,7 @@ def answer_question(
     answer.columns = list(result.columns)
     answer.rows = [list(r) for r in result.rows[:MAX_ANSWER_ROWS]]
     answer.truncated = len(result.rows) > MAX_ANSWER_ROWS
+    answer.explanation = _explain_for_answer(outcome.sql, dialect, dictionary)
     _judge_trust(
         answer,
         result=result,
@@ -269,12 +352,21 @@ def answer_question(
         conn=conn,
         dialect=dialect,
         dictionary=dictionary,
-        messages=messages,
+        messages=outcome.messages,  # the prompt of the call that made the SQL, not the first one
         sample=sample,
         trust_samples=trust_samples,
         trust_temperature=trust_temperature,
     )
     return answer
+
+
+def _explain_for_answer(sql: str, dialect: Dialect, dictionary: Dictionary) -> list[str]:
+    """The 'What this query does' lines for an executed answer. Never raises: a failure is an
+    empty list, so the explainer can never break an answer."""
+    try:
+        return list(explain_sql(sql, dialect.name, dictionary))
+    except Exception:  # noqa: BLE001 - a display extra must not turn a good answer into an error
+        return []
 
 
 def _unanswered(answer: Answer) -> Answer:
@@ -383,6 +475,7 @@ def _fit_prompt(
     context_tokens: int,
     reply_tokens: int,
     catalog: bool = False,
+    refusal_contract: bool = False,
 ) -> tuple[list[dict[str, str]], list[str] | None, bool, Sequence[Any] | None]:
     """Build the prompt, shrinking it in steps until it fits `context_tokens` (prompt plus reply).
 
@@ -394,7 +487,9 @@ def _fit_prompt(
         context = render_context(
             schema, dictionary, today, names, value_hints=hints, catalog=catalog
         )
-        return build_messages(question, context, today, examples=shots)
+        return build_messages(
+            question, context, today, examples=shots, refusal_contract=refusal_contract
+        )
 
     names, hints, shots = selected, value_hints, examples
     messages = build(names, hints, shots)

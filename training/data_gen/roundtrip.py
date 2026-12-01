@@ -199,6 +199,8 @@ def load_jsonl_tolerant(path: Path) -> list[dict[str, Any]]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from training.data_gen.profile_args import add_profile_argument, load_active_profile
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, default=40, help="sampled SQLs")
     parser.add_argument("--per-sql", type=int, default=2, help="candidates tested per SQL")
@@ -206,12 +208,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", default="data/training/verbalized.jsonl")
     parser.add_argument("--pool", default="data/training/pool.jsonl")
     parser.add_argument("--out", default="data/training/roundtrip_report.jsonl")
+    add_profile_argument(parser)
     args = parser.parse_args(argv)
 
     import psycopg
 
     from t2sql.core.config import REPO_ROOT, Settings
-    from t2sql.core.profile import load_profile
     from t2sql.dialects import get_dialect
     from t2sql.generation.client import chat
     from t2sql.retrieval.dictionary import load_dictionary
@@ -219,7 +221,8 @@ def main(argv: list[str] | None = None) -> int:
     from t2sql.validation.guard import guard_sql
 
     settings = Settings.from_env()
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
+    active = load_active_profile(args.profile)
+    profile = active.profile
     dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
     dialect = get_dialect(profile.dialect)
     guard_kwargs = {
@@ -254,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
             for question, style in questions:
                 case = Case(row["sql"], question, style, row["pattern"])
                 messages = serving_messages(
-                    question, gold_tables, row["sql"], schema, dictionary, settings.ref_now
+                    question, gold_tables, row["sql"], schema, dictionary, active.ref_now
                 )
                 rec = evaluate_candidate(case, messages, ask, run_sql, gold_rows, gold_error)
                 report.append(rec)

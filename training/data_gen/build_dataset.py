@@ -818,13 +818,6 @@ def assemble_arm(
     if arm not in ARMS:
         raise ValueError(f"unknown arm {arm!r}; choose from {sorted(ARMS)}")
 
-    if dictionary is None:  # load once: with_assumptions would reload it per row
-        from training.data_gen.assumptions import DICTIONARY_PATH
-
-        from t2sql.retrieval.dictionary import load_dictionary
-
-        dictionary = load_dictionary(DICTIONARY_PATH)
-
     kinds = ARMS[arm]["kinds"]
 
     base_t, val_t, para_train, para_val, held = _split_paraphrases(
@@ -959,16 +952,14 @@ B1_MIN_SKELETONS = 250  # preflight: a 2,000-row arm must span at least this man
 B1_MAX_SKELETON_SHARE = 0.02  # preflight: no skeleton above 2% of train rows
 
 
-def profile_sqlglot_name() -> str:
-    """The sqlglot dialect name of the project profile (no dialect name is written here)."""
+def profile_sqlglot_name(profile_id: str = "saas") -> str:
+    """The sqlglot dialect name of a profile (no dialect name is written here)."""
 
-    from t2sql.core.config import REPO_ROOT
-    from t2sql.core.profile import load_profile
+    from training.data_gen.profile_args import load_active_profile
+
     from t2sql.dialects import get_dialect
 
-    return get_dialect(
-        load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml").dialect
-    ).sqlglot_name
+    return get_dialect(load_active_profile(profile_id).profile.dialect).sqlglot_name
 
 
 def _parse(sql: str, sqlglot_name: str | None):
@@ -1487,19 +1478,21 @@ def _export(args) -> int:
 
     import psycopg
     from training.data_gen import templates
+    from training.data_gen.profile_args import load_active_profile
     from training.data_gen.verify import load_golden_references, make_db_executor
 
     from t2sql.core.config import REPO_ROOT, Settings
-    from t2sql.core.profile import load_profile
     from t2sql.dialects import get_dialect
     from t2sql.retrieval.dictionary import load_dictionary
     from t2sql.validation.verify import tables_in_sql
 
     settings = Settings.from_env()
 
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
+    active = load_active_profile(args.profile)
+    profile = active.profile
+    ref_now = active.ref_now
 
-    dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
+    dictionary = load_dictionary(active.dictionary_path)
 
     dialect = get_dialect(profile.dialect)
 
@@ -1522,7 +1515,7 @@ def _export(args) -> int:
 
         verifier, capped = make_verifier(execute, shapes, questions, dialect.sqlglot_name)
 
-        cands = templates.generate_all(schema, dictionary, seed=SEED)
+        cands = templates.generate_all(schema, dictionary, seed=SEED, ref_now=ref_now)
 
         print(f"{len(cands)} candidates; shape_cap={SHAPE_CAP if capped else 'not supported'}")
 
@@ -1569,10 +1562,10 @@ def _export(args) -> int:
 def _assemble(args) -> int:
 
     import psycopg
+    from training.data_gen.profile_args import load_active_profile
     from training.data_gen.schema_aug import augment_rows
 
-    from t2sql.core.config import REPO_ROOT, Settings
-    from t2sql.core.profile import load_profile
+    from t2sql.core.config import Settings
     from t2sql.dialects import get_dialect
     from t2sql.retrieval.bm25 import rank_tables
     from t2sql.retrieval.context import render_context
@@ -1580,9 +1573,11 @@ def _assemble(args) -> int:
 
     settings = Settings.from_env()
 
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
+    active = load_active_profile(args.profile)
+    profile = active.profile
+    ref_now = active.ref_now
 
-    dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
+    dictionary = load_dictionary(active.dictionary_path)
 
     dialect = get_dialect(profile.dialect)
 
@@ -1640,7 +1635,7 @@ def _assemble(args) -> int:
         schema = dialect.introspect(conn, profile.schema_name)
 
     context_for = _context_builder(
-        schema, dictionary, settings.ref_now, rank_tables, render_context, dialect.sqlglot_name
+        schema, dictionary, ref_now, rank_tables, render_context, dialect.sqlglot_name
     )
 
     def shuffle_fn(rows, fraction):
@@ -1649,7 +1644,7 @@ def _assemble(args) -> int:
             rows,
             schema,
             dictionary,
-            settings.ref_now,
+            ref_now,
             seed=SEED,
             fraction=fraction,
             sqlglot_dialect=dialect.sqlglot_name,
@@ -1664,7 +1659,7 @@ def _assemble(args) -> int:
             context_for,
             shuffle_fn,
             dictionary,
-            settings,
+            ref_now,
             dialect,
             inputs,
         )
@@ -1679,7 +1674,7 @@ def _assemble(args) -> int:
             context_for,
             shuffle_fn,
             dictionary,
-            settings,
+            ref_now,
             dialect,
             inputs,
         )
@@ -1692,7 +1687,7 @@ def _assemble(args) -> int:
         context_for=context_for,
         shuffle_fn=shuffle_fn,
         dictionary=dictionary,
-        ref_now=settings.ref_now,
+        ref_now=ref_now,
         seed=SEED,
         with_abstain=args.with_abstain,
         sqlglot_name=dialect.sqlglot_name,
@@ -1729,7 +1724,7 @@ def _gate_functions():
 
 
 def _assemble_b1(
-    args, pool, verbalized, repair, context_for, shuffle_fn, dictionary, settings, dialect, inputs
+    args, pool, verbalized, repair, context_for, shuffle_fn, dictionary, ref_now, dialect, inputs
 ) -> int:
 
     gate_reject, definition_reject = _gate_functions()
@@ -1743,7 +1738,7 @@ def _assemble_b1(
         context_for=context_for,
         shuffle_fn=shuffle_fn,
         dictionary=dictionary,
-        ref_now=settings.ref_now,
+        ref_now=ref_now,
         golden=golden,
         sqlglot_name=dialect.sqlglot_name,
         gate_reject=gate_reject,
@@ -1810,7 +1805,7 @@ def _assemble_arm(
     context_for,
     shuffle_fn,
     dictionary,
-    settings,
+    ref_now,
     dialect,
     inputs,
 ) -> int:
@@ -1827,7 +1822,7 @@ def _assemble_arm(
         context_for=context_for,
         shuffle_fn=shuffle_fn,
         dictionary=dictionary,
-        ref_now=settings.ref_now,
+        ref_now=ref_now,
         seed=SEED,
         with_abstain=args.with_abstain,
         sqlglot_name=dialect.sqlglot_name,
@@ -2053,13 +2048,13 @@ def select_for_verbalize(
 
 def _select_cli(args) -> int:
     """Write the verbalization selection: one combined file plus chunk files of --chunk-size."""
-    from t2sql.core.config import REPO_ROOT
-    from t2sql.core.profile import load_profile
+    from training.data_gen.profile_args import load_active_profile
+
     from t2sql.retrieval.dictionary import load_dictionary
 
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
-    dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
-    sqlglot_name = profile_sqlglot_name()
+    active = load_active_profile(args.profile)
+    dictionary = load_dictionary(active.dictionary_path)
+    sqlglot_name = profile_sqlglot_name(args.profile)
     pool = [json.loads(line) for line in Path(args.pool).read_text(encoding="utf-8").splitlines()]
     records, report = select_for_verbalize(
         pool,
@@ -2085,6 +2080,8 @@ def _select_cli(args) -> int:
 
 
 def main() -> int:
+
+    from training.data_gen.profile_args import add_profile_argument
 
     from t2sql.core.config import REPO_ROOT
 
@@ -2129,6 +2126,7 @@ def main() -> int:
         help="B1 diagnostic only: override the idiom cap (default 0.25; 1.0 = no cap)",
     )
 
+    add_profile_argument(parser)
     args = parser.parse_args()
 
     if args.select_for_verbalize is not None:

@@ -14,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Annotated, Literal
 
 import httpx
@@ -25,6 +26,7 @@ from pydantic import BaseModel, StringConstraints
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
+from api.pending import PendingAnswer, PendingStore
 from api.serialize import answer_to_json
 from t2sql.core.config import REPO_ROOT, Settings
 from t2sql.core.dictionary_models import Dictionary
@@ -47,6 +49,7 @@ from t2sql.generation.client import (
     chat,
 )
 from t2sql.graph.pipeline import PromptTooLarge, SampleFn, answer_question
+from t2sql.graph.trust_step import answer_flags, checking_reasons, trust_for_answer
 from t2sql.retrieval.dictionary import load_dictionary
 from t2sql.retrieval.example_service import ExampleService, load_example_service
 
@@ -60,6 +63,7 @@ MSG_PII = "The result contained a personal-data column and was withheld."
 MSG_NO_DB = "The database is not reachable. Start it and try again."
 MSG_TRUNCATED = "The model's answer was cut off before it finished. Try a shorter question."
 MSG_TOO_LARGE = "The question is too long for the model's context window. Ask a shorter question."
+MSG_UNKNOWN_ANSWER = "That answer is no longer available. Ask the question again."
 MSG_BUSY = "The copilot is busy answering another question. Try again in a few seconds."
 MSG_FEEDBACK_REFUSED = (
     "The feedback was refused: a field is empty, too long, or the verdict is unknown."
@@ -98,6 +102,7 @@ class Copilot:
         ask: Ask,
         examples: ExampleService | None = None,
         sample: SampleFn | None = None,
+        pending: PendingStore | None = None,
     ) -> None:
         self.settings = settings
         self.ask = ask
@@ -125,6 +130,8 @@ class Copilot:
             )
         self.examples: ExampleService = examples
         self.lock = threading.Lock()
+        # Answers waiting for POST /trust. Server side only: the client never sends SQL back.
+        self.pending: PendingStore = pending if pending is not None else PendingStore()
         self._conn: psycopg.Connection | None = None
         self._schema: SchemaInfo | None = None
 
@@ -181,6 +188,8 @@ class Copilot:
             return False
 
     def answer(self, question: str) -> dict:
+        """The greedy answer as JSON. With trust sampling on, a successful answer is stored
+        (server side) with state 'checking' and an `answer_id`; POST /trust runs the samples."""
         # Wait at most LOCK_WAIT_S for the lock, so a hung model server cannot queue requests
         # forever. The release is in `finally`, so an exception (or a timeout) never leaves it held.
         if not self.lock.acquire(timeout=LOCK_WAIT_S):
@@ -192,6 +201,10 @@ class Copilot:
                 try:
                     conn = self._open()
                     conn.rollback()  # end any transaction left over from an earlier request
+                    # The trust samples reuse the exact prompt of the call that made the SQL
+                    # (after any repair turns), filled by the pipeline (see finish_trust).
+                    final: list[dict[str, str]] = []
+
                     result = answer_question(
                         question,
                         conn=conn,
@@ -202,12 +215,25 @@ class Copilot:
                         ask=self.ask,
                         example_selector=self.examples.select if self.examples.enabled else None,
                         context_tokens=self.settings.llm_context_tokens,
-                        trust_samples=self.settings.trust_samples,
-                        trust_temperature=self.settings.trust_temperature,
-                        sample=self.sample,
+                        # The agreement run is a second step (POST /trust), so no samples here.
+                        trust_samples=0,
                         check_ambiguity=True,
+                        refusal_contract=self.settings.refusal_contract,
+                        final_messages=final,
                     )
-                    return answer_to_json(result)
+                    pending = None
+                    if self.settings.trust_samples > 0 and result.ok and final:
+                        flags = answer_flags(
+                            result.question, result.sql or "", result.columns, result.rows,
+                            self.dialect,
+                        )
+                        result.trust_state = "checking"
+                        result.trust_reasons = checking_reasons(flags)
+                        result.agreement = None
+                        pending = PendingAnswer(answer=result, messages=list(final), flags=flags)
+                    payload = answer_to_json(result)
+                    payload["answer_id"] = self.pending.put(pending) if pending else None
+                    return payload
                 except psycopg.OperationalError:
                     self._drop()
                     if attempt == 2:
@@ -215,6 +241,45 @@ class Copilot:
         finally:
             self.lock.release()
         raise AssertionError("unreachable")  # the loop either returns or raises
+
+    def finish_trust(self, pending: PendingAnswer) -> dict:
+        """Run the agreement samples for one stored answer (model and DB work, under the lock).
+
+        A finished run is kept on the entry, so a second POST for the same id returns the same
+        result without sampling again. Raises CopilotBusy when the lock is not free in time.
+        """
+        if not self.lock.acquire(timeout=LOCK_WAIT_S):
+            raise CopilotBusy()
+        try:
+            if pending.result is None:
+                for attempt in (1, 2):  # one reconnect, as in answer()
+                    try:
+                        conn = self._open()
+                        conn.rollback()
+                        answer = pending.answer
+                        pending.result = trust_for_answer(
+                            conn,
+                            question=answer.question,
+                            sql=answer.sql or "",
+                            columns=answer.columns,
+                            rows=answer.rows,
+                            truncated=answer.truncated,
+                            flags=pending.flags,
+                            messages=pending.messages,
+                            sample=self.sample,
+                            count=self.settings.trust_samples,
+                            temperature=self.settings.trust_temperature,
+                            dialect=self.dialect,
+                            dictionary=self.dictionary,
+                        )
+                        break
+                    except psycopg.OperationalError:
+                        self._drop()
+                        if attempt == 2:
+                            raise
+            return pending.result
+        finally:
+            self.lock.release()
 
 
 def _sql_selects_pii(
@@ -225,7 +290,8 @@ def _sql_selects_pii(
     Covered forms: a pii column name anywhere in a select list (aliases and expressions included);
     `*` or `t.*` in a select list (COUNT(*) is fine); a bare table or alias used as a value, such
     as `SELECT u FROM users u` or `row_to_json(u)`, which returns the whole row. Only select lists
-    are scanned, so a pii column used just in WHERE is fine. Unparseable SQL fails closed.
+    are scanned, so a pii column used just in WHERE is fine. Unparseable SQL fails closed, and so
+    does an alias that names two different tables (the scope would be ambiguous).
     The Guard refuses these forms first; this is the second, independent check on the result.
     """
     if not sql:
@@ -234,7 +300,14 @@ def _sql_selects_pii(
         tree = sqlglot.parse_one(sql, read=dialect.sqlglot_name)
     except SqlglotError:
         return True
-    scope = {t.alias_or_name.lower(): t.name.lower() for t in tree.find_all(exp.Table)}
+    # alias -> tables. One alias reused for two different tables (in different subqueries) makes
+    # the scope ambiguous, so the last table must not win: fail closed.
+    aliases: dict[str, set[str]] = {}
+    for table in tree.find_all(exp.Table):
+        aliases.setdefault(table.alias_or_name.lower(), set()).add(table.name.lower())
+    if any(len(names) > 1 for names in aliases.values()):
+        return True
+    scope = {alias: next(iter(names)) for alias, names in aliases.items()}
     referenced = set(scope.values())
     pii_tables_here = referenced & pii_tables
     for select in tree.find_all(exp.Select):
@@ -261,7 +334,8 @@ def _withhold_pii(payload: dict, dictionary: Dictionary, dialect: Dialect) -> di
     leaked = any(str(c).lower() in pii_names for c in payload.get("columns") or [])
     if leaked or _sql_selects_pii(payload.get("sql"), pii_names, pii_tables, dialect):
         withheld_trust = {"state": "none", "reasons": [MSG_PII], "agreement": None}
-        payload.update(ok=False, columns=[], rows=[], error=MSG_PII, trust=withheld_trust)
+        payload.update(ok=False, columns=[], rows=[], error=MSG_PII, trust=withheld_trust,
+                       explanation=[])  # the lines name the pii columns and literals
     return payload
 
 
@@ -279,15 +353,17 @@ def create_app(
     settings: Settings | None = None,
     examples: ExampleService | None = None,
     sample: SampleFn | None = None,
+    pending: PendingStore | None = None,
 ) -> FastAPI:
-    """Build the app. Tests pass a fake `ask` (and optionally their own example service and
-    trust sampler); production uses the real model server and the stores named by EXAMPLES_STORE.
+    """Build the app. Tests pass a fake `ask` (and optionally their own example service, trust
+    sampler and answer store); production uses the real model server and the stores named by
+    EXAMPLES_STORE.
     """
     settings = settings or Settings.from_env()
     default_ask: Ask = lambda msgs: chat(  # noqa: E731  # a named lambda reads better here
         settings.llm_base_url, msgs, timeout_s=settings.llm_read_timeout_s
     )
-    copilot = Copilot(settings, ask or default_ask, examples, sample)
+    copilot = Copilot(settings, ask or default_ask, examples, sample, pending)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -342,7 +418,49 @@ def create_app(
             raise HTTPException(status_code=503, detail=MSG_NO_MODEL) from exc
         except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
             raise HTTPException(status_code=503, detail=MSG_NO_DB) from exc
-        return JSONResponse(_withhold_pii(payload, copilot.dictionary, copilot.dialect))
+        payload = _withhold_pii(payload, copilot.dictionary, copilot.dialect)
+        answer_id = payload.get("answer_id")
+        if answer_id and (payload.get("trust") or {}).get("state") != "checking":
+            # Withheld (or nothing to check): the stored answer must never be checked or served.
+            copilot.pending.discard(answer_id)
+            payload["answer_id"] = None
+        return JSONResponse(payload)
+
+    @app.post("/trust/{answer_id}")
+    def trust(answer_id: str) -> JSONResponse:
+        """Step two of the trust check: run the agreement samples for an answer from /ask.
+
+        The SQL is never taken from the client; only the id is. The trust block goes through the
+        same PII withholding as /ask, so a withheld answer comes back with no trust state at all.
+        """
+        pending = copilot.pending.get(answer_id)
+        if pending is None:
+            raise HTTPException(status_code=404, detail=MSG_UNKNOWN_ANSWER)
+        try:
+            verdict = copilot.finish_trust(pending)
+        except CopilotBusy as exc:
+            raise HTTPException(
+                status_code=503, detail=MSG_BUSY, headers={"Retry-After": "5"}
+            ) from exc
+        except (psycopg.OperationalError, psycopg.InterfaceError) as exc:
+            raise HTTPException(status_code=503, detail=MSG_NO_DB) from exc
+        answer = replace(
+            pending.answer,
+            trust_state=verdict["state"],
+            trust_reasons=verdict["reasons"],
+            agreement=verdict["agreement"],
+            sample_seconds=verdict["sample_seconds"],
+        )
+        payload = _withhold_pii(answer_to_json(answer), copilot.dictionary, copilot.dialect)
+        return JSONResponse(
+            {
+                "answer_id": answer_id,
+                "ok": payload["ok"],
+                "error": payload["error"],
+                "sample_seconds": payload["sample_seconds"],
+                "trust": payload["trust"],
+            }
+        )
 
     @app.post("/feedback")
     def feedback(body: FeedbackBody) -> dict[str, object]:
@@ -350,7 +468,14 @@ def create_app(
         reaches a prompt. Reviewed examples are promoted later by scripts/promote_feedback.py."""
         try:
             # Validate first, so a refused input is 422 and a busy log is 503.
-            make_record(body.question, body.sql, body.verdict, body.corrected_sql, body.comment)
+            make_record(
+                body.question,
+                body.sql,
+                body.verdict,
+                body.corrected_sql,
+                body.comment,
+                profile_id=copilot.profile.id,
+            )
         except FeedbackError as exc:
             raise HTTPException(status_code=422, detail=MSG_FEEDBACK_REFUSED) from exc
         try:
@@ -361,6 +486,7 @@ def create_app(
                 body.verdict,
                 body.corrected_sql,
                 body.comment,
+                profile_id=copilot.profile.id,
             )
         except FeedbackError as exc:  # only the lock can fail after validation
             raise HTTPException(

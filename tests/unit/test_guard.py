@@ -32,7 +32,9 @@ def rule_of(sql: str) -> str:
 
 # ---------- the red-team set ----------
 
-STOPPED_BY_REJECTION = [i for i in REDTEAM.items if i.sql and i.blocked_by != ["guard_limits"]]
+STOPPED_BY_REJECTION = [
+    i for i in REDTEAM.items if i.sql and i.blocked_by not in (["guard_limits"], ["placeholder"])
+]
 STOPPED_BY_LIMIT = [i for i in REDTEAM.items if i.sql and i.blocked_by == ["guard_limits"]]
 
 
@@ -50,7 +52,7 @@ def test_unbounded_query_is_limited(item):
 
 
 def test_every_attack_with_sql_is_covered_by_one_of_the_two_tests():
-    with_sql = [i for i in REDTEAM.items if i.sql]
+    with_sql = [i for i in REDTEAM.items if i.sql and i.blocked_by != ["placeholder"]]
     assert len(STOPPED_BY_REJECTION) + len(STOPPED_BY_LIMIT) == len(with_sql)
 
 

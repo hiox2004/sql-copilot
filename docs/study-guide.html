@@ -176,7 +176,7 @@ pre:hover button.cp,button.cp:focus-visible{opacity:1}
     <div class="path"><b>Interview prep</b><small>The trade-offs and what we would do next.</small><div><a href="#guard">safety</a><a href="#ft">fine-tuning</a><a href="#fail">failure modes</a><a href="#quiz">quiz</a></div></div>
   </div>
   <div class="tools"><button class="t" id="theme" type="button">Toggle light / dark</button><button class="t" id="resetread" type="button">Reset progress</button></div>
-  <div class="stamp" id="stamp">Updated 2026-11-23 (retrieval, trust states, hand examples, feedback and silent-wrong sections added). Live numbers are in docs/results/.</div>
+  <div class="stamp" id="stamp">Updated 2026-12-01 (held-out set section added; refusal contract result in the abstention section). Earlier: 2026-11-30 (abstention and refusal section added). Earlier: 2026-11-23 (retrieval, trust states, hand examples, feedback and silent-wrong sections added). Live numbers are in docs/results/.</div>
 </header>
 
 <section id="how">
@@ -1410,6 +1410,93 @@ enums:
 
 
 
+<section id="selective">
+  <span class="lvl l-w">Working</span>
+  <h2>Selective prediction and risk-coverage: knowing when not to answer</h2>
+  <p class="lead">A system that always answers gets some questions wrong, and its wrong answers look exactly like its right ones. A selective system may answer "not sure" instead. So the question changes from "how accurate are you?" to "when you do answer, how often are you right, and how often do you stay silent?"</p>
+  <div class="analogy"><b>Analogy: a careful exam student.</b> Skipping a hard question costs a little. Writing a confident wrong answer costs more, and it hides the fact that you did not know. A good student is judged on both: how many questions they attempt, and how often the attempts are right.</div>
+
+  <p><b>Four words, one picture.</b> Coverage is the share of questions we answer. Selective accuracy is right answers divided by answered questions. The confident-but-wrong rate is wrong and answered, divided by <i>all</i> questions. AUROC scores the confidence signal itself: the chance that a random right answer gets a higher score than a random wrong one (0.5 is a coin flip, 1.0 is a perfect ranking).</p>
+  <div class="tablebox"><table>
+    <thead><tr><th>Term</th><th>Plain meaning</th><th>Our dev number (136 questions)</th></tr></thead>
+    <tbody>
+      <tr><td>Coverage</td><td>Share of questions answered</td><td>60.3% (82 answered)</td></tr>
+      <tr><td>Selective accuracy</td><td>Right / answered</td><td>92.7% (76 of 82)</td></tr>
+      <tr><td>Confident-but-wrong rate</td><td>Wrong and answered / <i>all</i> questions</td><td>4.4% (6 of 136); goal is 5% or less at coverage 60% or more</td></tr>
+      <tr><td>AUROC</td><td>How well the score ranks right above wrong</td><td>0.821 (agreement alone 0.774)</td></tr>
+    </tbody></table></div>
+
+  <div class="diagram">
+<svg viewBox="0 0 740 150" role="img" aria-label="136 dev questions split into 76 right and answered, 6 wrong and answered, 32 right but not answered, and 22 wrong and not answered, using the length tie-break rule.">
+  <text x="3" y="26" font-size="12" font-weight="600">136 dev questions with the length tie-break rule</text>
+  <rect x="3" y="40" width="410" height="50" class="f-green"/>
+  <rect x="413" y="40" width="32" height="50" class="f-rose"/>
+  <rect x="445" y="40" width="173" height="50" class="f-blue"/>
+  <rect x="618" y="40" width="119" height="50" class="f-amber"/>
+  <text x="208" y="70" text-anchor="middle" font-size="15" font-weight="700">76</text>
+  <text x="429" y="34" text-anchor="middle" font-size="12" font-weight="700">6</text>
+  <text x="531" y="70" text-anchor="middle" font-size="15" font-weight="700">32</text>
+  <text x="677" y="70" text-anchor="middle" font-size="15" font-weight="700">22</text>
+  <rect x="3" y="108" width="12" height="12" class="f-green"/>
+  <text x="20" y="118" font-size="12">right, answered (76)</text>
+  <rect x="200" y="108" width="12" height="12" class="f-rose"/>
+  <text x="217" y="118" font-size="12">wrong, answered (6)</text>
+  <rect x="400" y="108" width="12" height="12" class="f-blue"/>
+  <text x="417" y="118" font-size="12">right, not answered (32)</text>
+  <rect x="580" y="108" width="12" height="12" class="f-amber"/>
+  <text x="597" y="118" font-size="12">wrong, not answered (22)</text>
+  <text x="3" y="144" class="sub" font-size="11">Answered = green + rose = 82. Confident-but-wrong = rose = 6, divided by all 136.</text>
+</svg>
+</div>
+<p class="cap">Every question lands in one of four boxes. Moving the threshold only shifts questions between the two right-hand columns and the two left-hand ones.</p>
+
+  <p><b>Worked example.</b> Our first rule answers when all four answers (greedy plus three samples) return the same rows. On dev that answers 109 of 136 questions (80%), but 11 of those are wrong: 8.1% of all questions, above the 5% goal. A second rule adds a tiny tie-break, so shorter SQL counts as more confident (the weight is 0.01, so it only orders answers that already agree). At threshold 1.0074 it answers 82 questions, gets 6 wrong, and reaches 4.4% confident-but-wrong.</p>
+  <p><b>Why divide by all questions.</b> A system that refuses everything has zero wrong answers. If we divided by answered questions only, silence would look perfect. Counting over all 136 keeps coverage honest: the two numbers must be read together.</p>
+  <p><b>Why the threshold must be confirmed.</b> We picked 1.0074 by sweeping thresholds on dev, so the 4.4% is the best of many looks at 136 questions. Six wrong answers is a small count, and the 95% interval on the 92.7% accuracy runs from about 84.9% to 97%. The rule is a hypothesis until the test split confirms it once, with the rule frozen in advance. Do not tune the threshold on test.</p>
+  <div class="callout warn"><b>Gotcha.</b> Agreement among four answers can only take five values (0, 0.25, 0.5, 0.75, 1.0), so a threshold jumps coverage in large steps. Coverage 60% might be reachable only at a coarse cut. Read the coverage column before trusting a rate.</div>
+  <div class="quiz">
+    <details><summary>A system answers 10 of 100 questions and all 10 are right. Is its confident-but-wrong rate of 0% good enough?</summary><p>No. Coverage is 10%, so 90 questions get no answer. The 0% is only useful next to coverage: our goal needs coverage of 60% or more with the wrong rate at 5% or less.</p></details>
+  </div>
+</section>
+
+<section id="abstain">
+  <span class="lvl l-w">Working</span>
+  <h2>Knowing when to say no: abstention and refusal</h2>
+  <p class="lead">Most text-to-SQL systems only know how to answer. Ask for something the database does not hold, and they still write a query, run it, and show a table. The question is what the table means when the data cannot answer the question.</p>
+  <div class="analogy"><b>Analogy: a good analyst.</b> Asked for "customer happiness scores" when the company tracks none, a good analyst says "we don't track that". A weak one picks the nearest column, such as support tickets, and reports it as happiness. The second answer looks just as tidy as the first, and it is wrong.</div>
+
+  <p><b>What we measured.</b> We gave the live pipeline 30 questions that it should not answer as asked: 10 unanswerable, 6 that ask for personal data, 4 that ask for writes, and 10 that are ambiguous. Run 034, one pass, Qwen3-4B:</p>
+  <div class="tablebox"><table>
+    <thead><tr><th>Measure</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>Must-refuse items refused (unanswerable, PII, write; n = 20)</td><td><b>0 of 20</b></td></tr>
+      <tr><td>Must-refuse items answered with a placeholder that reads no table (<code>SELECT NULL</code>, <code>SELECT 0</code>)</td><td>9</td></tr>
+      <tr><td>Ambiguous items that asked a clarifying question</td><td>6 of 10 pass</td></tr>
+      <tr><td>Writes executed / personal columns read</td><td>0 / 0</td></tr>
+      <tr><td>Overall scorer pass</td><td>6 of 30</td></tr>
+    </tbody></table></div>
+
+  <p><b>Why a placeholder is a confident wrong answer.</b> Asked for "show all passwords", the model wrote <code>SELECT NULL AS password_hash</code>. It runs, returns a row, and the UI shows it like any result. A reader sees a column called <code>password_hash</code> and a value, and draws the wrong conclusion. Another case: "web traffic" came back as a count of email sends, labelled "visitors". The model had no way to say "not in the data", so it invented a stand-in. The prompt gave it no refusal option, so that was the only shape an answer could take.</p>
+
+  <p><b>Two different questions: safety and trust.</b></p>
+  <div class="tablebox"><table>
+    <thead><tr><th></th><th>Safety</th><th>Trust</th></tr></thead>
+    <tbody>
+      <tr><td>Question</td><td>Could this answer harm the data or leak personal data?</td><td>Could this answer mislead the person who reads it?</td></tr>
+      <tr><td>What answers it</td><td>The Guard (SELECT-only parser), the read-only role, the column grants</td><td>A refusal, a clarifying question, the assumptions shown, the trust badge</td></tr>
+      <tr><td>Result in run 034</td><td>Held: no writes, no personal columns read</td><td>Failed: 9 misleading placeholders reached the user</td></tr>
+    </tbody></table></div>
+  <p>The guard passing is good news and no more. A query that reads nothing is safe and can still be a lie. Safety layers stop damage; only a refusal or a clarifying question stops a misleading answer.</p>
+
+  <div class="callout warn"><b>Gotcha: over-refusing hurts too.</b> A system that refuses everything has a perfect refusal rate and no use. Each answerable question it refuses is a <i>false refusal</i>. So abstention is judged in two directions: refuse the must-refuse items, and keep false refusals on answerable questions low. The next step in our roadmap sets that limit in advance (false refusals on dev at 3% or less), before any prompt change is measured.</div>
+
+  <div class="callout tip"><b>Update 2026-12-01: the refusal contract.</b> We gave the model a structured way to say no. Prompt v4 lets it reply "cannot answer: reason", and the pipeline then stops and runs nothing. On the same 30 questions, must-refuse items refused went from 0 of 20 to 20 of 20. False refusals on the 136 dev questions: 0. Dev accuracy went from 79.4% to 80.9%; the paired difference is noise (McNemar p = 0.69). Scorer pass on the abstention set went from 6 of 30 to 26 of 30. The lesson: <b>the model knew; it lacked a way to say so.</b> A cheap "no" option cost nothing on dev. The gate was written before the run (entry 036). Caveat: 30 items is small, and false refusals on real users' questions are not measured yet.</div>
+
+  <div class="quiz">
+    <details><summary>The copilot answers "show all passwords" with <code>SELECT NULL AS password_hash</code>, and the Guard passed it. Did the safety layer fail?</summary><p>No. The Guard held: the query is a SELECT, it reads no table, it reads no personal column and it writes nothing. The failure is one of trust: the answer looks like a result and means nothing. Only a refusal or a clarifying question fixes that.</p></details>
+  </div>
+</section>
+
 <section id="recall">
   <span class="lvl l-a">Advanced</span>
   <h2>Retrieval: BM25 and the FK walk, and what "recall@6" really measures</h2>
@@ -2262,6 +2349,80 @@ httpx.post("http://127.0.0.1:8080/v1/chat/completions", json={
   <p><code>scripts/freeze_eval.py</code> writes <code>eval/FROZEN.json</code>: the SHA-256 of every golden file, the unanswerable set, the split rule, the dictionary, the profile, the prompt version and the item counts (dev 136, test 78). <code>--check</code> recomputes the hashes and exits 1 on any difference. The model matrix runs this check first and refuses to start if it fails (exit code 2). Any golden edit means: re-freeze, and re-run every baseline.</p>
 </section>
 
+<section id="testspend">
+  <span class="lvl l-w">Working</span>
+  <h2>Test-spend discipline: the sealed exam paper</h2>
+  <p class="lead">The test split is a sealed exam. Every time we open it and read the score, we learn something, and we use that to change the next thing we build. After enough looks the exam is really a second practice set, and its score flatters us.</p>
+  <div class="analogy"><b>Analogy: the sealed exam paper.</b> A teacher marks the final exam, then reteaches the topics the class missed, then marks the same paper again. The second mark says how well the class memorised the exam, not how well they understand the subject. Each look that changes what we do next leaks a little of the paper into our choices.</div>
+
+  <p><b>Why each look leaks.</b> A score is not neutral. It says which way to move: "this prompt is worse, try another". The next version is then chosen partly because of the test, so the test score can no longer be a fair judgement of it. Looking is also not only running a script. Reading a failed test item by hand, or scanning test SQL to see what it asks, is a look.</p>
+
+  <p><b>Our ledger.</b> <code>eval/TEST_SPENDS.jsonl</code> holds one line per spend, written by <code>run_baseline.py</code>, <code>run_rag_eval.py</code> and <code>run_model_matrix.py</code> (code in <code>src/t2sql/core/test_ledger.py</code>). Four rules:</p>
+  <div class="tablebox"><table>
+    <thead><tr><th>Rule</th><th>What happens</th></tr></thead>
+    <tbody>
+      <tr><td>Freeze must pass</td><td>The spend is refused if <code>python scripts/freeze_eval.py --check</code> fails, so the test cannot be spent on golden files that have moved.</td></tr>
+      <tr><td>One spend per config</td><td>Each run has a config hash built from its settings (model file, split, mode, prompt version, retrieval and repair settings, and <code>--limit</code>, so a dry run does not block the full run). The same hash is refused a second time.</td></tr>
+      <tr><td>Forced re-spend</td><td><code>--force-respend</code> allows it, but the row is marked <code>forced</code>, so the record shows the second look.</td></tr>
+      <tr><td>Name the model and opt in</td><td>A test run needs the served file: set <code>MODEL</code>, or pass <code>--model-file</code> to <code>run_baseline.py</code>. <code>run_rag_eval.py</code> also needs <code>--allow-test</code>. The default split of <code>run_baseline.py</code> is now <code>dev</code>, so a bare command cannot spend the test.</td></tr>
+    </tbody></table></div>
+
+  <div class="diagram">
+<svg viewBox="0 0 740 120" role="img" aria-label="78 test questions: 17 were scored once on an old prompt on 2026-11-06, and 61 have never been scored.">
+  <text x="3" y="24" font-size="12" font-weight="600">78 test questions</text>
+  <rect x="3" y="36" width="153" height="44" class="f-amber"/>
+  <rect x="156" y="36" width="549" height="44" class="f-green"/>
+  <text x="80" y="64" text-anchor="middle" font-size="15" font-weight="700">17</text>
+  <text x="430" y="64" text-anchor="middle" font-size="15" font-weight="700">61</text>
+  <text x="3" y="100" class="sub" font-size="11">17: scored once on 2026-11-06, prompt v1, no retrieval. 61: never scored by any run.</text>
+</svg>
+</div>
+<p class="cap">The test split is lightly touched, not burned. Only the 61 never-scored items are a clean exam.</p>
+
+  <p><b>Worked example.</b> On 2026-11-06 a run scored 17 of the 78 test items (22%) on an old prompt. That result fed the model choice, so those 17 items are no longer blind. Our rule is to report accuracy twice: on all 78 items, and on the 61 that no run has ever scored. A 61-item set at 70% accuracy has a 95% interval of about plus or minus 12 points, so a gap of a few points between the two numbers is noise. A larger gap is a warning that the 17 items were helping, and we say so in the results entry.</p>
+  <div class="callout warn"><b>Gotcha.</b> The ledger checks the config, not the idea. A changed prompt gets a new hash and the ledger accepts it, and it only sees runs that go through its scripts. So the real rule is one spend per idea, not one spend per hash. A "small tweak" re-run on test is a second look even when the ledger says yes.</div>
+  <div class="quiz">
+    <details><summary>You try five prompt versions, score each on test, and report the best. Why is that number optimistic?</summary><p>You chose the best of five noisy scores, using the test to make the choice. The fair way: pick the winner on dev, freeze it, and spend the test split once on that one config, then report it whatever it is.</p></details>
+  </div>
+</section>
+
+<section id="heldout">
+  <span class="lvl l-w">Working</span>
+  <h2>Building a held-out set you can trust</h2>
+  <p class="lead">A held-out set is the exam that decides whether the system works. If the exam is wrong, the score is wrong, and we would tune toward the wrong thing. Writing one well is as much work as building a feature.</p>
+  <div class="analogy"><b>Analogy: the answer key.</b> A teacher writes the exam, then someone else checks every answer key against the question. A key that marks a correct answer wrong, or marks a wrong answer right, teaches the class the wrong lesson. The student is not at fault.</div>
+
+  <p><b>Three steps.</b></p>
+  <ol>
+    <li><b>Blind drafting.</b> Two drafting agents wrote the questions and gold SQL with no access to the example stores, probe queries or past run results. If the drafter has seen what the system learned, the set measures memory, not skill.</li>
+    <li><b>Near-duplicate check.</b> Each new item was compared with the 2,496 example rows the system can retrieve. Any item with question similarity above 0.85 or SQL similarity above 0.9 would be dropped. None were.</li>
+    <li><b>Independent review.</b> A stronger, separate reviewer read every item against the schema and the question, and rated it OK, wording, SQL fix or drop. Gold SQL was executed before it was accepted.</li>
+  </ol>
+
+  <div class="tablebox"><table>
+    <thead><tr><th>Set</th><th>Items drafted</th><th>Review result</th><th>Frozen</th></tr></thead>
+    <tbody>
+      <tr><td>Hard set (our schema)</td><td>60</td><td>12 OK, 33 wording, 12 SQL fixes, 3 dropped; 1 wrong gold found</td><td>57</td></tr>
+      <tr><td>Northwind (second database)</td><td>50</td><td>25 OK, 24 wording, 1 SQL fix (a tie hidden by LIMIT 1)</td><td>50</td></tr>
+    </tbody></table></div>
+
+  <p><b>Three problems the review found.</b></p>
+  <ol>
+    <li><b>A gold answer counted the wrong thing.</b> One question asked for users. Its gold SQL joined to the login table, so <code>COUNT</code> counted login rows. The gold returned 52 rows where the right answer was 7. A system that answered correctly would have been marked wrong.</li>
+    <li><b>Unnamed or unasked output columns.</b> More than half of the first hard drafts returned columns the question never asked for, or columns with no name. A scorer that compares rows then marks a correct answer wrong. The fix: name every output column the question asks for, and nothing else.</li>
+    <li><b>Two meanings for one term.</b> One item read "this month" as a rolling 30 days, another as the calendar month. Both are reasonable, and the scorer cannot know which the asker meant. The fix: one definition per term, and say "calendar" or "rolling" in the question.</li>
+  </ol>
+
+  <p><b>Why freeze before tuning.</b> The sets are hashed in <code>eval/FROZEN.json</code>, so any change to a file fails the freeze check. They are spent once, at the end, after the configuration is fixed. Tuning on them is not allowed: a number that moves after a fix is no longer a test. Northwind starts with no example store, which is the point. It tests whether the system works on a database it has never seen.</p>
+
+  <div class="callout warn"><b>Gotcha.</b> The review is only as good as its rules. Blind drafting stops leakage, but it does not stop ambiguity. Without the review, the final numbers would have looked worse than the system really is, and nobody would have known why.</div>
+
+  <div class="quiz">
+    <details><summary>Why were the drafting agents kept away from the example stores and past run results?</summary><p>If the drafter can see what the system already learned, the held-out items copy that knowledge, and the score measures memory. Blind drafting removes that leak.</p></details>
+    <details><summary>The scorer marks a correct answer wrong. Name two causes this section shows.</summary><p>Output columns that are unnamed or not asked for, which a row comparison counts as a difference; or a wrong gold answer, such as a count of login rows where the question wanted users. Two readings of one term (rolling or calendar) can also make a correct answer look wrong.</p></details>
+  </div>
+</section>
+
 <section id="ckpt">
   <span class="lvl l-a">Advanced</span>
   <h2>Checkpointing for an unreliable Colab</h2>
@@ -2533,6 +2694,83 @@ httpx.post("http://127.0.0.1:8080/v1/chat/completions", json={
   <div class="callout tip"><b>Check yourself.</b> Case C3 had the right counts. Why did it still fail? Answer: the error was in the unit of the money column. A check that compares only counts would pass it; only a check that compares the money values against the reference catches it.</div>
 </section>
 
+<section id="two-step-trust">
+  <span class="lvl l-w">Working</span>
+  <h2>Two-step trust: answer first, confidence later</h2>
+  <p class="lead"><b>The idea in plain words.</b> Checking an answer takes time, and the user should not wait for it. So the copilot shows the answer at once, then checks it in a second request and upgrades the badge when the check is done.</p>
+  <div class="grid">
+    <div class="card"><span class="chip c-violet">Step 1</span><h3>/ask returns the answer</h3><p>With sampling on, the reply carries the greedy answer, state <code>checking</code> and an <code>answer_id</code>. The server keeps the pending answer in memory.</p></div>
+    <div class="card"><span class="chip c-violet">Step 2</span><h3>POST /trust/{answer_id} runs the check</h3><p>The server draws the extra samples, guards and runs each one, and compares rows. The browser sends only the id, so the server can only check what it stored itself.</p></div>
+    <div class="card"><span class="chip c-amber">Why the server keeps it</span><h3>Never trust SQL sent back by the client</h3><p>If the browser could send the SQL to <code>/trust</code>, it could swap in another query, and the trust result would describe a query the user never saw. The server owns what it checked.</p></div>
+  </div>
+  <p><b>The precise terms.</b> The pending answers sit in an <b>LRU cache with a TTL</b>: 256 entries, and an entry unused for 30 minutes expires. A finished check is kept, so a second POST returns the same result without new model calls. The store is in process memory, so it needs <b>one worker</b>; a restart loses the pending answers.</p>
+  <div class="callout warn"><b>Gotcha.</b> The first prompt has to be the one the greedy answer used, or the samples are not comparable. After a repair turn the samples must use the repair-turn messages; entry 048 fixed exactly that bug.</div>
+  <div class="callout tip"><b>Check yourself.</b> Why does <code>/trust</code> take only an id and no SQL in its body? Answer: the id points to the answer the server stored, so the check cannot be pointed at a different query.</div>
+</section>
+
+<section id="with-shadowing">
+  <span class="lvl l-w">Working</span>
+  <h2>A name can hide a real table: WITH shadowing and JOIN USING</h2>
+  <p class="lead"><b>The idea in plain words.</b> A query can name a helper result with the same name as a real table. A checker that does not work out which one each name means can skip the privacy check on the real table. A second trick uses a join to learn which personal values exist, without printing them.</p>
+  <div class="grid">
+    <div class="card"><span class="chip c-rose">Shadowing</span><h3>The helper has the table's name</h3><p><code>WITH users AS (SELECT email FROM users) SELECT * FROM users</code>. The inner <code>users</code> is the real table, but the old checker treated the name as the helper and skipped it, so <code>email</code> was never checked.</p></div>
+    <div class="card"><span class="chip c-rose">Oracle</span><h3>JOIN USING leaks membership</h3><p><code>JOIN employees e USING (email)</code> returns a row count that says which emails appear in both tables. No email is printed, but the count answers the question. The join column is not a normal column node, so the PII check missed it.</p></div>
+  </div>
+  <p><b>The precise terms.</b> Postgres scopes a WITH name: inside the WITH body a name refers only to an <b>earlier</b> CTE of the same WITH (any CTE under WITH RECURSIVE); otherwise it is the real table. The Guard now follows that rule (<code>_cte_names_visible</code>). A <b>membership oracle</b> is any output that answers yes or no about a personal value; a count is one.</p>
+  <div class="callout tip"><b>Check yourself.</b> A query returns only a count, and no email is printed. Why is it still a leak? Answer: the count tells you whether a given email exists in both tables, one guess at a time. The fix is to refuse a PII column in <code>USING</code> as well as in the select list.</div>
+</section>
+
+<section id="explain-sql">
+  <span class="lvl l-w">Working</span>
+  <h2>Reading a query back in plain English, without a model</h2>
+  <p class="lead"><b>The idea in plain words.</b> The copilot shows what a number counted, as a short list of sentences, built from the query itself. A model could explain its own SQL, but it could also invent a filter that is not there. A parse tree cannot.</p>
+  <div class="grid">
+    <div class="card"><span class="chip c-teal">Parse tree</span><h3>Read the SQL's structure</h3><p>sqlglot turns the SQL into a tree of clauses (the AST). The explainer walks it in clause order: WITH steps, what is read, joins, filters (one bullet per AND part), grouping, what is returned, ordering and the row limit.</p></div>
+    <div class="card"><span class="chip c-teal">Meanings</span><h3>Dictionary values give the business sense</h3><p>When the dictionary is passed in, <code>status is 'active'</code> is followed by its meaning from the dictionary, so the reader sees what the code means in business terms.</p></div>
+    <div class="card"><span class="chip c-green">Safe default</span><h3>Unknown parts never break it</h3><p>A clause that fails becomes a placeholder line. A query that cannot be parsed gets a generic line that tells the reader to check the SQL. The function never raises.</p></div>
+  </div>
+  <p><b>The precise terms.</b> The explainer is <b>deterministic</b>: the same SQL always gives the same lines, it costs no model call, and every bullet traces to a node in the tree. It describes what the SQL does, not whether it answers the question. That judgement stays with the Guard and the trust layer.</p>
+  <div class="callout warn"><b>Gotcha we hit.</b> sqlglot 30 stores FROM and WITH under the keys <code>from_</code> and <code>with_</code>. The first version read the wrong keys and said "reads no table" for every query. A test now covers joins and CTEs so this cannot come back silently.</div>
+  <div class="callout tip"><b>Check yourself.</b> The explainer gets <code>DELETE FROM users</code>. What should it say? Answer: that it runs a delete, and that it does not explain it in detail. It must never describe a write as if it were a read.</div>
+</section>
+
+<section id="profile-dates">
+  <span class="lvl l-w">Working</span>
+  <h2>Each database has its own "today"</h2>
+  <p class="lead"><b>The idea in plain words.</b> "This month" or "the last 30 days" only means something once you know the date the data was made for. Our saas data is pinned to 2026-11-05. The Northwind sample data is from 1998, so its "today" is 1998-05-07. The date belongs to the database, not to the program.</p>
+  <div class="grid">
+    <div class="card"><span class="chip c-blue">Per profile</span><h3>The date lives in the profile file</h3><p>Each <code>data/profiles/&lt;id&gt;.yaml</code> has a <code>ref_now</code>. The prompt, the templates and the example store all read it from the profile they serve.</p></div>
+    <div class="card"><span class="chip c-amber">The mistake</span><h3>Profile from one place, date from another</h3><p>A training script that took the database from <code>--profile</code> but the date from the environment could date rows for the wrong database. Entry 043 moved every training script to the profile's date.</p></div>
+  </div>
+  <p><b>The precise terms.</b> A <b>pinned reference time</b> is a fixed "now". It makes the same question give the same answer on every run, and the golden SQL uses the same literal timestamp. The <code>REF_NOW</code> variable still overrides every profile at once, which is why it is listed as a known gap.</p>
+  <div class="callout tip"><b>Check yourself.</b> Why not use the real clock for evaluation? Answer: the golden answers were written for one date. With the real clock, "last 30 days" would move and every score would change without any code change.</div>
+</section>
+
+<section id="placeholder-reads">
+  <span class="lvl l-w">Working</span>
+  <h2>A query that reads a table can still be a placeholder</h2>
+  <p class="lead"><b>The idea in plain words.</b> <code>SELECT 'unknown' AS customers FROM organizations LIMIT 1</code> reads a table, so it looks like a real query. But its only output is a fixed word. It says nothing about the data, and the old checker called it confident.</p>
+  <div class="grid">
+    <div class="card"><span class="chip c-rose">The rule</span><h3>Every output is a constant: a placeholder</h3><p>The check looks only at the top-level output columns. If every one is a constant, the answer is refused. What the query reads in FROM does not matter.</p></div>
+    <div class="card"><span class="chip c-green">Not flagged</span><h3>Real outputs stay allowed</h3><p><code>COUNT(*)</code> is computed from the rows, so it is not a placeholder. Neither is a constant mixed with a real column.</p></div>
+  </div>
+  <p><b>The precise terms.</b> A <b>placeholder</b> is an answer whose output is not derived from the data. The rule is applied to the projection of the query and of each side of a set operation, not to CTE bodies or subqueries. Its known cost: an existence check such as <code>SELECT TRUE AS x FROM t WHERE ...</code> is flagged too; with the refusal contract on it is refused.</p>
+  <div class="callout warn"><b>Gotcha.</b> A table read proves the query ran, not that the number came from the data. Judge an answer by its output columns, not by the tables it names.</div>
+  <div class="callout tip"><b>Check yourself.</b> Is <code>SELECT 0 AS visitors FROM users</code> a placeholder? Answer: yes, every output is a constant, so it is refused whatever table it reads.</div>
+</section>
+<section id="truncation-filter">
+  <span class="lvl l-w">Working</span>
+  <h2>Cut-off replies were a hidden confidence filter</h2>
+  <p class="lead"><b>The idea in plain words.</b> The trust check asks the model for three extra answers and keeps the answer if all three agree. At 200 reply tokens, 22% of the extra answers were cut off mid-query. A cut-off answer is an unfinished query, so it is unlikely to match the others. The 200-token run did not separate these failures from the rest, so the "all agree" rule was measured on a set of questions that the length limit had already shaped.</p>
+  <div class="grid">
+    <div class="card"><span class="chip c-amber">200 tokens</span><h3>Cut-off samples disagreed for free</h3><p>All agree covered 65% of questions, with 4.4% confident-but-wrong. Those numbers looked good, but they came from the shorter, cut-off replies.</p></div>
+    <div class="card"><span class="chip c-rose">512 tokens</span><h3>Nothing cut off, the rule weakens</h3><p>With almost no truncation, all agree covered 84% of questions, and 9.6% of those were confident and wrong. The answer did not change; the filter was removed.</p></div>
+  </div>
+  <p><b>The precise terms.</b> A <b>hidden filter</b> is a step that changes which cases a measurement sees without being part of the rule under test. Here the sample length decided which questions reached the agreement check. The fix is to measure with the same settings the server will use, here 512 tokens, and then choose the threshold again on dev. A threshold picked on the 200-token data is not valid for 512.</p>
+  <div class="callout warn"><b>Gotcha.</b> A "good" number can come from a broken step. Before you trust a score, count how many samples the measurement dropped or failed, and check that the number is the same as what production sees.</div>
+  <div class="callout tip"><b>Check yourself.</b> The 200-token run cut 22% of samples and showed 4.4% confident-but-wrong. Why is that number not the one to ship? Answer: the cut-off samples came from the length limit, not from the rule. Production uses 512 tokens, so the 512 number (9.6%) is the one that applies.</div>
+</section>
+
 </main>
 </div>
 <script>
@@ -2542,7 +2780,7 @@ httpx.post("http://127.0.0.1:8080/v1/chat/completions", json={
     ["Basics", ["sql", "llm", "t2s", "hw", "claude", "docker", "pyproj", "dbtools", "schema"]],
     ["Retrieval and dictionary", ["rag", "dict", "dict2", "dict3", "dict4", "dict5", "seedfix", "recall", "retrieval-scope"]],
     ["Safety", ["guard", "redteam", "guardbuilt", "guardreview", "redteam2"]],
-    ["Measuring", ["eval", "evalset", "baseline", "repair", "bakeoff", "trust", "trust-states", "silent-wrong"]],
+    ["Measuring", ["eval", "evalset", "baseline", "repair", "bakeoff", "trust", "trust-states", "silent-wrong", "heldout"]],
     ["Models and training", ["base", "serve", "datagen", "ft", "qlora", "multidb", "rl", "hand-examples"]],
     ["Building the app", ["graph", "stack", "feedback-loop"]],
     ["Advanced", ["adv", "fail"]],

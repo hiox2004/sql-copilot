@@ -183,17 +183,33 @@ def normalise_sql_escapes(sql: str) -> str:
     return "".join(out)
 
 
-def parse_model_json(text: str) -> dict[str, Any] | None:
+def is_refusal(data: dict[str, Any]) -> bool:
+    """True when a parsed reply is a refusal under the v4 contract: no SQL (null or blank) and a
+    non-empty `reason`. Blank SQL without a reason is not a refusal (it stays an error)."""
+    sql = data.get("sql")
+    reason = data.get("reason")
+    no_sql = sql is None or (isinstance(sql, str) and not sql.strip())
+    return no_sql and isinstance(reason, str) and bool(reason.strip())
+
+
+def parse_model_json(text: str, *, allow_refusal: bool = False) -> dict[str, Any] | None:
     """Parse the model's reply; return None when it is not a JSON object with a string `sql`.
 
     The one shared extraction point (production, eval and repair all go through it), so the
     literal-escape fix in `normalise_sql_escapes` applies to every path alike.
+    With `allow_refusal=True` (v4 contract only) a refusal reply is returned with sql "" and its
+    reason; every other reply is parsed exactly as before.
     """
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
         return None
-    if not isinstance(data, dict) or not isinstance(data.get("sql"), str):
+    if not isinstance(data, dict):
+        return None
+    if allow_refusal and is_refusal(data):
+        data["sql"] = ""
+        return data
+    if not isinstance(data.get("sql"), str):
         return None
     data["sql"] = normalise_sql_escapes(data["sql"])
     return data

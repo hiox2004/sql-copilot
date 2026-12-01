@@ -1,0 +1,184 @@
+# Data dictionary for the Northwind sample database (14 tables, fictional data, orders 1996-1998).
+# Parsed by t2sql.retrieval.dictionary. Never put row data or real personal data here.
+# Dates in this database are 1996-1998, so metrics take explicit years, never {today}.
+# PII columns match docs/audit/19-northwind-setup.md (25 columns, same as the grants file).
+meta:
+  id: northwind
+  dialect: postgres
+  version: 1
+
+global_rules:
+  - id: money_in_dollars
+    text: "Prices in order_details and products are dollars (not cents). Line revenue = unit price * quantity * (1 - discount)."
+  - id: discount_is_fraction
+    text: "discount is a fraction from 0 to 1 (0.1 means 10 percent off), not a percentage."
+  - id: dates_are_1996_1998
+    text: "Orders cover 1996 to 1998 only. Use the year or month the question names; never use the current date."
+  - id: discontinued_flag
+    text: "products.discontinued is 1 for a discontinued product and 0 for one still sold."
+  - id: no_personal_columns
+    text: "Personal columns (names, street addresses, phone numbers, birth dates, photos) are not readable. Answer with company names, ids, cities or countries."
+
+tables:
+  categories:
+    description: "Product categories (beverages, condiments and so on), with a short description."
+    synonyms: [product types, product groups]
+
+  customer_customer_demo:
+    description: "Link between customers and customer demographic types. Empty in this dataset."
+    synonyms: []
+
+  customer_demographics:
+    description: "Customer demographic types. Empty in this dataset."
+    synonyms: []
+
+  customers:
+    description: "Customer companies that place orders. One row per customer company."
+    synonyms: [customers, buyers, accounts, clients]
+    columns:
+      contact_name:
+        pii: true
+      address:
+        pii: true
+      postal_code:
+        pii: true
+      phone:
+        pii: true
+      fax:
+        pii: true
+
+  employee_territories:
+    description: "Which sales employee covers which territory. One employee can cover several territories."
+    synonyms: []
+
+  employees:
+    description: "Sales staff who take orders. reports_to points at the employee's manager."
+    synonyms: [sales reps, salespeople, staff, employees]
+    columns:
+      first_name:
+        pii: true
+      last_name:
+        pii: true
+      title_of_courtesy:
+        pii: true
+      birth_date:
+        pii: true
+      address:
+        pii: true
+      postal_code:
+        pii: true
+      home_phone:
+        pii: true
+      extension:
+        pii: true
+      photo:
+        pii: true
+      photo_path:
+        pii: true
+      notes:
+        pii: true
+
+  order_details:
+    description: "One row per product on an order: unit price at sale, quantity and discount. Revenue lives here."
+    synonyms: [order lines, line items, order items]
+
+  orders:
+    description: "One row per customer order, with the order, required and shipped dates and the shipping destination."
+    synonyms: [sales, purchases]
+    columns:
+      ship_name:
+        pii: true
+      ship_address:
+        pii: true
+      ship_postal_code:
+        pii: true
+
+  products:
+    description: "Products for sale, with category, supplier, unit price, stock and reorder level."
+    synonyms: [items, goods, skus]
+
+  region:
+    description: "The four sales regions (Eastern, Western, Northern, Southern)."
+    synonyms: []
+
+  shippers:
+    description: "Companies that deliver orders. An order names one shipper through ship_via."
+    synonyms: [carriers, delivery companies]
+    columns:
+      phone:
+        pii: true
+
+  suppliers:
+    description: "Companies that supply products."
+    synonyms: [vendors, providers]
+    columns:
+      contact_name:
+        pii: true
+      address:
+        pii: true
+      postal_code:
+        pii: true
+      phone:
+        pii: true
+      fax:
+        pii: true
+
+  territories:
+    description: "Sales territories, each belonging to one region."
+    synonyms: [areas, sales areas]
+
+  us_states:
+    description: "US states with their abbreviation and state region."
+    synonyms: [states]
+
+metrics:
+  revenue:
+    description: "Total revenue in dollars over all order lines, after discounts."
+    sql: "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od"
+    owner: northwind-dictionary
+    rationale: "Revenue = unit price * quantity * (1 - discount), summed over order_details. Northwind has no payments table."
+
+  revenue_in_year:
+    description: "Revenue in dollars for orders placed in one calendar year (1996, 1997 or 1998)."
+    sql: "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = {year}"
+    owner: northwind-dictionary
+    rationale: "Year is an explicit parameter because the data covers 1996-1998 only."
+    parameters:
+      year:
+        default: 1997
+        description: "Calendar year of the order date, for example 1997."
+
+  order_count:
+    description: "Number of orders placed, all years."
+    sql: "SELECT COUNT(*) AS order_count FROM orders"
+    owner: northwind-dictionary
+    rationale: "One row in orders is one order."
+
+  customer_count:
+    description: "Number of customer companies in the database."
+    sql: "SELECT COUNT(*) AS customer_count FROM customers"
+    owner: northwind-dictionary
+    rationale: "A customer is one row in customers (a company). Not a person."
+
+  discontinued_product_count:
+    description: "Number of products that are discontinued (no longer sold)."
+    sql: "SELECT COUNT(*) AS discontinued_products FROM products WHERE discontinued = 1"
+    owner: northwind-dictionary
+    rationale: "discontinued = 1 marks a discontinued product."
+
+terms:
+  customer:
+    maps_to: customers
+    note: "A customer is a company. Count rows in customers."
+  client:
+    maps_to: customers
+  sales rep:
+    maps_to: employees
+    note: "Sales employees. Identify them by employee_id or title, never by name."
+  order line:
+    maps_to: order_details
+  discontinued:
+    maps_to: products
+    note: "discontinued = 1."
+  shipper:
+    maps_to: shippers

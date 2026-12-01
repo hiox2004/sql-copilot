@@ -1,0 +1,241 @@
+domain: hard_a
+items:
+  - id: hard_a_01
+    template: hard_a_t01
+    question: "How much monthly recurring revenue comes from each industry, in dollars? Only count subscriptions that are active or past due."
+    sql: "SELECT COALESCE(o.industry, 'unknown') AS industry, SUM(s.mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions s JOIN organizations o ON o.id = s.org_id WHERE s.status IN ('active', 'past_due') GROUP BY COALESCE(o.industry, 'unknown') ORDER BY mrr_dollars DESC, industry"
+    difficulty: medium
+    tags: [mrr, industry, join]
+    order_matters: false
+
+  - id: hard_a_02
+    template: hard_a_t02
+    question: "How many big accounts do we actively have in each country?"
+    sql: "SELECT o.country, COUNT(DISTINCT o.id) AS big_accounts FROM organizations o JOIN subscriptions s ON s.org_id = o.id WHERE s.plan_tier = 'enterprise' AND s.status = 'active' GROUP BY o.country ORDER BY big_accounts DESC, o.country"
+    difficulty: medium
+    tags: [enterprise, country, join]
+    order_matters: false
+
+  - id: hard_a_03
+    template: hard_a_t03
+    question: "How many subscriptions churned over the last 30 days, split by plan, and how much monthly revenue did we lose from them?"
+    sql: "SELECT plan_tier, COUNT(*) AS churned_subscriptions, SUM(mrr_cents) / 100.0 AS mrr_lost_dollars FROM subscriptions WHERE status = 'canceled' AND canceled_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '30 days' AND canceled_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY plan_tier ORDER BY plan_tier"
+    difficulty: medium
+    tags: [churn, mrr, time_window]
+    order_matters: false
+
+  - id: hard_a_04
+    template: hard_a_t04
+    question: "Within each paid plan (pro and enterprise), who are the five biggest paying accounts (active or past due) by MRR? Show the plan, account name and MRR in dollars."
+    sql: "WITH ranked AS (SELECT o.name AS org_name, s.plan_tier, s.mrr_cents, ROW_NUMBER() OVER (PARTITION BY s.plan_tier ORDER BY s.mrr_cents DESC, s.id) AS tier_rank FROM subscriptions s JOIN organizations o ON o.id = s.org_id WHERE s.status IN ('active', 'past_due') AND s.plan_tier IN ('pro', 'enterprise')) SELECT plan_tier, org_name, mrr_cents / 100.0 AS mrr_dollars FROM ranked WHERE tier_rank <= 5 ORDER BY plan_tier, tier_rank"
+    difficulty: hard
+    tags: [mrr, ranking, window]
+    order_matters: false
+
+  - id: hard_a_05
+    template: hard_a_t05
+    question: "How many new subscriptions started in each calendar month (label months as YYYY-MM), and by how many did each month's count go up or down compared with the month before?"
+    sql: "WITH monthly AS (SELECT date_trunc('month', started_at) AS month_start, COUNT(*) AS new_subscriptions FROM subscriptions GROUP BY 1) SELECT to_char(month_start, 'YYYY-MM') AS month, new_subscriptions, new_subscriptions - LAG(new_subscriptions) OVER (ORDER BY month_start) AS change_vs_prior_month FROM monthly ORDER BY month_start"
+    difficulty: hard
+    tags: [subscriptions, month_over_month, window]
+    order_matters: false
+
+  - id: hard_a_06
+    template: hard_a_t06
+    question: "For each full calendar month from June to October 2026, how much revenue did we collect in dollars, and by how many dollars did it change from the previous month (compare June with May)? Label months as YYYY-MM."
+    sql: "WITH monthly AS (SELECT date_trunc('month', paid_at AT TIME ZONE 'UTC') AS month_start, SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments WHERE status = 'succeeded' AND paid_at < TIMESTAMPTZ '2026-11-01 00:00:00+00' GROUP BY 1), with_prior AS (SELECT month_start, revenue_dollars, LAG(revenue_dollars) OVER (ORDER BY month_start) AS prior_revenue_dollars FROM monthly) SELECT to_char(month_start, 'YYYY-MM') AS month, revenue_dollars, revenue_dollars - prior_revenue_dollars AS change_dollars FROM with_prior WHERE month_start >= TIMESTAMP '2026-06-01' ORDER BY month_start"
+    difficulty: hard
+    tags: [revenue, month_over_month, window]
+    order_matters: false
+
+  - id: hard_a_07
+    template: hard_a_t07
+    question: "How much revenue in dollars did each country bring in over the last 90 days, and how many different customers made at least one successful payment in that period?"
+    sql: "WITH paid AS (SELECT o.org_id, p.amount_cents, p.paid_at FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.status = 'succeeded' UNION ALL SELECT s.org_id, p.amount_cents, p.paid_at FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN subscriptions s ON s.id = i.subscription_id WHERE p.status = 'succeeded') SELECT org.country, SUM(paid.amount_cents) / 100.0 AS revenue_dollars, COUNT(DISTINCT paid.org_id) AS paying_customers FROM paid JOIN organizations org ON org.id = paid.org_id WHERE paid.paid_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND paid.paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY org.country ORDER BY revenue_dollars DESC, org.country"
+    difficulty: hard
+    tags: [revenue, country, time_window, join]
+    order_matters: false
+
+  - id: hard_a_08
+    template: hard_a_t08
+    question: "Who are our five biggest customers by revenue so far this month, in dollars?"
+    sql: "WITH paid AS (SELECT o.org_id, p.amount_cents, p.paid_at FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.status = 'succeeded' UNION ALL SELECT s.org_id, p.amount_cents, p.paid_at FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN subscriptions s ON s.id = i.subscription_id WHERE p.status = 'succeeded') SELECT org.name AS customer, SUM(paid.amount_cents) / 100.0 AS revenue_dollars FROM paid JOIN organizations org ON org.id = paid.org_id WHERE paid.paid_at AT TIME ZONE 'UTC' >= date_trunc('month', TIMESTAMPTZ '2026-11-05 12:00:00+00' AT TIME ZONE 'UTC') AND paid.paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY org.id, org.name ORDER BY revenue_dollars DESC, org.id LIMIT 5"
+    difficulty: hard
+    tags: [revenue, ranking, time_window, join]
+    order_matters: true
+
+  - id: hard_a_09
+    template: hard_a_t09
+    question: "For each product category, how many paid orders included something from it, and how many units were sold in total?"
+    sql: "SELECT pr.category, COUNT(DISTINCT o.id) AS paid_orders, SUM(oi.quantity) AS units_sold FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products pr ON pr.id = oi.product_id WHERE o.status = 'paid' GROUP BY pr.category ORDER BY units_sold DESC, pr.category"
+    difficulty: medium
+    tags: [products, orders, join]
+    order_matters: false
+
+  - id: hard_a_10
+    template: hard_a_t10
+    question: "How many open or pending support tickets sit with each team, including tickets nobody has been assigned yet?"
+    sql: "SELECT COALESCE(a.team, 'unassigned') AS team, COUNT(*) AS open_tickets FROM support_tickets t LEFT JOIN support_agents a ON a.id = t.assigned_agent_id WHERE t.status IN ('open', 'pending') GROUP BY COALESCE(a.team, 'unassigned') ORDER BY open_tickets DESC, team"
+    difficulty: medium
+    tags: [support, join, backlog]
+    order_matters: false
+
+  - id: hard_a_11
+    template: hard_a_t11
+    question: "For each support team, what average satisfaction score did customers give, and how many surveys is each average based on?"
+    sql: "SELECT COALESCE(a.team, 'unassigned') AS team, COUNT(*) AS surveys, ROUND(AVG(c.score), 2) AS avg_score FROM csat_surveys c JOIN support_tickets t ON t.id = c.ticket_id LEFT JOIN support_agents a ON a.id = t.assigned_agent_id GROUP BY COALESCE(a.team, 'unassigned') ORDER BY team"
+    difficulty: medium
+    tags: [csat, support, join]
+    order_matters: false
+
+  - id: hard_a_12
+    template: hard_a_t12
+    question: "Which big accounts (enterprise, active or past due) have open or pending support tickets? Show how many and their MRR."
+    sql: "SELECT o.name AS org_name, mrr.mrr_dollars, tk.open_tickets FROM organizations o JOIN (SELECT org_id, SUM(mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions WHERE plan_tier = 'enterprise' AND status IN ('active', 'past_due') GROUP BY org_id) mrr ON mrr.org_id = o.id JOIN (SELECT org_id, COUNT(*) AS open_tickets FROM support_tickets WHERE status IN ('open', 'pending') GROUP BY org_id) tk ON tk.org_id = o.id ORDER BY tk.open_tickets DESC, o.id"
+    difficulty: hard
+    tags: [enterprise, support, mrr, join]
+    order_matters: false
+
+  - id: hard_a_13
+    template: hard_a_t13
+    question: "Which organizations had at least two different users log in successfully in the last 7 days, and how many such users did each have?"
+    sql: "SELECT o.name AS org_name, COUNT(DISTINCT u.id) AS active_users FROM organizations o JOIN users u ON u.org_id = o.id JOIN login_events l ON l.user_id = u.id WHERE l.success AND l.occurred_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '7 days' AND l.occurred_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY o.id, o.name HAVING COUNT(DISTINCT u.id) >= 2 ORDER BY active_users DESC, o.id"
+    difficulty: hard
+    tags: [logins, active_users, ranking, join]
+    order_matters: false
+
+  - id: hard_a_14
+    template: hard_a_t14
+    question: "List the IDs and names of customers with an active subscription where nobody has logged in successfully in the past 30 days."
+    sql: "SELECT o.id AS org_id, o.name AS org_name FROM organizations o WHERE EXISTS (SELECT 1 FROM subscriptions s WHERE s.org_id = o.id AND s.status = 'active') AND NOT EXISTS (SELECT 1 FROM users u JOIN login_events l ON l.user_id = u.id WHERE u.org_id = o.id AND l.success AND l.occurred_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '30 days' AND l.occurred_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00') ORDER BY o.id"
+    difficulty: hard
+    tags: [anti_join, logins, churn_risk]
+    order_matters: false
+
+  - id: hard_a_15
+    template: hard_a_t15
+    question: "List the IDs and names of customers with an active or past-due subscription (any plan, including free) that have never opened a support ticket."
+    sql: "SELECT o.id AS org_id, o.name AS org_name FROM organizations o WHERE EXISTS (SELECT 1 FROM subscriptions s WHERE s.org_id = o.id AND s.status IN ('active', 'past_due')) AND NOT EXISTS (SELECT 1 FROM support_tickets t WHERE t.org_id = o.id) ORDER BY o.id"
+    difficulty: medium
+    tags: [anti_join, support, subscriptions]
+    order_matters: false
+
+  - id: hard_a_16
+    template: hard_a_t16
+    question: "Which pro or enterprise subscriptions with status active or past due have had no paid invoice in the last 60 days? Show the subscription ID and the organization name."
+    sql: "SELECT s.id AS subscription_id, o.name AS org_name FROM subscriptions s JOIN organizations o ON o.id = s.org_id WHERE s.status IN ('active', 'past_due') AND s.plan_tier IN ('pro', 'enterprise') AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.subscription_id = s.id AND i.status = 'paid' AND i.paid_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '60 days' AND i.paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00') ORDER BY s.id"
+    difficulty: hard
+    tags: [anti_join, invoices, subscriptions]
+    order_matters: false
+
+  - id: hard_a_17
+    template: hard_a_t17
+    question: "List the names of big accounts (organizations with an active enterprise subscription) that have never had a refund on any of their payments."
+    sql: "SELECT o.name AS org_name FROM organizations o WHERE EXISTS (SELECT 1 FROM subscriptions s WHERE s.org_id = o.id AND s.plan_tier = 'enterprise' AND s.status = 'active') AND NOT EXISTS (SELECT 1 FROM refunds r JOIN payments p ON p.id = r.payment_id LEFT JOIN orders ord ON ord.id = p.order_id LEFT JOIN invoices inv ON inv.id = p.invoice_id LEFT JOIN subscriptions s2 ON s2.id = inv.subscription_id WHERE COALESCE(ord.org_id, s2.org_id) = o.id) ORDER BY o.id"
+    difficulty: hard
+    tags: [anti_join, refunds, enterprise]
+    order_matters: false
+
+  - id: hard_a_18
+    template: hard_a_t18
+    question: "List the IDs of users who have no login attempts recorded at all, successful or failed."
+    sql: "SELECT u.id AS user_id FROM users u WHERE NOT EXISTS (SELECT 1 FROM login_events l WHERE l.user_id = u.id) ORDER BY u.id"
+    difficulty: medium
+    tags: [anti_join, logins, users]
+    order_matters: false
+
+  - id: hard_a_19
+    template: hard_a_t19
+    question: "For each payment method, show the number of payment attempts in the last 90 days and the percentage of them that failed. Ignore methods with fewer than 20 attempts."
+    sql: "SELECT method, COUNT(*) AS attempts, ROUND(100.0 * SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) / COUNT(*), 1) AS failure_pct FROM payments WHERE paid_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY method HAVING COUNT(*) >= 20 ORDER BY failure_pct DESC, method"
+    difficulty: hard
+    tags: [payments, failure_rate, having]
+    order_matters: false
+
+  - id: hard_a_20
+    template: hard_a_t20
+    question: "Which plans have had more than 10% of all subscriptions ever started on them end in cancellation? Show each plan, how many subscriptions it has had in total, and the canceled percentage."
+    sql: "SELECT plan_tier, COUNT(*) AS subscriptions_ever, ROUND(100.0 * SUM(CASE WHEN status = 'canceled' THEN 1 ELSE 0 END) / COUNT(*), 1) AS canceled_pct FROM subscriptions GROUP BY plan_tier HAVING 100.0 * SUM(CASE WHEN status = 'canceled' THEN 1 ELSE 0 END) / COUNT(*) > 10 ORDER BY canceled_pct DESC, plan_tier"
+    difficulty: hard
+    tags: [churn, ratio, having]
+    order_matters: false
+
+  - id: hard_a_21
+    template: hard_a_t21
+    question: "Which countries have at least three customers with an active or past-due subscription? For each, show that number of customers and the percentage of our total MRR it accounts for."
+    sql: "SELECT o.country, COUNT(DISTINCT o.id) AS paying_customers, ROUND(100.0 * SUM(s.mrr_cents) / (SELECT SUM(mrr_cents) FROM subscriptions WHERE status IN ('active', 'past_due')), 1) AS share_of_mrr_pct FROM organizations o JOIN subscriptions s ON s.org_id = o.id WHERE s.status IN ('active', 'past_due') GROUP BY o.country HAVING COUNT(DISTINCT o.id) >= 3 ORDER BY share_of_mrr_pct DESC, o.country"
+    difficulty: hard
+    tags: [mrr, percentage, having]
+    order_matters: false
+
+  - id: hard_a_22
+    template: hard_a_t22
+    question: "For each priority level with at least five open or pending tickets, show the number of such tickets and the percentage of them that are billing issues."
+    sql: "SELECT priority, COUNT(*) AS open_tickets, ROUND(100.0 * SUM(CASE WHEN category = 'billing' THEN 1 ELSE 0 END) / COUNT(*), 1) AS billing_pct FROM support_tickets WHERE status IN ('open', 'pending') GROUP BY priority HAVING COUNT(*) >= 5 ORDER BY billing_pct DESC, priority"
+    difficulty: medium
+    tags: [support, percentage, having]
+    order_matters: false
+
+  - id: hard_a_23
+    template: hard_a_t23
+    question: "Which support agents with ten or more assigned tickets have resolved or closed at least 75% of them? Show the agent ID and that percentage."
+    sql: "SELECT a.id AS agent_id, ROUND(100.0 * SUM(CASE WHEN t.status IN ('resolved', 'closed') THEN 1 ELSE 0 END) / COUNT(*), 1) AS resolved_pct FROM support_agents a JOIN support_tickets t ON t.assigned_agent_id = a.id GROUP BY a.id HAVING COUNT(*) >= 10 AND 100.0 * SUM(CASE WHEN t.status IN ('resolved', 'closed') THEN 1 ELSE 0 END) / COUNT(*) >= 75 ORDER BY resolved_pct DESC, a.id"
+    difficulty: hard
+    tags: [support, agents, having]
+    order_matters: false
+
+  - id: hard_a_24
+    template: hard_a_t24
+    question: "Who are the top two agents on each support team by tickets resolved in the last 90 days? Show the team, each agent's rank within the team (1 or 2), the agent ID and the number resolved."
+    sql: "WITH ranked AS (SELECT a.team, a.id AS agent_id, COUNT(*) AS resolved_last_90, ROW_NUMBER() OVER (PARTITION BY a.team ORDER BY COUNT(*) DESC, a.id) AS team_rank FROM support_agents a JOIN support_tickets t ON t.assigned_agent_id = a.id WHERE t.status IN ('resolved', 'closed') AND t.resolved_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND t.resolved_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY a.id, a.team) SELECT team, team_rank, agent_id, resolved_last_90 FROM ranked WHERE team_rank <= 2 ORDER BY team, team_rank"
+    difficulty: hard
+    tags: [support, ranking, window]
+    order_matters: false
+
+  - id: hard_a_25
+    template: hard_a_t25
+    question: "In each country, which two customers brought in the most revenue over the last 90 days? Show the country, their rank (1 or 2), the customer name and the revenue in dollars."
+    sql: "WITH paid AS (SELECT o.org_id, p.amount_cents, p.paid_at FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.status = 'succeeded' UNION ALL SELECT s.org_id, p.amount_cents, p.paid_at FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN subscriptions s ON s.id = i.subscription_id WHERE p.status = 'succeeded'), per_org AS (SELECT org.country, org.id AS org_id, org.name AS org_name, SUM(paid.amount_cents) / 100.0 AS revenue_dollars FROM paid JOIN organizations org ON org.id = paid.org_id WHERE paid.paid_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND paid.paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY org.country, org.id, org.name), ranked AS (SELECT country, org_id, org_name, revenue_dollars, ROW_NUMBER() OVER (PARTITION BY country ORDER BY revenue_dollars DESC, org_id) AS country_rank FROM per_org) SELECT country, country_rank, org_name, revenue_dollars FROM ranked WHERE country_rank <= 2 ORDER BY country, country_rank"
+    difficulty: hard
+    tags: [revenue, ranking, window, join]
+    order_matters: false
+
+  - id: hard_a_26
+    template: hard_a_t26
+    question: "For each support team, what percentage of the team's resolved or closed tickets did each agent handle? Show the team, agent ID, the agent's number of such tickets and the percentage."
+    sql: "SELECT a.team, a.id AS agent_id, COUNT(*) AS resolved_tickets, ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (PARTITION BY a.team), 1) AS share_of_team_pct FROM support_agents a JOIN support_tickets t ON t.assigned_agent_id = a.id WHERE t.status IN ('resolved', 'closed') GROUP BY a.id, a.team ORDER BY a.team, share_of_team_pct DESC, a.id"
+    difficulty: hard
+    tags: [support, share, window]
+    order_matters: false
+
+  - id: hard_a_27
+    template: hard_a_t27
+    question: "How many refunds did we issue in the last 90 days for each reason, and how many dollars did each reason cost?"
+    sql: "SELECT reason, COUNT(*) AS refund_count, SUM(amount_cents) / 100.0 AS refunded_dollars FROM refunds WHERE refunded_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND refunded_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY reason ORDER BY refunded_dollars DESC, reason"
+    difficulty: medium
+    tags: [refunds, time_window]
+    order_matters: false
+
+  - id: hard_a_28
+    template: hard_a_t28
+    question: "How many new subscriptions started this month on each plan?"
+    sql: "SELECT plan_tier, COUNT(*) AS new_subscriptions FROM subscriptions WHERE started_at AT TIME ZONE 'UTC' >= date_trunc('month', TIMESTAMPTZ '2026-11-05 12:00:00+00' AT TIME ZONE 'UTC') AND started_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY plan_tier ORDER BY plan_tier"
+    difficulty: medium
+    tags: [subscriptions, time_window, mrr]
+    order_matters: false
+
+  - id: hard_a_29
+    template: hard_a_t29
+    question: "How many support tickets came in over the last 30 days, by category?"
+    sql: "SELECT category, COUNT(*) AS tickets_opened FROM support_tickets WHERE created_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '30 days' AND created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY category ORDER BY tickets_opened DESC, category"
+    difficulty: medium
+    tags: [support, time_window]
+    order_matters: false
+
+  - id: hard_a_30
+    template: hard_a_t30
+    question: "For tickets resolved in the last 30 days, how many were resolved and what was the average number of hours from opening to resolution, by priority?"
+    sql: "SELECT priority, COUNT(*) AS resolved_tickets, ROUND(AVG(EXTRACT(EPOCH FROM (resolved_at - created_at)) / 3600.0), 1) AS avg_hours_to_resolve FROM support_tickets WHERE status IN ('resolved', 'closed') AND resolved_at IS NOT NULL AND resolved_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '30 days' AND resolved_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY priority ORDER BY priority"
+    difficulty: hard
+    tags: [support, time_window, averages]
+    order_matters: false

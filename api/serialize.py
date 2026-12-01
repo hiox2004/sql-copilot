@@ -37,7 +37,8 @@ def answer_to_json(answer: Any) -> dict[str, Any]:
     """Serialise a pipeline Answer dataclass to a JSON-safe dict.
 
     The trust fields are grouped as `trust: {state, reasons, agreement}`; `clarification` stays at
-    the top level (None unless the question needs a definition first).
+    the top level (None unless the question needs a definition first). `explanation` is a list of
+    plain-English lines about the final SQL (empty for refusals and failed answers).
     """
     payload = to_jsonable(dataclasses.asdict(answer))
     payload["trust"] = {
@@ -45,4 +46,12 @@ def answer_to_json(answer: Any) -> dict[str, Any]:
         "reasons": payload.pop("trust_reasons"),
         "agreement": payload.pop("agreement"),
     }
+    # A refusal (the model said no, or wrote a placeholder) has no SQL, no rows and trust "none".
+    payload["refused"] = bool(payload.get("refused"))
+    payload["reason"] = payload.get("reason") or None
+    # Plain-English lines for the final SQL (always a list; empty when there is no query).
+    payload["explanation"] = [str(line) for line in payload.get("explanation") or []]
+    if payload["refused"]:
+        payload["trust"] = {"state": "none", "reasons": [], "agreement": None}
+        payload["explanation"] = []
     return payload

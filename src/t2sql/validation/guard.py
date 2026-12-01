@@ -141,7 +141,7 @@ def _check_tables(
         in_system_schema = bool(table.db) and table.db.lower() in policy.system_schemas
         if in_system_schema or name.startswith(policy.system_table_prefixes):
             raise GuardViolation("system_table", f"system table {name!r} is not allowed")
-        if name in cte_names and not table.db:
+        if name in cte_names and not table.db and name in _cte_names_visible(table):
             continue  # a reference to a WITH ... AS name, not a real table
         if table.db and table.db.lower() != policy.default_schema:
             raise GuardViolation("unknown_schema", f"schema {table.db!r} is not allowed")
@@ -157,6 +157,35 @@ def _check_tables(
     return scope
 
 
+def _cte_names_visible(table: exp.Table) -> set[str]:
+    """WITH names a bare table name can refer to at this spot (Postgres scoping rules).
+
+    A name inside a WITH ... AS body refers to an earlier CTE of the same WITH only, or to any CTE
+    of it under WITH RECURSIVE. Anywhere else in a statement that owns a WITH, any of its CTEs is
+    visible. Outside those, the name is a real table. A CTE that shadows a real table name
+    (WITH users AS (SELECT email FROM users)) therefore still reads the real table, and the
+    dictionary and PII checks apply to it.
+    """
+    names: set[str] = set()
+    prev: exp.Expression = table
+    anc = table.parent
+    while anc is not None:
+        if isinstance(anc, exp.CTE) and isinstance(anc.parent, exp.With):
+            with_node = anc.parent
+            siblings = list(with_node.expressions)
+            if with_node.args.get("recursive"):
+                visible = siblings
+            else:
+                position = next(i for i, c in enumerate(siblings) if c is anc)
+                visible = siblings[:position]
+            names |= {c.alias_or_name.lower() for c in visible}
+        owner_with = anc.args.get("with_") or anc.args.get("with")  # sqlglot names it either way
+        if isinstance(owner_with, exp.With) and owner_with is not prev:
+            names |= {c.alias_or_name.lower() for c in owner_with.expressions}
+        prev, anc = anc, anc.parent
+    return names
+
+
 def _check_pii(
     tree: exp.Expression, scope: dict[str, str], blocked: set[tuple[str, str]]
 ) -> None:
@@ -166,6 +195,14 @@ def _check_pii(
     blocked_here = {(t, c) for t, c in blocked if t in tables_in_query}
     if not blocked_here:
         return
+    blocked_names_here = {c for _, c in blocked_here}
+    # JOIN ... USING (email) matches on the column without naming it in a Column node.
+    for join in tree.find_all(exp.Join):
+        for using in join.args.get("using") or []:
+            if isinstance(using, exp.Expression) and using.name.lower() in blocked_names_here:
+                raise GuardViolation(
+                    "pii_column", f"JOIN ... USING ({using.name.lower()}) matches personal data"
+                )
 
     for star in tree.find_all(exp.Star):
         if isinstance(star.parent, exp.Count):

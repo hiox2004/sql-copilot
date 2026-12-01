@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from t2sql.dialects.postgres import PostgresDialect
-from t2sql.feedback.promote import PINNED_TODAY, promote, system_text, to_example_row
+from t2sql.feedback.promote import promote, system_text, to_example_row
 from t2sql.feedback.store import make_record
 
 NOW = datetime(2026, 11, 20, 9, 30, tzinfo=UTC)
@@ -56,9 +56,15 @@ def _rec(
     return replace(rec, reviewed=reviewed, reviewed_at=REVIEWED_AT if reviewed else None)
 
 
-def _run(records, *, run=None, golden=(), existing=()):
+SAAS_REF = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
+NORTHWIND_REF = datetime(1998, 5, 7, 0, 0, tzinfo=UTC)
+
+
+def _run(records, *, run=None, golden=(), existing=(), ref_now=SAAS_REF):
     run = run or FakeRun()
-    return promote(records, FakeDictionary(), PostgresDialect(), run, golden, existing)
+    return promote(
+        records, FakeDictionary(), PostgresDialect(), run, golden, existing, ref_now=ref_now
+    )
 
 
 def _reasons(rejected):
@@ -90,9 +96,23 @@ def test_row_matches_training_row_shape_keys():
     assert set(row["messages"][0]) == {"role", "content"}
 
 
+def test_promote_requires_ref_now():
+    import pytest
+
+    with pytest.raises(TypeError):
+        promote([_rec()], FakeDictionary(), PostgresDialect(), FakeRun(), [], [])
+
+
+def test_promoted_row_carries_the_records_own_reference_date():
+    rows, rejected = _run([_rec()], ref_now=NORTHWIND_REF)
+    assert rejected == []
+    system = rows[0]["messages"][0]["content"]
+    assert "Today is 1998-05-07 00:00 UTC." in system
+    assert "2026-11-05" not in system
+
+
 def test_system_text_carries_the_pinned_date_like_examples_b1():
     text = system_text()
-    assert PINNED_TODAY == "2026-11-05 12:00 UTC"
     assert "Today is 2026-11-05 12:00 UTC." in text
     assert "TIMESTAMPTZ '2026-11-05 12:00:00+00'" in text
     assert "{today" not in text

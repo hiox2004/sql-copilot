@@ -1,0 +1,217 @@
+domain: hard_b
+items:
+  - id: hard_b_01
+    template: hard_b_t01
+    question: "Per plan tier, how many distinct users logged in successfully in the last 7 days, counting only organizations whose subscription is active or past due (free plan included)?"
+    sql: "SELECT s.plan_tier, COUNT(DISTINCT u.id) AS active_users FROM users u JOIN login_events le ON le.user_id = u.id AND le.success AND le.occurred_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '7 days' AND le.occurred_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' JOIN subscriptions s ON s.org_id = u.org_id AND s.status IN ('active', 'past_due') GROUP BY s.plan_tier ORDER BY s.plan_tier"
+    difficulty: hard
+    tags: [active_users, plan_tier, multi_join, aggregation, time_window]
+    order_matters: false
+
+  - id: hard_b_02
+    template: hard_b_t02
+    question: "Which organizations have five or more users but fewer than a third of those users logged in successfully in the last 30 days? Show the name, the number of users and the number who logged in."
+    sql: "SELECT o.name AS organization_name, COUNT(DISTINCT u.id) AS total_users, COUNT(DISTINCT le.user_id) AS users_logged_in_30d FROM organizations o JOIN users u ON u.org_id = o.id LEFT JOIN login_events le ON le.user_id = u.id AND le.success AND le.occurred_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '30 days' AND le.occurred_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY o.id, o.name HAVING COUNT(DISTINCT u.id) >= 5 AND COUNT(DISTINCT le.user_id) * 3 < COUNT(DISTINCT u.id) ORDER BY organization_name, o.id"
+    difficulty: hard
+    tags: [engagement, having, ratio, time_window]
+    order_matters: false
+
+  - id: hard_b_06
+    template: hard_b_t06
+    question: "Which customers with an active subscription have not opened any support ticket in the last 90 days? List their names."
+    sql: "SELECT o.name AS organization_name FROM organizations o WHERE EXISTS (SELECT 1 FROM subscriptions s WHERE s.org_id = o.id AND s.status = 'active') AND NOT EXISTS (SELECT 1 FROM support_tickets t WHERE t.org_id = o.id AND t.created_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND t.created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00') ORDER BY organization_name, o.id"
+    difficulty: hard
+    tags: [support, anti_join, time_window, cross_domain]
+    order_matters: false
+
+  - id: hard_b_07
+    template: hard_b_t07
+    question: "For each sales rep (show rep ID and region), how much MRR in dollars comes from the accounts they won, counting only accounts whose subscription is active or past due?"
+    sql: "WITH won_orgs AS (SELECT DISTINCT o.rep_id, l.converted_org_id AS org_id FROM opportunities o JOIN leads l ON l.id = o.lead_id WHERE o.stage = 'won' AND l.converted_org_id IS NOT NULL) SELECT w.rep_id, sr.region, ROUND(SUM(s.mrr_cents) / 100.0, 2) AS mrr_dollars FROM won_orgs w JOIN sales_reps sr ON sr.id = w.rep_id JOIN subscriptions s ON s.org_id = w.org_id AND s.status IN ('active', 'past_due') GROUP BY w.rep_id, sr.region ORDER BY mrr_dollars DESC, w.rep_id"
+    difficulty: hard
+    tags: [mrr, sales, multi_join, cross_domain, aggregation]
+    order_matters: false
+
+  - id: hard_b_08
+    template: hard_b_t08
+    question: "For each sales region, how many customers did our reps convert through won deals, and how many of those now have an active enterprise subscription?"
+    sql: "WITH won_orgs AS (SELECT DISTINCT o.rep_id, l.converted_org_id AS org_id FROM opportunities o JOIN leads l ON l.id = o.lead_id WHERE o.stage = 'won' AND l.converted_org_id IS NOT NULL) SELECT sr.region, COUNT(*) AS converted_accounts, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM subscriptions s WHERE s.org_id = w.org_id AND s.plan_tier = 'enterprise' AND s.status = 'active')) AS enterprise_accounts FROM won_orgs w JOIN sales_reps sr ON sr.id = w.rep_id GROUP BY sr.region ORDER BY sr.region"
+    difficulty: hard
+    tags: [big_accounts, sales, multi_join, cross_domain, aggregation]
+    order_matters: false
+
+  - id: hard_b_09
+    template: hard_b_t09
+    question: "For each sales rep (show rep ID and region), what is the total all-time revenue in dollars from customers they won, and how many such customers are there?"
+    sql: "WITH won_orgs AS (SELECT DISTINCT o.rep_id, l.converted_org_id AS org_id FROM opportunities o JOIN leads l ON l.id = o.lead_id WHERE o.stage = 'won' AND l.converted_org_id IS NOT NULL), org_pay AS (SELECT ord.org_id, p.amount_cents FROM payments p JOIN orders ord ON ord.id = p.order_id WHERE p.status = 'succeeded' UNION ALL SELECT s.org_id, p.amount_cents FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN subscriptions s ON s.id = i.subscription_id WHERE p.status = 'succeeded') SELECT w.rep_id, sr.region, ROUND(SUM(op.amount_cents) / 100.0, 2) AS revenue_dollars, COUNT(DISTINCT w.org_id) AS accounts FROM won_orgs w JOIN sales_reps sr ON sr.id = w.rep_id JOIN org_pay op ON op.org_id = w.org_id GROUP BY w.rep_id, sr.region ORDER BY revenue_dollars DESC, w.rep_id"
+    difficulty: hard
+    tags: [revenue, sales, multi_join, cross_domain, aggregation]
+    order_matters: false
+
+  - id: hard_b_10
+    template: hard_b_t10
+    question: "For each sales region with at least five closed (won or lost) deals, show the number of closed deals and the win rate as a percentage."
+    sql: "SELECT sr.region, COUNT(*) AS closed_deals, ROUND(100.0 * COUNT(*) FILTER (WHERE o.stage = 'won') / COUNT(*), 1) AS win_rate_pct FROM opportunities o JOIN sales_reps sr ON sr.id = o.rep_id WHERE o.stage IN ('won', 'lost') GROUP BY sr.region HAVING COUNT(*) >= 5 ORDER BY sr.region"
+    difficulty: hard
+    tags: [win_rate, having, ratio, sales]
+    order_matters: false
+
+  - id: hard_b_11
+    template: hard_b_t11
+    question: "For each sales rep, show the rep ID, region, the ID and dollar value of their biggest won deal, and the average value of their won deals in dollars. Show the top ten reps by biggest deal."
+    sql: "WITH won AS (SELECT rep_id, id AS opportunity_id, amount_cents, AVG(amount_cents) OVER (PARTITION BY rep_id) AS avg_won_cents, ROW_NUMBER() OVER (PARTITION BY rep_id ORDER BY amount_cents DESC, id) AS rn FROM opportunities WHERE stage = 'won') SELECT sr.id AS rep_id, sr.region, w.opportunity_id, ROUND(w.amount_cents / 100.0, 2) AS largest_deal_dollars, ROUND(w.avg_won_cents / 100.0, 2) AS avg_won_dollars FROM won w JOIN sales_reps sr ON sr.id = w.rep_id WHERE w.rn = 1 ORDER BY largest_deal_dollars DESC, sr.id LIMIT 10"
+    difficulty: hard
+    tags: [window_function, top_n, sales]
+    order_matters: true
+
+  - id: hard_b_12
+    template: hard_b_t12
+    question: "For each sales region, how many sales reps have not won any deal in the last 90 days? Include regions where that number is zero."
+    sql: "SELECT sr.region, COUNT(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM opportunities o WHERE o.rep_id = sr.id AND o.stage = 'won' AND o.closed_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND o.closed_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00')) AS reps_without_recent_win FROM sales_reps sr GROUP BY sr.region ORDER BY sr.region"
+    difficulty: hard
+    tags: [anti_join, sales, aggregation]
+    order_matters: false
+
+  - id: hard_b_13
+    template: hard_b_t13
+    question: "List the lead IDs and company names of leads with status qualified that have no email events of any kind."
+    sql: "SELECT l.id AS lead_id, l.company_name FROM leads l WHERE l.status = 'qualified' AND NOT EXISTS (SELECT 1 FROM email_events e WHERE e.lead_id = l.id) ORDER BY l.id"
+    difficulty: hard
+    tags: [leads, email, anti_join]
+    order_matters: false
+
+  - id: hard_b_14
+    template: hard_b_t14
+    question: "Which marketing campaigns have not brought in a single new lead in the last 180 days? Show the campaign name, channel and budget in dollars."
+    sql: "SELECT c.name AS campaign_name, c.channel, c.budget_cents / 100.0 AS budget_dollars FROM campaigns c WHERE NOT EXISTS (SELECT 1 FROM leads l WHERE l.campaign_id = c.id AND l.created_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '180 days' AND l.created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00') ORDER BY budget_dollars DESC, c.id"
+    difficulty: hard
+    tags: [campaigns, anti_join, marketing]
+    order_matters: false
+
+  - id: hard_b_15
+    template: hard_b_t15
+    question: "For each marketing channel, which single campaign brought in the most leads, and how many leads was that?"
+    sql: "WITH per AS (SELECT c.id AS campaign_id, c.name, c.channel, COUNT(l.id) AS lead_count FROM campaigns c LEFT JOIN leads l ON l.campaign_id = c.id GROUP BY c.id, c.name, c.channel), ranked AS (SELECT per.*, ROW_NUMBER() OVER (PARTITION BY channel ORDER BY lead_count DESC, campaign_id) AS rn FROM per) SELECT channel, name AS campaign_name, lead_count FROM ranked WHERE rn = 1 ORDER BY channel"
+    difficulty: hard
+    tags: [campaigns, window_function, top_n]
+    order_matters: false
+
+  - id: hard_b_16
+    template: hard_b_t16
+    question: "For each department, how many current employees were hired in the last 12 months, how many current employees are there in total, and what percentage of current staff are those recent hires?"
+    sql: "SELECT d.name AS department, COUNT(*) FILTER (WHERE e.hired_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '12 months' AND e.hired_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00') AS recent_hires_still_here, COUNT(*) AS current_staff, ROUND(100.0 * COUNT(*) FILTER (WHERE e.hired_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '12 months' AND e.hired_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00') / COUNT(*), 1) AS recent_share_pct FROM departments d JOIN employees e ON e.department_id = d.id AND e.terminated_at IS NULL GROUP BY d.id, d.name ORDER BY d.name"
+    difficulty: hard
+    tags: [headcount, ratio, time_window, hr]
+    order_matters: false
+
+  - id: hard_b_17
+    template: hard_b_t17
+    question: "Which departments filed more than three expense claims in the last 90 days? Show the number of claims and the dollars of those claims that were approved or paid."
+    sql: "SELECT d.name AS department, COUNT(er.id) AS claims, ROUND(SUM(er.amount_cents) FILTER (WHERE er.status IN ('approved', 'paid')) / 100.0, 2) AS approved_or_paid_dollars FROM expense_reports er JOIN employees e ON e.id = er.employee_id JOIN departments d ON d.id = e.department_id WHERE er.submitted_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND er.submitted_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY d.id, d.name HAVING COUNT(er.id) > 3 ORDER BY approved_or_paid_dollars DESC NULLS LAST, d.id"
+    difficulty: hard
+    tags: [expenses, having, time_window, hr]
+    order_matters: false
+
+  - id: hard_b_18
+    template: hard_b_t18
+    question: "For each sales rep, how many deals (opportunities) were created in each full quarter of 2026 so far (Q1 to Q3, labeled like 2026-Q1), and what was the change from the previous quarter?"
+    sql: "WITH q AS (SELECT rep_id, date_trunc('quarter', created_at AT TIME ZONE 'UTC') AS quarter_start, COUNT(*) AS opps FROM opportunities WHERE created_at >= TIMESTAMPTZ '2026-01-01 00:00:00+00' AND created_at < TIMESTAMPTZ '2026-10-01 00:00:00+00' GROUP BY rep_id, date_trunc('quarter', created_at AT TIME ZONE 'UTC')) SELECT rep_id, to_char(quarter_start, 'YYYY-\"Q\"Q') AS quarter, opps, opps - LAG(opps) OVER (PARTITION BY rep_id ORDER BY quarter_start) AS change_vs_prior_quarter FROM q ORDER BY rep_id, quarter_start"
+    difficulty: hard
+    tags: [window_function, lag, sales, time_window]
+    order_matters: false
+
+  - id: hard_b_19
+    template: hard_b_t19
+    question: "For each marketing channel with at least five leads, show the number of leads, how many converted, and the conversion rate as a percentage."
+    sql: "SELECT c.channel, COUNT(l.id) AS leads, COUNT(l.id) FILTER (WHERE l.status = 'converted') AS converted_leads, ROUND(100.0 * COUNT(l.id) FILTER (WHERE l.status = 'converted') / COUNT(l.id), 1) AS conversion_pct FROM leads l JOIN campaigns c ON c.id = l.campaign_id GROUP BY c.channel HAVING COUNT(l.id) >= 5 ORDER BY conversion_pct DESC, c.channel"
+    difficulty: hard
+    tags: [conversion, having, ratio, marketing]
+    order_matters: false
+
+  - id: hard_b_20
+    template: hard_b_t20
+    question: "What percentage of expense claims in each category were rejected?"
+    sql: "SELECT category, ROUND(100.0 * COUNT(*) FILTER (WHERE status = 'rejected') / COUNT(*), 1) AS rejected_pct FROM expense_reports GROUP BY category ORDER BY category"
+    difficulty: medium
+    tags: [expenses, ratio]
+    order_matters: false
+
+  - id: hard_b_21
+    template: hard_b_t21
+    question: "How many people hired since 1 January 2026 are still employed with us today?"
+    sql: "SELECT COUNT(*) AS recent_hires_still_here FROM employees WHERE hired_at >= TIMESTAMPTZ '2026-01-01 00:00:00+00' AND hired_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' AND terminated_at IS NULL"
+    difficulty: medium
+    tags: [headcount, time_window]
+    order_matters: false
+
+  - id: hard_b_22
+    template: hard_b_t22
+    question: "Of the deals created in the last 90 days, what percentage have already been won, and how many deals is that based on?"
+    sql: "SELECT ROUND(100.0 * COUNT(*) FILTER (WHERE stage = 'won') / COUNT(*), 1) AS won_pct, COUNT(*) AS deals FROM opportunities WHERE created_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'"
+    difficulty: hard
+    tags: [pipeline, ratio, time_window]
+    order_matters: false
+
+  - id: hard_b_23
+    template: hard_b_t23
+    question: "How many units from each product category did big accounts (organizations with an active enterprise subscription) buy in paid orders?"
+    sql: "SELECT p.category, SUM(oi.quantity) AS units FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id WHERE o.status = 'paid' AND EXISTS (SELECT 1 FROM subscriptions s WHERE s.org_id = o.org_id AND s.plan_tier = 'enterprise' AND s.status = 'active') GROUP BY p.category ORDER BY units DESC, p.category"
+    difficulty: hard
+    tags: [products, enterprise, multi_join, cross_domain, aggregation]
+    order_matters: false
+
+  - id: hard_b_24
+    template: hard_b_t24
+    question: "Which organizations placed more than three paid orders in the last 90 days and also have more than one open ticket (status open or pending)? Show the name, paid orders and open tickets."
+    sql: "WITH po AS (SELECT org_id, COUNT(*) AS paid_orders FROM orders WHERE status = 'paid' AND created_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '90 days' AND created_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY org_id HAVING COUNT(*) > 3), ot AS (SELECT org_id, COUNT(*) AS open_tickets FROM support_tickets WHERE status IN ('open', 'pending') GROUP BY org_id HAVING COUNT(*) > 1) SELECT o.name AS organization_name, po.paid_orders, ot.open_tickets FROM po JOIN ot ON ot.org_id = po.org_id JOIN organizations o ON o.id = po.org_id ORDER BY ot.open_tickets DESC, organization_name, o.id"
+    difficulty: hard
+    tags: [orders, support, having, cross_domain]
+    order_matters: false
+
+  - id: hard_b_25
+    template: hard_b_t25
+    question: "How much money came in over the last seven days compared with the seven days before that, in dollars?"
+    sql: "SELECT ROUND(SUM(amount_cents) FILTER (WHERE paid_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '7 days' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00') / 100.0, 2) AS last_7_days_dollars, ROUND(SUM(amount_cents) FILTER (WHERE paid_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '14 days' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '7 days') / 100.0, 2) AS prior_7_days_dollars FROM payments WHERE status = 'succeeded' AND paid_at > TIMESTAMPTZ '2026-11-05 12:00:00+00' - interval '14 days' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'"
+    difficulty: medium
+    tags: [revenue, time_window]
+    order_matters: false
+
+  - id: hard_b_26
+    template: hard_b_t26
+    question: "Month by month (label months as YYYY-MM, include the current month so far), how much revenue did we collect in dollars, and by how many dollars was each month higher or lower than the one before?"
+    sql: "WITH m AS (SELECT date_trunc('month', paid_at AT TIME ZONE 'UTC') AS month_start, SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments WHERE status = 'succeeded' AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY date_trunc('month', paid_at AT TIME ZONE 'UTC')) SELECT to_char(month_start, 'YYYY-MM') AS month, ROUND(revenue_dollars, 2) AS revenue_dollars, ROUND(revenue_dollars - LAG(revenue_dollars) OVER (ORDER BY month_start), 2) AS change_vs_prior_month FROM m ORDER BY month_start"
+    difficulty: hard
+    tags: [revenue, window_function, lag, time_window]
+    order_matters: false
+
+  - id: hard_b_27
+    template: hard_b_t27
+    question: "Which customers came from a converted sales lead but now have no active or past-due subscription? List their names."
+    sql: "SELECT o.name AS organization_name FROM organizations o WHERE EXISTS (SELECT 1 FROM leads l WHERE l.converted_org_id = o.id) AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.org_id = o.id AND s.status IN ('active', 'past_due')) ORDER BY organization_name, o.id"
+    difficulty: hard
+    tags: [leads, subscriptions, anti_join, cross_domain]
+    order_matters: false
+
+  - id: hard_b_28
+    template: hard_b_t28
+    question: "Which product features were used by at least five different customers in the last 30 days? Show the feature name, number of customers and total event count."
+    sql: "SELECT f.name AS feature_name, COUNT(DISTINCT fu.org_id) AS orgs_using, SUM(fu.event_count) AS total_events FROM feature_usage_daily fu JOIN features f ON f.id = fu.feature_id WHERE fu.usage_date > DATE '2026-11-05' - 30 AND fu.usage_date <= DATE '2026-11-05' GROUP BY f.id, f.name HAVING COUNT(DISTINCT fu.org_id) >= 5 ORDER BY total_events DESC, f.id"
+    difficulty: hard
+    tags: [feature_usage, having, time_window]
+    order_matters: false
+
+  - id: hard_b_29
+    template: hard_b_t29
+    question: "In each sales region, which rep has won the most deals so far in 2026, and how many deals did they win?"
+    sql: "WITH wins AS (SELECT sr.region, sr.id AS rep_id, COUNT(*) AS won_deals FROM opportunities o JOIN sales_reps sr ON sr.id = o.rep_id WHERE o.stage = 'won' AND o.closed_at >= TIMESTAMPTZ '2026-01-01 00:00:00+00' AND o.closed_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00' GROUP BY sr.region, sr.id), r AS (SELECT wins.*, ROW_NUMBER() OVER (PARTITION BY region ORDER BY won_deals DESC, rep_id) AS rn FROM wins) SELECT region, rep_id, won_deals FROM r WHERE rn = 1 ORDER BY region"
+    difficulty: hard
+    tags: [window_function, top_n, sales, time_window]
+    order_matters: false
+
+  - id: hard_b_30
+    template: hard_b_t30
+    question: "Which departments have had at least one person leave? Show the department, the number who left, the total number of people ever employed there, and the percentage who left."
+    sql: "SELECT d.name AS department, COUNT(*) FILTER (WHERE e.terminated_at IS NOT NULL) AS people_left, COUNT(*) AS total_staff, ROUND(100.0 * COUNT(*) FILTER (WHERE e.terminated_at IS NOT NULL) / COUNT(*), 1) AS left_pct FROM departments d JOIN employees e ON e.department_id = d.id GROUP BY d.id, d.name HAVING COUNT(*) FILTER (WHERE e.terminated_at IS NOT NULL) >= 1 ORDER BY left_pct DESC, d.id"
+    difficulty: hard
+    tags: [attrition, having, ratio, hr]
+    order_matters: false

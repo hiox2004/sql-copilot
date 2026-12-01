@@ -538,24 +538,33 @@ metrics:
     sql: "SELECT SUM(mrr_cents) / 100.0 AS mrr_dollars FROM subscriptions WHERE status IN ('active', 'past_due')"
     owner: meherlktalluri
     rationale: "Agreed 2026-11-05: trialing and canceled are not paying; past_due still counts."
+    match:
+      synonyms: "recurring revenue subscription monthly arr"
 
   active_customers:
     description: "Number of organizations with an active subscription."
     sql: "SELECT COUNT(DISTINCT org_id) AS active_customers FROM subscriptions WHERE status = 'active'"
     owner: meherlktalluri
     rationale: "A customer is an organization. past_due is not an active customer."
+    match:
+      synonyms: "customers organizations paying accounts"
 
   big_accounts:
     description: "Number of organizations on an active enterprise subscription."
     sql: "SELECT COUNT(DISTINCT org_id) AS big_accounts FROM subscriptions WHERE plan_tier = 'enterprise' AND status = 'active'"
     owner: meherlktalluri
     rationale: "Big account = enterprise plan. Assumed to need an active status: confirm this."
+    match:
+      synonyms: "enterprise accounts large customers"
 
   churned_customers:
     description: "Organizations whose subscription was canceled within the last N days."
     sql: "SELECT COUNT(DISTINCT org_id) AS churned_customers FROM subscriptions WHERE status = 'canceled' AND canceled_at > {today} - make_interval(days => {window_days}) AND canceled_at <= {today}"
     owner: meherlktalluri
     rationale: "Churned = canceled with canceled_at inside the window (default 30 days)."
+    match:
+      synonyms: "churn churned lost cancelled canceled"
+      accepts_stated_days: true
     parameters:
       window_days:
         default: 30
@@ -566,18 +575,26 @@ metrics:
     sql: "SELECT SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments WHERE status = 'succeeded'"
     owner: meherlktalluri
     rationale: "Revenue = succeeded payments, both order and invoice payments."
+    match:
+      synonyms: "sales income collected money total"
 
   revenue_this_month:
     description: "Revenue in dollars collected so far in the calendar month of today (UTC)."
     sql: "SELECT SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments WHERE status = 'succeeded' AND paid_at AT TIME ZONE 'UTC' >= date_trunc('month', {today} AT TIME ZONE 'UTC') AND paid_at <= {today}"
     owner: meherlktalluri
     rationale: "This month = calendar month of the pinned date in UTC."
+    match:
+      synonyms: "revenue collected month so far"
+      time_phrases: ["this month", "current month", "month to date", "mtd"]
 
   active_users:
     description: "Distinct users with a successful login in the last N days."
     sql: "SELECT COUNT(DISTINCT user_id) AS active_users FROM login_events WHERE success AND occurred_at > {today} - make_interval(days => {window_days}) AND occurred_at <= {today}"
     owner: meherlktalluri
     rationale: "Active user = successful login in the last 7 days."
+    match:
+      synonyms: "logins logged in users engaged"
+      accepts_stated_days: true
     parameters:
       window_days:
         default: 7
@@ -588,6 +605,8 @@ metrics:
     sql: "SELECT COUNT(*) AS open_tickets FROM support_tickets WHERE status IN ('open', 'pending')"
     owner: meherlktalluri
     rationale: "Open tickets = status open or pending."
+    match:
+      synonyms: "support tickets backlog open pending"
 
 terms:
   customer:
@@ -613,3 +632,184 @@ terms:
     note: "Successful login in the last 7 days."
   lead:
     maps_to: leads
+
+# Business checks (see src/t2sql/validation/*.py and src/t2sql/retrieval/ambiguity.py).
+# Regexes are single-quoted; they are matched case-insensitively. Remove this section and the
+# checkers go silent for this database.
+checks:
+  history_question: '(?<!\w)(before|after|previous|prior|history|changes?|changed|upgraded|downgraded|events?)(?!\w)'
+  hard_flags: [money_in_cents, single_revenue_source, mrr_active_only]
+  reasons:
+    money_in_cents: "A money column is in cents, but the definition is dollars."
+    single_revenue_source: "Revenue uses only orders or only invoices; it needs both."
+    mrr_active_only: "MRR counts only active subscriptions; past_due should count too."
+
+  definitions:
+    - id: mrr
+      question: '(?<!\w)mrr(?!\w)|monthly recurring revenue'
+      history_sensitive: true
+      table: subscriptions
+      measure: mrr_cents
+      status:
+        column: status
+        required: [active, past_due]
+        excluded: [trialing, canceled]
+        exempt_question: '(?<!\w)(?:churn\w*|cancel\w*|lost|loss\w*|lose|losing)(?!\w)'
+        exempt_values: [canceled]
+        scope_question: '(?<!\w)active(?!\w)'
+      flags:
+        status_missing:
+          code: mrr_status_missing
+          message: "MRR must filter subscriptions.status to active and past_due; no status filter"
+        status_excluded:
+          code: mrr_status_includes_excluded
+          message: "MRR includes {bad}; excluded by definition"
+        status_wrong:
+          code: mrr_status_incomplete
+          message: "MRR filters status to {vals}; definition is active and past_due"
+
+    - id: revenue
+      question: '(?<!\w)revenue(?!\w)'
+      skip_question: '(?<!\w)mrr(?!\w)|monthly recurring revenue'
+      table: payments
+      measure: amount_cents
+      aggregate: true
+      dollars: true
+      status:
+        column: status
+        required: [succeeded]
+      flags:
+        status_missing:
+          code: revenue_status_missing
+          message: "revenue sums payments with no status filter; definition is status succeeded"
+        status_wrong:
+          code: revenue_status_not_succeeded
+          message: "revenue filters payments.status to {vals}; definition is succeeded"
+        not_dollars:
+          code: revenue_not_dollars
+          message: "revenue is in cents; definition is dollars (cents / 100.0)"
+
+    - id: open_tickets
+      question: '(?<!\w)open (?:support )?tickets?(?!\w)'
+      table: support_tickets
+      status:
+        column: status
+        required: [open, pending]
+      flags:
+        status_missing:
+          code: open_tickets_status_missing
+          message: "open tickets with no status filter; definition is status open or pending"
+        status_wrong:
+          code: open_tickets_status_wrong
+          message: "open tickets filter status to {vals}; definition is open or pending"
+
+    - id: churn
+      question: '(?<!\w)churn(?:ed|s|ing)?(?!\w)'
+      table: subscriptions
+      status:
+        column: status
+        required: [canceled]
+        implied_when_not_null: canceled_at
+      window:
+        column: canceled_at
+        default_days: 30
+      flags:
+        status_missing:
+          code: churn_status_missing
+          message: "churn without status = canceled; definition is canceled with canceled_at"
+        status_wrong:
+          code: churn_status_wrong
+          message: "churn filters status to {vals}; need canceled"
+        window_missing:
+          code: churn_window_missing
+          message: "no canceled_at window; definition is canceled in last {expected} days"
+        window_mismatch:
+          code: churn_window_mismatch
+          message: "churn window {days} days; expected {expected} days"
+
+    - id: active_users
+      question: '(?<!\w)active users?(?!\w)'
+      table: login_events
+      success:
+        column: success
+        required: true
+      window:
+        column: occurred_at
+        default_days: 7
+      flags:
+        success_missing:
+          code: active_users_success_missing
+          message: "active user must be a SUCCESSFUL login; success filter missing"
+        success_wrong:
+          code: active_users_success_wrong
+          message: "active user needs success = TRUE, SQL uses FALSE"
+        window_missing:
+          code: active_users_window_missing
+          message: "no occurred_at window; definition is last {expected} days"
+        window_mismatch:
+          code: active_users_window_mismatch
+          message: "active-user window {days} days; expected {expected} days"
+
+    - id: this_month
+      question: '(?<!\w)this month(?!\w)'
+      calendar:
+        pinned_month: "2026-11"
+      flags:
+        uses_now:
+          code: this_month_uses_now
+          message: "this month uses NOW()/CURRENT_*; definition is the pinned date's calendar month"
+        rolling_window:
+          code: this_month_rolling_window
+          message: "this month uses a day interval; definition is the calendar month"
+        no_month_bound:
+          code: this_month_no_month_bound
+          message: "this month without a calendar-month bound (date_trunc('month', ...))"
+
+  units:
+    cents_suffix: _cents
+    money_words: [dollar, usd, revenue, amount, mrr]
+    revenue_sources:
+      question: '(?<!\w)revenue(?!\w)'
+      exclude_question: '(?<!\w)mrr(?!\w)|monthly recurring revenue'
+      table: payments
+      sources:
+        - {column: order_id, label: orders, scope: '(?<!\w)orders?(?!\w)'}
+        - {column: invoice_id, label: invoices, scope: '(?<!\w)invoices?(?!\w)'}
+      code: single_revenue_source
+      message: "revenue is read from {table} via {present} only; the definition covers {labels}, so {missing} {table} are missing"
+    narrow_status:
+      question: '(?<!\w)mrr(?!\w)|monthly recurring revenue'
+      exempt_question: '(?<!\w)active (?:subscriptions?|customers?|accounts?)(?!\w)'
+      table: subscriptions
+      column: status
+      values: [active]
+      code: mrr_active_only
+      message: "MRR filters subscriptions.status to 'active' only; the definition also includes 'past_due'"
+
+  ambiguity:
+    defined_terms: [mrr, churn, churned, churning, revenue, active user, active users, open tickets, open ticket, this month, big account, big accounts, enterprise]
+    vague_terms:
+      - pattern: '(?<!\w)recent(?:ly)?(?!\w)'
+        resolves: time
+        question: "By 'recent', do you mean the last 7 days, the last 30 days, or a specific date range?"
+      - pattern: '(?<!\w)best(?!\w)'
+        resolves: measure
+        question: "What does 'best' mean here: the highest revenue, MRR, order count, or something else?"
+      - pattern: '(?<!\w)good(?!\w)'
+        resolves: measure
+        question: "What does 'good' mean here: a measure you want to rank by, such as MRR or revenue?"
+      - pattern: '(?<!\w)bad(?!\w)'
+        resolves: measure
+        question: "What does 'bad' mean here: a measure you want to rank by, such as churn or open tickets?"
+      - pattern: '(?<!\w)popular(?!\w)'
+        resolves: measure
+        question: "What does 'popular' mean here: the most orders, the most logins, or something else?"
+      - pattern: '(?<!\w)important(?!\w)'
+        resolves: measure
+        question: "What does 'important' mean here: a measure you want to rank by, such as MRR?"
+      - pattern: '(?<!\w)high[- ]value(?!\w)'
+        resolves: measure
+        question: "What does 'high value' mean here: the top MRR, the top revenue, or a dollar threshold?"
+      - pattern: '(?<!\w)top(?!\w)(?!\s+(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fourteen|twenty|thirty|fifty|hundred|thousand|\d))'
+        resolves: measure
+        question: "How many do you want, and ranked by what: MRR, revenue, or something else?"

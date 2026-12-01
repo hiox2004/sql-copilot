@@ -48,16 +48,24 @@ def check_item(item, conn, guard_kwargs) -> tuple[bool, str]:
     return True, f"{len(first.rows)} row(s); first: {preview}"
 
 
-def main(paths: list[str]) -> int:
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
+def main(argv: list[str]) -> int:
+    # Usage: check_golden.py [--profile <id>] <file.yaml>...  (default profile: saas)
+    # A non-default profile also needs POSTGRES_DB set to that database (Settings reads it).
+    profile_id = "saas"
+    if len(argv) >= 2 and argv[0] == "--profile":
+        profile_id, argv = argv[1], argv[2:]
+    paths = argv
+    profile = load_profile(REPO_ROOT / "data" / "profiles" / f"{profile_id}.yaml")
     dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
+    settings = Settings.from_env()
+    print(f"profile={profile_id} database={settings.db_name}")
     guard_kwargs = {
         "dialect": get_dialect(profile.dialect),
         "allowed_tables": set(dictionary.tables),
         "blocked_columns": dictionary.blocked_columns(),
     }
     failures = 0
-    with psycopg.connect(Settings.from_env().ro_dsn) as conn:
+    with psycopg.connect(settings.ro_dsn) as conn:
         for path in paths:
             golden = load_golden_file(Path(path))
             print(f"== {path}: domain={golden.domain}, {len(golden.items)} items")

@@ -1,0 +1,409 @@
+# Golden queries for the Northwind sample database (fictional data, orders 1996-1998).
+# Written blind from the schema and business wording, then verified by execution (docs/audit/22-northwind-gold.md).
+# Years are explicit; no relative time. No PII columns are selected. Items 1 and 2 are paraphrases (one template).
+domain: northwind
+items:
+  # ---- A. simple aggregates and filters (1-15) ----
+  - id: nw_01
+    template: nw_t01
+    question: "How many orders did we take in 1997?"
+    sql: "SELECT COUNT(*) AS order_count FROM orders WHERE order_date >= DATE '1997-01-01' AND order_date < DATE '1998-01-01'"
+    difficulty: easy
+    tags: [orders, count, year_filter]
+    order_matters: false
+
+  - id: nw_02
+    template: nw_t01
+    question: "Tell me the number of orders placed during calendar year 1997."
+    sql: "SELECT COUNT(*) AS order_count FROM orders WHERE order_date >= DATE '1997-01-01' AND order_date < DATE '1998-01-01'"
+    difficulty: easy
+    tags: [orders, count, year_filter]
+    order_matters: false
+
+  - id: nw_03
+    template: nw_t02
+    question: "How many products are discontinued?"
+    sql: "SELECT COUNT(*) AS discontinued_products FROM products WHERE discontinued = 1"
+    difficulty: easy
+    tags: [products, count, flag]
+    order_matters: false
+
+  - id: nw_04
+    template: nw_t03
+    question: "How many customer companies are based in Germany?"
+    sql: "SELECT COUNT(*) AS german_customers FROM customers WHERE country = 'Germany'"
+    difficulty: easy
+    tags: [customers, count, country]
+    order_matters: false
+
+  - id: nw_05
+    template: nw_t04
+    question: "What is the average freight charge on all orders whose ship-to country is France, including orders not shipped yet?"
+    sql: "SELECT AVG(freight) AS avg_freight FROM orders WHERE ship_country = 'France'"
+    difficulty: easy
+    tags: [orders, average, freight]
+    order_matters: false
+
+  - id: nw_06
+    template: nw_t05
+    question: "How many staff members were hired in 1993?"
+    sql: "SELECT COUNT(*) AS hires FROM employees WHERE hire_date >= DATE '1993-01-01' AND hire_date < DATE '1994-01-01'"
+    difficulty: easy
+    tags: [employees, count, hire_date]
+    order_matters: false
+
+  - id: nw_07
+    template: nw_t06
+    question: "How many products cost more than 50 dollars per unit?"
+    sql: "SELECT COUNT(*) AS expensive_products FROM products WHERE unit_price > 50"
+    difficulty: easy
+    tags: [products, count, threshold]
+    order_matters: false
+
+  - id: nw_08
+    template: nw_t07
+    question: "How many units are in stock across all products?"
+    sql: "SELECT SUM(units_in_stock) AS units_in_stock FROM products"
+    difficulty: easy
+    tags: [products, sum, stock]
+    order_matters: false
+
+  - id: nw_09
+    template: nw_t08
+    question: "How many products, including discontinued ones, have fewer units in stock than their reorder level?"
+    sql: "SELECT COUNT(*) AS products_to_reorder FROM products WHERE units_in_stock < reorder_level"
+    difficulty: medium
+    tags: [products, count, stock]
+    order_matters: false
+
+  - id: nw_10
+    template: nw_t09
+    question: "How many suppliers are there in each country?"
+    sql: "SELECT country, COUNT(*) AS supplier_count FROM suppliers GROUP BY country ORDER BY supplier_count DESC, country"
+    difficulty: easy
+    tags: [suppliers, group_by, country]
+    order_matters: false
+
+  - id: nw_11
+    template: nw_t10
+    question: "What was the total freight charge on orders placed in 1996?"
+    sql: "SELECT SUM(freight) AS total_freight FROM orders WHERE order_date >= DATE '1996-01-01' AND order_date < DATE '1997-01-01'"
+    difficulty: easy
+    tags: [orders, sum, freight, year_filter]
+    order_matters: false
+
+  - id: nw_12
+    template: nw_t11
+    question: "How many orders have no shipped date recorded?"
+    sql: "SELECT COUNT(*) AS unshipped_orders FROM orders WHERE shipped_date IS NULL"
+    difficulty: easy
+    tags: [orders, count, null_check]
+    order_matters: false
+
+  - id: nw_13
+    template: nw_t12
+    question: "How many orders from 1997 were shipped after their required date?"
+    sql: "SELECT COUNT(*) AS late_orders FROM orders WHERE order_date >= DATE '1997-01-01' AND order_date < DATE '1998-01-01' AND shipped_date > required_date"
+    difficulty: medium
+    tags: [orders, count, date_compare, year_filter]
+    order_matters: false
+
+  - id: nw_14
+    template: nw_t13
+    question: "What is the highest unit price of any product in our catalogue?"
+    sql: "SELECT MAX(unit_price) AS max_unit_price FROM products"
+    difficulty: easy
+    tags: [products, max]
+    order_matters: false
+
+  - id: nw_15
+    template: nw_t14
+    question: "How many sales territories are there in each region?"
+    sql: "SELECT r.region_description, COUNT(*) AS territory_count FROM territories t JOIN region r ON r.region_id = t.region_id GROUP BY r.region_description ORDER BY r.region_description"
+    difficulty: medium
+    tags: [territories, group_by, join]
+    order_matters: false
+
+  # ---- B. multi-join (16-30) ----
+  - id: nw_16
+    template: nw_t15
+    question: "Which product category earned the most revenue in 1997, and how much revenue was that in dollars?"
+    sql: "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY c.category_name ORDER BY revenue_dollars DESC, c.category_name LIMIT 1"
+    difficulty: medium
+    tags: [revenue, join, top_n, categories]
+    order_matters: false
+
+  - id: nw_17
+    template: nw_t16
+    question: "What was total revenue from customers in Germany in 1997?"
+    sql: "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE c.country = 'Germany' AND o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01'"
+    difficulty: medium
+    tags: [revenue, join, country, year_filter]
+    order_matters: false
+
+  - id: nw_18
+    template: nw_t17
+    question: "Who were the ten biggest customer companies by spending on orders placed in 1998? Show the customer ID, company name and spend in dollars."
+    sql: "SELECT c.customer_id, c.company_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS spend_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_date >= DATE '1998-01-01' AND o.order_date < DATE '1999-01-01' GROUP BY c.customer_id, c.company_name ORDER BY spend_dollars DESC, c.customer_id LIMIT 10"
+    difficulty: medium
+    tags: [revenue, join, top_n, customers]
+    order_matters: true
+
+  - id: nw_19
+    template: nw_t18
+    question: "How many orders did each sales employee take in 1997? Give the employee number."
+    sql: "SELECT e.employee_id, COUNT(*) AS order_count FROM orders o JOIN employees e ON e.employee_id = o.employee_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY e.employee_id ORDER BY e.employee_id"
+    difficulty: medium
+    tags: [orders, join, employees, group_by]
+    order_matters: false
+
+  - id: nw_20
+    template: nw_t19
+    question: "Which supplier companies supply the most products that are not discontinued, and how many? List all suppliers tied for first."
+    sql: "WITH m AS (SELECT s.supplier_id, s.company_name, COUNT(*) AS product_count FROM products p JOIN suppliers s ON s.supplier_id = p.supplier_id WHERE p.discontinued = 0 GROUP BY s.supplier_id, s.company_name) SELECT company_name, product_count FROM m WHERE product_count = (SELECT MAX(product_count) FROM m) ORDER BY company_name"
+    difficulty: medium
+    tags: [suppliers, products, join, top_n]
+    order_matters: false
+
+  - id: nw_21
+    template: nw_t20
+    question: "What was revenue by product category in 1996?"
+    sql: "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE o.order_date >= DATE '1996-01-01' AND o.order_date < DATE '1997-01-01' GROUP BY c.category_name ORDER BY c.category_name"
+    difficulty: medium
+    tags: [revenue, join, categories, group_by]
+    order_matters: false
+
+  - id: nw_22
+    template: nw_t21
+    question: "Which shipping company handled the most orders placed in 1997, and how many orders was that?"
+    sql: "SELECT s.company_name, COUNT(*) AS order_count FROM orders o JOIN shippers s ON s.shipper_id = o.ship_via WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY s.company_name ORDER BY order_count DESC, s.company_name LIMIT 1"
+    difficulty: medium
+    tags: [shippers, orders, join, top_n]
+    order_matters: false
+
+  - id: nw_23
+    template: nw_t22
+    question: "What was the total revenue on orders placed in 1998 with the United Kingdom as the ship-to country?"
+    sql: "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE o.ship_country = 'UK' AND o.order_date >= DATE '1998-01-01' AND o.order_date < DATE '1999-01-01'"
+    difficulty: medium
+    tags: [revenue, join, ship_country, year_filter]
+    order_matters: false
+
+  - id: nw_24
+    template: nw_t23
+    question: "How many units did we sell in each product category?"
+    sql: "SELECT c.category_name, SUM(od.quantity) AS units_sold FROM order_details od JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id GROUP BY c.category_name ORDER BY c.category_name"
+    difficulty: medium
+    tags: [units, join, categories, group_by]
+    order_matters: false
+
+  - id: nw_25
+    template: nw_t24
+    question: "How many customer companies placed at least one order in 1997?"
+    sql: "SELECT COUNT(DISTINCT c.customer_id) AS customers_ordering FROM customers c JOIN orders o ON o.customer_id = c.customer_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01'"
+    difficulty: medium
+    tags: [customers, orders, join, distinct, year_filter]
+    order_matters: false
+
+  - id: nw_26
+    template: nw_t25
+    question: "Which products were sold to customers in Mexico in 1998? List the product names."
+    sql: "SELECT DISTINCT p.product_name FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id JOIN products p ON p.product_id = od.product_id WHERE c.country = 'Mexico' AND o.order_date >= DATE '1998-01-01' AND o.order_date < DATE '1999-01-01' ORDER BY p.product_name"
+    difficulty: medium
+    tags: [products, customers, join, distinct]
+    order_matters: false
+
+  - id: nw_27
+    template: nw_t26
+    question: "Which sales employee's orders brought in the most revenue in 1998? Give the employee number and the revenue in dollars."
+    sql: "SELECT e.employee_id, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN employees e ON e.employee_id = o.employee_id WHERE o.order_date >= DATE '1998-01-01' AND o.order_date < DATE '1999-01-01' GROUP BY e.employee_id ORDER BY revenue_dollars DESC, e.employee_id LIMIT 1"
+    difficulty: medium
+    tags: [revenue, employees, join, top_n]
+    order_matters: false
+
+  - id: nw_28
+    template: nw_t27
+    question: "How much revenue did we book from customers in each country in 1997?"
+    sql: "SELECT c.country, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY c.country ORDER BY revenue_dollars DESC, c.country"
+    difficulty: medium
+    tags: [revenue, customers, join, group_by, year_filter]
+    order_matters: false
+
+  - id: nw_29
+    template: nw_t28
+    question: "Which shipping company charged the most freight in total over all orders, and what was that total?"
+    sql: "SELECT s.company_name, SUM(o.freight) AS total_freight FROM orders o JOIN shippers s ON s.shipper_id = o.ship_via GROUP BY s.company_name ORDER BY total_freight DESC, s.company_name LIMIT 1"
+    difficulty: medium
+    tags: [shippers, freight, join, top_n]
+    order_matters: false
+
+  - id: nw_30
+    template: nw_t29
+    question: "How many order lines were there for seafood products in 1997?"
+    sql: "SELECT COUNT(*) AS seafood_lines FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE c.category_name = 'Seafood' AND o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01'"
+    difficulty: medium
+    tags: [order_lines, categories, join, year_filter]
+    order_matters: false
+
+  # ---- C. window functions (31-38) ----
+  - id: nw_31
+    template: nw_t30
+    question: "For each product category, which single product earned the most revenue in 1997? Show the category, product name and revenue in dollars."
+    sql: "WITH product_rev AS (SELECT c.category_name, p.product_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY c.category_name, p.product_name), ranked AS (SELECT category_name, product_name, revenue_dollars, ROW_NUMBER() OVER (PARTITION BY category_name ORDER BY revenue_dollars DESC, product_name) AS place FROM product_rev) SELECT category_name, product_name, revenue_dollars FROM ranked WHERE place = 1 ORDER BY category_name"
+    difficulty: hard
+    tags: [window, row_number, partition, top_n_per_group]
+    order_matters: false
+
+  - id: nw_32
+    template: nw_t31
+    question: "For each month of 1997, shown as the month number 1 to 12, give that month's revenue and the running total of revenue since January."
+    sql: "WITH monthly AS (SELECT EXTRACT(MONTH FROM o.order_date) AS month_number, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY EXTRACT(MONTH FROM o.order_date)) SELECT month_number, revenue_dollars, SUM(revenue_dollars) OVER (ORDER BY month_number) AS running_total FROM monthly ORDER BY month_number"
+    difficulty: hard
+    tags: [window, running_total, group_by, year_filter]
+    order_matters: false
+
+  - id: nw_33
+    template: nw_t32
+    question: "Rank the sales employees by the number of orders they took in 1997, highest first. Show the employee ID, the order count and the rank."
+    sql: "WITH counts AS (SELECT e.employee_id, COUNT(*) AS order_count FROM orders o JOIN employees e ON e.employee_id = o.employee_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY e.employee_id) SELECT employee_id, order_count, RANK() OVER (ORDER BY order_count DESC) AS order_rank FROM counts ORDER BY order_rank, employee_id"
+    difficulty: hard
+    tags: [window, rank, employees]
+    order_matters: false
+
+  - id: nw_34
+    template: nw_t33
+    question: "Who were the top three customer companies by spend within each country in 1997? Show the country, their place (1 to 3), the company name and spend in dollars."
+    sql: "WITH spend AS (SELECT c.country, c.customer_id, c.company_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS spend_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY c.country, c.customer_id, c.company_name), ranked AS (SELECT country, customer_id, company_name, spend_dollars, ROW_NUMBER() OVER (PARTITION BY country ORDER BY spend_dollars DESC, customer_id) AS place FROM spend) SELECT country, place, company_name, spend_dollars FROM ranked WHERE place <= 3 ORDER BY country, place"
+    difficulty: hard
+    tags: [window, row_number, partition, top_n_per_group]
+    order_matters: false
+
+  - id: nw_35
+    template: nw_t34
+    question: "For each month of 1997, shown as the month number 1 to 12, give the revenue and the dollar change from the previous month within 1997 (January has no change)."
+    sql: "WITH monthly AS (SELECT EXTRACT(MONTH FROM o.order_date) AS month_number, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY EXTRACT(MONTH FROM o.order_date)) SELECT month_number, revenue_dollars, revenue_dollars - LAG(revenue_dollars) OVER (ORDER BY month_number) AS change_dollars FROM monthly ORDER BY month_number"
+    difficulty: hard
+    tags: [window, lag, month_over_month]
+    order_matters: false
+
+  - id: nw_36
+    template: nw_t35
+    question: "What percent of total revenue in 1997 came from each product category?"
+    sql: "WITH cat AS (SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY c.category_name) SELECT category_name, ROUND((100.0 * revenue_dollars / SUM(revenue_dollars) OVER ())::numeric, 2) AS percent_of_revenue FROM cat ORDER BY percent_of_revenue DESC, category_name"
+    difficulty: hard
+    tags: [window, share_of_total, percent]
+    order_matters: false
+
+  - id: nw_37
+    template: nw_t36
+    question: "Rank customer companies by how many orders they placed in 1997, with companies on the same count sharing a rank. Show the company name, the order count and the rank."
+    sql: "WITH counts AS (SELECT c.customer_id, c.company_name, COUNT(*) AS order_count FROM orders o JOIN customers c ON c.customer_id = o.customer_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY c.customer_id, c.company_name) SELECT company_name, order_count, RANK() OVER (ORDER BY order_count DESC) AS order_rank FROM counts ORDER BY order_rank, company_name, customer_id"
+    difficulty: hard
+    tags: [window, rank, ties, customers]
+    order_matters: false
+
+  - id: nw_38
+    template: nw_t37
+    question: "For every customer company with at least two orders, show the customer ID, company name, order ID and date of its second order (ordered by date, then order ID)."
+    sql: "WITH numbered AS (SELECT c.customer_id, c.company_name, o.order_id, o.order_date, ROW_NUMBER() OVER (PARTITION BY c.customer_id ORDER BY o.order_date, o.order_id) AS order_seq FROM orders o JOIN customers c ON c.customer_id = o.customer_id) SELECT customer_id, company_name, order_id, order_date FROM numbered WHERE order_seq = 2 ORDER BY customer_id"
+    difficulty: hard
+    tags: [window, row_number, customers, orders]
+    order_matters: false
+
+  # ---- D. anti-joins (39-44) ----
+  - id: nw_39
+    template: nw_t38
+    question: "Which customer companies never placed an order? Show the customer ID and company name."
+    sql: "SELECT c.customer_id, c.company_name FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.customer_id) ORDER BY c.customer_id"
+    difficulty: medium
+    tags: [anti_join, not_exists, customers]
+    order_matters: false
+
+  - id: nw_40
+    template: nw_t39
+    question: "Which products were never ordered by a customer in Germany? Show the product ID and product name."
+    sql: "SELECT p.product_id, p.product_name FROM products p WHERE NOT EXISTS (SELECT 1 FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE od.product_id = p.product_id AND c.country = 'Germany') ORDER BY p.product_id"
+    difficulty: medium
+    tags: [anti_join, not_exists, products]
+    order_matters: false
+
+  - id: nw_41
+    template: nw_t40
+    question: "Which employees have never taken an order shipped to Mexico? Show the employee ID and job title."
+    sql: "SELECT e.employee_id, e.title FROM employees e WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.employee_id = e.employee_id AND o.ship_country = 'Mexico') ORDER BY e.employee_id"
+    difficulty: medium
+    tags: [anti_join, not_exists, employees]
+    order_matters: false
+
+  - id: nw_42
+    template: nw_t41
+    question: "Which products were not ordered at all in 1998? Show the product ID and product name."
+    sql: "SELECT p.product_id, p.product_name FROM products p WHERE NOT EXISTS (SELECT 1 FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE od.product_id = p.product_id AND o.order_date >= DATE '1998-01-01' AND o.order_date < DATE '1999-01-01') ORDER BY p.product_id"
+    difficulty: hard
+    tags: [anti_join, not_exists, products, year_filter]
+    order_matters: false
+
+  - id: nw_43
+    template: nw_t42
+    question: "Which customer companies placed no orders in 1998? Show the customer ID and company name."
+    sql: "SELECT c.customer_id, c.company_name FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.customer_id AND o.order_date >= DATE '1998-01-01' AND o.order_date < DATE '1999-01-01') ORDER BY c.customer_id"
+    difficulty: hard
+    tags: [anti_join, not_exists, customers, year_filter]
+    order_matters: false
+
+  - id: nw_44
+    template: nw_t43
+    question: "Which sales territories have no employee assigned? Show the territory ID and territory name."
+    sql: "SELECT t.territory_id, t.territory_description FROM territories t WHERE NOT EXISTS (SELECT 1 FROM employee_territories et WHERE et.territory_id = t.territory_id) ORDER BY t.territory_id"
+    difficulty: medium
+    tags: [anti_join, not_exists, territories]
+    order_matters: false
+
+  # ---- E. HAVING and ratios (45-50) ----
+  - id: nw_45
+    template: nw_t44
+    question: "Which countries have more than ten customer companies, and how many does each have?"
+    sql: "SELECT country, COUNT(*) AS customer_count FROM customers GROUP BY country HAVING COUNT(*) > 10 ORDER BY customer_count DESC, country"
+    difficulty: medium
+    tags: [having, group_by, customers]
+    order_matters: false
+
+  - id: nw_46
+    template: nw_t45
+    question: "Which product categories earned more than 100000 dollars in revenue in 1997, and how much did each earn?"
+    sql: "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY c.category_name HAVING SUM(od.unit_price * od.quantity * (1 - od.discount)) > 100000 ORDER BY revenue_dollars DESC, c.category_name"
+    difficulty: hard
+    tags: [having, revenue, categories, threshold]
+    order_matters: false
+
+  - id: nw_47
+    template: nw_t46
+    question: "What was the average revenue per order placed in 1997, in dollars?"
+    sql: "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) / COUNT(DISTINCT o.order_id) AS avg_order_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01'"
+    difficulty: medium
+    tags: [ratio, average, revenue, year_filter]
+    order_matters: false
+
+  - id: nw_48
+    template: nw_t47
+    question: "Which employees have an average order value above 1700 dollars for orders placed in 1997, where order value is line revenue after discounts and excludes freight? Show the employee ID and the average."
+    sql: "WITH per_order AS (SELECT o.employee_id, o.order_id, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS order_dollars FROM orders o JOIN order_details od ON od.order_id = o.order_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY o.employee_id, o.order_id) SELECT employee_id, ROUND(AVG(order_dollars), 2) AS avg_order_dollars FROM per_order GROUP BY employee_id HAVING AVG(order_dollars) > 1700 ORDER BY avg_order_dollars DESC, employee_id"
+    difficulty: hard
+    tags: [having, ratio, average, employees]
+    order_matters: false
+
+  - id: nw_49
+    template: nw_t48
+    question: "Which shipping companies handled more than 130 of the orders placed in 1997, and how many each?"
+    sql: "SELECT s.company_name, COUNT(*) AS order_count FROM orders o JOIN shippers s ON s.shipper_id = o.ship_via WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01' GROUP BY s.company_name HAVING COUNT(*) > 130 ORDER BY order_count DESC, s.company_name"
+    difficulty: medium
+    tags: [having, shippers, count]
+    order_matters: false
+
+  - id: nw_50
+    template: nw_t49
+    question: "What percent of order lines in 1997 carried a discount?"
+    sql: "SELECT ROUND(100.0 * SUM(CASE WHEN od.discount > 0 THEN 1 ELSE 0 END) / COUNT(*), 2) AS discounted_percent FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE o.order_date >= DATE '1997-01-01' AND o.order_date < DATE '1998-01-01'"
+    difficulty: hard
+    tags: [ratio, percent, case_when, year_filter]
+    order_matters: false

@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-11-07T09:27:09+00:00",
+  "frozen_at": "2026-11-30T19:05:01+00:00",
   "prompt_version": "v2",
   "files": {
     "data/eval/golden/commerce.yaml": "c9212cd2f381549820558731315ca8782230ef4a85f23088de9795f8146b1b9e",
@@ -11,17 +11,24 @@
     "data/eval/golden/usage.yaml": "cd7ddbf4f0853901fc5259f9a33cf488ecc021833f11d16e17a6247af5c6bd4d",
     "data/eval/unanswerable.yaml": "00fc8c2a2f889e0fa13e5015efa2262bd5842aef09777ef2405f879b429c6dc1",
     "src/t2sql/validation/splits.py": "83495cf74d4efad61f3c356c07e68456ec1b7e61c55b7b4a0ab86ea952138452",
-    "data/dictionaries/saas.yaml": "6c77c1f3a31378a2d318141f5569d1f2b722db688361e9cada9bd34ae10b9961",
-    "data/profiles/saas.yaml": "ed6d4b60db4f2b424d91231e0f42ceba4c71a8d2395771792140806ec2c529e5"
+    "data/dictionaries/saas.yaml": "0fe4c7b0829acdaf7b337f1d97bf4805c71f5643093c3e6b3dd69ee27e9bde1a",
+    "data/profiles/saas.yaml": "9d941de7f8e219f97e08b2a772b0b75fb3a00583097ea7a36a347b19a620804f",
+    "data/eval/hard/hard_a.yaml": "90a5dcbf60ea4e10a7c6b8bdc1b6087bc2cb7ff5368f8d2a8cebd1e9146f61f1",
+    "data/eval/hard/hard_b.yaml": "0b9639d1c40c40085a19cd755a2035766e57f98c467259b5ccf55a2a47f5df37",
+    "data/eval/northwind/nw_golden.yaml": "133c41de8774c20e8441d52a148c143b9646bf62fb73f52062750aaca2658d4b",
+    "data/dictionaries/northwind.yaml": "5d7b06e44f3fa2f8c853a99f34edb3fd98aaf9eb3f973cab1c0924290fd859e7",
+    "data/profiles/northwind.yaml": "d16fb305342d4de42ebcd6c5acf1d5f9587772b6ed47db9d24052953c09856ea"
   },
   "code_sha256": {
-    "src/t2sql/generation/prompt.py": "cd374e3f9fda44fde203481a86281bb79ea30f0a04e7311f28e81c4b8cea43b3",
+    "src/t2sql/generation/prompt.py": "467b7a0aa7905517627e43671321f83587a0798bb92d9ee52e891edd64590dc2",
     "src/t2sql/retrieval/context.py": "9eb15a506b2d61a9cdd8af9ec4f4d6dae3763902cdc73d63f65bf5b69ed9a19b",
     "src/t2sql/retrieval/retrieve.py": "b5cdd4c833dc45f0a0dfe05d92cfb86709822da926c7cb0d87c99b87c3b93439",
     "src/t2sql/retrieval/bm25.py": "14143afe343d6a91aee58599e4d63b89c804116ca42e773734ae6169fa43f02a",
     "src/t2sql/core/result_compare.py": "51829bc3d97d14ba8f4a675de823d9ae6568d794378ec198f1543905190e2efc",
     "src/t2sql/validation/splits.py": "83495cf74d4efad61f3c356c07e68456ec1b7e61c55b7b4a0ab86ea952138452",
-    "scripts/run_baseline.py": "1953dc5e9f5e80050b383d9e322a20a3c6c2033ddad1bffd313e0fe56aaf55d6"
+    "scripts/run_baseline.py": "6083efc19fef9d4647b374ddd923dba59fd9081bad989a90ffdcf6eaabaeeb08",
+    "scripts/run_rag_eval.py": "0d50df97202c02f63430a9bb44aa8d751ab98424f36dac7b31a53115d3b68309",
+    "src/t2sql/retrieval/examples_v2.py": "27970e31ae97b21730d4e9443c29d16141349eefe9c0f81250a3ff61c79aa9cb"
   },
   "domains": {
     "commerce": {
@@ -56,5 +63,9 @@
   "totals": {
     "dev": 136,
     "test": 78
+  },
+  "heldout": {
+    "hard": 57,
+    "northwind": 50
   }
 }

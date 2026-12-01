@@ -3,3 +3,5 @@ id: saas
 dialect: postgres
 schema_name: public
 dictionary: data/dictionaries/saas.yaml
+
+ref_now: '2026-11-05T12:00:00+00:00'  # the pinned 'today' (UTC); see core/profile.py

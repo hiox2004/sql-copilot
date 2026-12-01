@@ -21,16 +21,13 @@ from pathlib import Path
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
+from training.data_gen.profile_args import add_profile_argument, load_active_profile
 
 from t2sql.core.dictionary_models import Dictionary
 from t2sql.retrieval.dictionary import load_dictionary
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DICTIONARY_PATH = REPO_ROOT / "data" / "dictionaries" / "saas.yaml"
 TRAIN_PATH = REPO_ROOT / "data" / "training" / "train.jsonl"
-
-# Pinned "today" (must match t2sql.core.config.DEFAULT_REF_NOW; a test checks this).
-REF_NOW = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 MAX_ASSUMPTIONS = 3
 MAX_LENGTH = 140
@@ -314,7 +311,7 @@ def assumptions_for(
     sql: str,
     question: str,
     dictionary: Dictionary,
-    ref_now: datetime = REF_NOW,
+    ref_now: datetime,
 ) -> list[str]:
     """Assumption statements the SQL implies. The question is used only to skip the tie-break
     rule when its wording already shows the ordering (see _question_names_tiebreak).
@@ -351,18 +348,13 @@ def _mentions_pii(text: str, pii: frozenset[str]) -> bool:
     return bool(words & pii)
 
 
-def with_assumptions(
-    row: dict,
-    dictionary: Dictionary | None = None,
-    ref_now: datetime = REF_NOW,
-) -> dict:
+def with_assumptions(row: dict, dictionary: Dictionary, ref_now: datetime) -> dict:
     """Return a copy of a messages-format row whose assistant JSON carries derived assumptions.
 
     Only the `assumptions` value of the final assistant message changes. The JSON is written the
     way training/data_gen/build_dataset.py writes it (json.dumps, ensure_ascii=False), keeping the
     key order already in the row. Rows without a SQL answer (abstentions) are returned unchanged.
     """
-    dictionary = dictionary or load_dictionary(DICTIONARY_PATH)
     out = copy.deepcopy(row)
     messages = out.get("messages") or []
     if not messages or messages[-1].get("role") != "assistant":
@@ -384,13 +376,14 @@ def with_assumptions(
     return out
 
 
-def coverage(rows: list[dict], dictionary: Dictionary | None = None) -> tuple[Counter, Counter]:
+def coverage(
+    rows: list[dict], dictionary: Dictionary, ref_now: datetime
+) -> tuple[Counter, Counter]:
     """Count rows by number of assumptions, and the assumption strings they carry."""
-    dictionary = dictionary or load_dictionary(DICTIONARY_PATH)
     by_count: Counter = Counter()
     by_text: Counter = Counter()
     for row in rows:
-        derived = with_assumptions(row, dictionary)["messages"][-1]["content"]
+        derived = with_assumptions(row, dictionary, ref_now)["messages"][-1]["content"]
         answer = json.loads(derived)
         if not answer.get("sql"):
             continue
@@ -404,9 +397,12 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--path", type=Path, default=TRAIN_PATH)
+    add_profile_argument(parser)
     args = parser.parse_args(argv)
+    active = load_active_profile(args.profile)
+    dictionary = load_dictionary(active.dictionary_path)
     rows = [json.loads(line) for line in args.path.read_text(encoding="utf-8").splitlines() if line]
-    by_count, by_text = coverage(rows)
+    by_count, by_text = coverage(rows, dictionary, active.ref_now)
     total = sum(by_count.values())
     print(f"rows with SQL: {total} (of {len(rows)} total) from {args.path}")
     for n in range(MAX_ASSUMPTIONS + 1):

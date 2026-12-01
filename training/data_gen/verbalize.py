@@ -34,12 +34,18 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import sqlglot
 from sqlglot import exp
 from training.data_gen.gates import gate_reject, snake_leaks
+from training.data_gen.profile_args import (
+    add_profile_argument,
+    load_active_profile,
+    pinned_now_text,
+)
 
 from t2sql.core.config import REPO_ROOT
 
@@ -63,7 +69,6 @@ DEFAULT_MODEL_LABEL = "local-qwen3-4b"
 PROGRESS_EVERY = 25
 SEED = 0
 PROMPT_VERSION = "v3"
-PINNED_NOW_TEXT = "2026-11-05 12:00 UTC"
 
 STYLE_GUIDE = {
     "formal": "complete sentences, business-report tone, no 'please'",
@@ -234,7 +239,7 @@ def _conjuncts_or(node: exp.Expression) -> list[exp.Expression]:
     return [node]
 
 
-def _interval_fact(node: exp.Interval) -> str | None:
+def _interval_fact(node: exp.Interval, now_text: str) -> str | None:
     """'INTERVAL '30 days'' or 'INTERVAL '30' DAYS' -> one window fact (None if unreadable)."""
     text = node.this.name if isinstance(node.this, exp.Literal) else ""
     unit_node = node.args.get("unit")
@@ -245,7 +250,7 @@ def _interval_fact(node: exp.Interval) -> str | None:
         return None
     amount, unit = match.group(1), match.group(2).lower().rstrip("s")
     return (
-        f"Date window: the {amount} {unit}(s) up to {PINNED_NOW_TEXT} (the pinned 'now'); "
+        f"Date window: the {amount} {unit}(s) up to {now_text} (the pinned 'now'); "
         "say the window in words, e.g. 'in the last N days'."
     )
 
@@ -262,9 +267,13 @@ def _order_target(node: exp.Expression, select: exp.Select, hints: Mapping[str, 
     return _col(node, hints)
 
 
-def sql_facts(sql: str, hints: Mapping[str, str] | None = None) -> list[str]:
-    """Deterministic must-cover facts for one SELECT. Raises sqlglot.errors.ParseError."""
+def sql_facts(sql: str, hints: Mapping[str, str] | None = None, *, ref_now: datetime) -> list[str]:
+    """Deterministic must-cover facts for one SELECT. Raises sqlglot.errors.ParseError.
+
+    `ref_now` is the database's reference "today" (its profile's ref_now).
+    """
     hints = hints or {}
+    now_text = pinned_now_text(ref_now)
     tree = sqlglot.parse_one(sql)
     select = tree if isinstance(tree, exp.Select) else tree.find(exp.Select)
     if select is None:
@@ -321,16 +330,16 @@ def sql_facts(sql: str, hints: Mapping[str, str] | None = None) -> list[str]:
 
     for sub in select.find_all(exp.Sub):
         if isinstance(sub.expression, exp.Interval):
-            fact = _interval_fact(sub.expression)
+            fact = _interval_fact(sub.expression, now_text)
             if fact:
                 facts.append(fact)
     if select.find(exp.CurrentTimestamp) is not None or select.find(exp.CurrentDate) is not None:
-        facts.append(f"'Now' is the pinned time {PINNED_NOW_TEXT}, not the real current time.")
+        facts.append(f"'Now' is the pinned time {now_text}, not the real current time.")
     trunc = select.find(exp.DateTrunc)
     if trunc is not None:
         unit_node = trunc.args.get("unit")
         unit = unit_node.name if unit_node is not None else "period"
-        facts.append(f"Calendar {unit} of the pinned date ({PINNED_NOW_TEXT}), UTC.")
+        facts.append(f"Calendar {unit} of the pinned date ({now_text}), UTC.")
 
     where = select.args.get("where")
     if where is not None:
@@ -554,6 +563,8 @@ def generate_for_record(
     seed: int = SEED,
     hints: Mapping[str, str] | None = None,
     drops: Counter[str] | None = None,
+    *,
+    ref_now: datetime,
 ) -> tuple[list[dict[str, str]] | None, str]:
     """Up to MAX_RETRIES retries. Returns (candidates or None, last error note).
 
@@ -564,7 +575,7 @@ def generate_for_record(
     survive.
     """
     styles = styles_for(record["sql"], seed)
-    facts = sql_facts(record["sql"], hints)  # raises ParseError on unparseable SQL
+    facts = sql_facts(record["sql"], hints, ref_now=ref_now)  # raises ParseError if unparseable
     literals = required_literals(record["sql"])
     messages = build_messages(context, definitions, record["sql"], styles, facts)
     error = "no attempt"
@@ -654,8 +665,11 @@ def run(
     log: Callable[[str], None] = print,
     clock: Callable[[], float] = time.perf_counter,
     hints_for: Callable[[dict[str, Any]], Mapping[str, str]] | None = None,
+    *,
+    ref_now: datetime,
 ) -> dict[str, int]:
-    """Sequential loop with resume. context_for(record) -> (context_text, definitions_text)."""
+    """Sequential loop with resume. context_for(record) -> (context_text, definitions_text).
+    `ref_now` is the database's reference date (its profile's ref_now)."""
     failed_path = output.with_name(output.stem + ".failed.jsonl")
     stale = {str(row.get("prompt_version")) for row in load_jsonl(output)} - {PROMPT_VERSION}
     if stale:
@@ -682,7 +696,7 @@ def run(
         hints = hints_for(record) if hints_for is not None else {}
         try:
             cands, error = generate_for_record(
-                record, chat, context, definitions, seed, hints=hints, drops=drops
+                record, chat, context, definitions, seed, hints=hints, drops=drops, ref_now=ref_now
             )
         except sqlglot.errors.ParseError as exc:
             cands, error = None, f"sql parse error: {exc}"
@@ -696,7 +710,7 @@ def run(
                     "sql": record["sql"],
                     **template_fields(record),
                     "candidates": cands,
-                    "facts": sql_facts(record["sql"], hints),
+                    "facts": sql_facts(record["sql"], hints, ref_now=ref_now),
                     "gen_model": model_label,
                     "prompt_version": PROMPT_VERSION,
                 },
@@ -727,6 +741,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0, help="process at most N new records")
     parser.add_argument("--model-label", default=DEFAULT_MODEL_LABEL)
     parser.add_argument("--seed", type=int, default=SEED)
+    add_profile_argument(parser)
     parser.add_argument(
         "--backfill-template",
         action="store_true",
@@ -742,15 +757,16 @@ def main(argv: list[str] | None = None) -> int:
     import psycopg
 
     from t2sql.core.config import Settings
-    from t2sql.core.profile import load_profile
     from t2sql.dialects import get_dialect
     from t2sql.generation.client import chat as llm_chat
     from t2sql.retrieval.context import render_context
     from t2sql.retrieval.dictionary import load_dictionary
 
     settings = Settings.from_env()
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
-    dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
+    active = load_active_profile(args.profile)
+    profile = active.profile
+    ref_now = active.ref_now
+    dictionary = load_dictionary(active.dictionary_path)
     dialect = get_dialect(profile.dialect)
     records = load_jsonl(args.input)
 
@@ -769,7 +785,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def context_for(record: dict[str, Any]) -> tuple[str, str]:
         tables = list(record.get("tables", []))
-        context = render_context(schema, dictionary, settings.ref_now, tables)
+        context = render_context(schema, dictionary, ref_now, tables)
         return context, business_definitions(dictionary, tables, record["sql"])
 
     def hints_for(record: dict[str, Any]) -> dict[str, str]:
@@ -785,6 +801,7 @@ def main(argv: list[str] | None = None) -> int:
         limit=args.limit,
         log=lambda line: print(line, file=sys.stderr, flush=True),
         hints_for=hints_for,
+        ref_now=ref_now,
     )
     print(f"done: {stats}", file=sys.stderr)
     drops = {k: v for k, v in stats.items() if k.startswith("drop_")}

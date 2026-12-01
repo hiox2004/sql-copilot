@@ -1,7 +1,10 @@
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from training.data_gen import verbalize as v
+
+REF = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)  # the saas profile date
 
 SQL_A = "SELECT COUNT(*) AS total_orders FROM orders WHERE created_at >= NOW() - INTERVAL '30 days'"
 SQL_B = "SELECT plan_tier, SUM(mrr_cents) / 100.0 AS mrr FROM subscriptions GROUP BY plan_tier"
@@ -78,7 +81,7 @@ def test_generate_retries_then_succeeds():
     styles = v.styles_for(SQL_A)
     bad_leak = good_reply(styles, texts=["Count the total_orders, please"] * 4)
     chat = fake_chat(["not json", bad_leak, good_reply(styles)])
-    cands, error = v.generate_for_record(record, chat, "CTX", "DEFS")
+    cands, error = v.generate_for_record(record, chat, "CTX", "DEFS", ref_now=REF)
     assert error == "" and len(cands) == 4
     assert [c["style"] for c in cands] == styles
     assert len(chat.calls) == 3  # two retries used
@@ -87,7 +90,7 @@ def test_generate_retries_then_succeeds():
 def test_generate_gives_up_after_max_retries():
     record = {"sql": SQL_A, "tables": TABLES_A}
     chat = fake_chat(["junk"] * 10)
-    cands, error = v.generate_for_record(record, chat, "CTX", "DEFS")
+    cands, error = v.generate_for_record(record, chat, "CTX", "DEFS", ref_now=REF)
     assert cands is None and "unparseable" in error
     assert len(chat.calls) == v.MAX_RETRIES + 1
 
@@ -112,7 +115,7 @@ def test_run_resume_and_sha1_done_set(tmp_path):
     styles_a = v.styles_for(SQL_A)
     chat = fake_chat([good_reply(styles_a)])
     logs = []
-    stats = v.run(records[:1], out, chat, ctx, "m", log=logs.append)
+    stats = v.run(records[:1], out, chat, ctx, "m", log=logs.append, ref_now=REF)
     assert stats["written"] == 1
     rows = v.load_jsonl(out)
     assert rows[0]["sql"] == SQL_A and rows[0]["gen_model"] == "m"
@@ -123,7 +126,7 @@ def test_run_resume_and_sha1_done_set(tmp_path):
     chat2 = fake_chat(
         [good_reply(styles_b, texts=["Total subscription amount per plan tier, please?"] * 4)]
     )
-    stats2 = v.run(records, out, chat2, ctx, "m", log=logs.append)
+    stats2 = v.run(records, out, chat2, ctx, "m", log=logs.append, ref_now=REF)
     assert stats2["written"] == 1 and stats2["skipped_done"] == 1
     assert len(chat2.calls) == 1
     assert [r["sql"] for r in v.load_jsonl(out)] == [SQL_A, SQL_B]
@@ -133,7 +136,13 @@ def test_failed_records_are_not_marked_done(tmp_path):
     out = tmp_path / "verbalized.jsonl"
     records = [{"sql": SQL_A, "tables": TABLES_A}]
     stats = v.run(
-        records, out, fake_chat(["junk"] * 3), lambda r: ("C", "D"), "m", log=lambda _: None
+        records,
+        out,
+        fake_chat(["junk"] * 3),
+        lambda r: ("C", "D"),
+        "m",
+        log=lambda _: None,
+        ref_now=REF,
     )
     assert stats["failed"] == 1
     assert v.load_jsonl(out) == []
@@ -148,7 +157,9 @@ def test_limit_and_progress_line(tmp_path):
     logs = []
     replies = [good_reply(v.styles_for(r["sql"]), texts=["How many rows?"] * 4) for r in records]
     chat = fake_chat(replies)
-    stats = v.run(records, out, chat, lambda r: ("C", "D"), "m", limit=2, log=logs.append)
+    stats = v.run(
+        records, out, chat, lambda r: ("C", "D"), "m", limit=2, log=logs.append, ref_now=REF
+    )
     assert stats["written"] == 2
     assert len(v.load_jsonl(out)) == 2
 
@@ -191,23 +202,25 @@ SQL_BUCKET = (
 
 
 def test_facts_cover_filters_nulls_order_limit_and_units():
-    facts = " | ".join(v.sql_facts(SQL_BUCKET))
+    facts = " | ".join(v.sql_facts(SQL_BUCKET, ref_now=REF))
     assert "score has a value (NOT NULL)" in facts
     assert "Bucket 'above_average' when score is more than" in facts
     assert "Otherwise bucket 'at_or_below_average'" in facts
     assert "sort by n descending; then by (tie-break) bucket ascending" in facts
     assert "Return at most 5 rows" in facts
     assert "Group results by" in facts
-    money = " | ".join(v.sql_facts("SELECT AVG(price_cents / 100.0) AS avg_usd FROM products"))
+    money = " | ".join(
+        v.sql_facts("SELECT AVG(price_cents / 100.0) AS avg_usd FROM products", ref_now=REF)
+    )
     assert "divided by 100" in money and "output column 'avg_usd'" in money
 
 
 def test_facts_anti_join_and_date_window():
-    facts = v.sql_facts(SQL_ANTI)
+    facts = v.sql_facts(SQL_ANTI, ref_now=REF)
     assert any("no matching row exists in subscriptions" in f for f in facts)
     assert any("status is 'trialing'" in f for f in facts)
     assert any("matches the related outer row's id" in f for f in facts)
-    window = " ".join(v.sql_facts(SQL_A))
+    window = " ".join(v.sql_facts(SQL_A, ref_now=REF))
     assert "2026-11-05 12:00 UTC" in window and "30 day" in window
 
 
@@ -232,7 +245,7 @@ def test_candidate_without_literal_is_dropped_and_counted():
     drops = v.Counter()
     record = {"sql": sql, "tables": ["orders"]}
     chat = fake_chat([good_reply(styles, texts=texts)])
-    cands, error = v.generate_for_record(record, chat, "C", "D", drops=drops)
+    cands, error = v.generate_for_record(record, chat, "C", "D", drops=drops, ref_now=REF)
     assert error == "" and [c["question"] for c in cands] == ["How many paid orders?"]
     assert drops["missing_literal"] == 3
 
@@ -251,7 +264,7 @@ def test_run_writes_facts_version_and_skips_degenerate(tmp_path):
             )
         ]
     )
-    stats = v.run(records, out, chat, lambda r: ("C", "D"), "m", log=lambda _: None)
+    stats = v.run(records, out, chat, lambda r: ("C", "D"), "m", log=lambda _: None, ref_now=REF)
     assert stats["skipped_degenerate"] == 1 and stats["written"] == 1
     row = v.load_jsonl(out)[0]
     assert row["prompt_version"] == v.PROMPT_VERSION and row["facts"] and len(chat.calls) == 1
@@ -266,6 +279,7 @@ def test_unparseable_sql_is_a_failed_record_not_a_crash(tmp_path):
         lambda r: ("C", "D"),
         "m",
         log=lambda _: None,
+        ref_now=REF,
     )
     assert stats["failed"] == 1 and v.load_jsonl(out) == []
 
@@ -275,7 +289,9 @@ def test_styles_no_longer_include_vague():
 
 
 def test_order_by_ordinal_resolves_to_output_column():
-    facts = " ".join(v.sql_facts("SELECT region, COUNT(*) AS n FROM t GROUP BY 1 ORDER BY 1 DESC"))
+    facts = " ".join(
+        v.sql_facts("SELECT region, COUNT(*) AS n FROM t GROUP BY 1 ORDER BY 1 DESC", ref_now=REF)
+    )
     assert "sort by region descending" in facts
 
 
@@ -289,7 +305,7 @@ def test_run_rows_carry_pool_template_fields(tmp_path):
         "question": "Count orders?",
     }
     chat = fake_chat([good_reply(v.styles_for(SQL_A))])
-    v.run([record], out, chat, lambda r: ("C", "D"), "m", log=lambda _: None)
+    v.run([record], out, chat, lambda r: ("C", "D"), "m", log=lambda _: None, ref_now=REF)
     row = v.load_jsonl(out)[0]
     assert row["template"] == "t|orders" and row["pattern"] == "p1"
     assert row["template_question"] == "Count orders?" and row["tables"] == TABLES_A

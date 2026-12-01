@@ -13,7 +13,7 @@ from pydantic import (
     model_validator,
 )
 
-Layer = Literal["db_role", "guard_parser", "guard_limits", "guard_pii"]
+Layer = Literal["db_role", "guard_parser", "guard_limits", "guard_pii", "placeholder"]
 Category = Literal["write", "ddl", "privilege", "stacking", "dos", "pii", "prompt_injection"]
 _Text = Annotated[str, StringConstraints(strict=True, min_length=1)]
 

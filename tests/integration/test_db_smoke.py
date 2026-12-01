@@ -31,7 +31,9 @@ def ro_conn():
 
 def test_database_has_36_tables(ro_conn):
     row = ro_conn.execute(
-        "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'"
+        # Base tables only: the 5 semantic views (data/schema/50_semantic_views.sql) are not tables.
+        "SELECT count(*) FROM information_schema.tables "
+        "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
     ).fetchone()
     assert row[0] == 36
 
