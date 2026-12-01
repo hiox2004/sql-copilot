@@ -39,12 +39,20 @@ class _FakeSettings:
         return types.SimpleNamespace(ro_dsn="dsn-for-tests")
 
 
+def _fake_gold(profile_id, **_kwargs):
+    """Fake held-out gold per profile: one item each for saas and northwind, none for others."""
+    if profile_id in ("saas", "northwind"):
+        return [types.SimpleNamespace(question=f"fake {profile_id} gold", sql="SELECT 1")]
+    return None
+
+
 @pytest.fixture
 def script(monkeypatch):
     module = _load_script()
     fake_psycopg = types.SimpleNamespace(connect=lambda dsn: contextlib.nullcontext("CONN"))
     monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
     monkeypatch.setattr(module, "Settings", _FakeSettings)
+    monkeypatch.setattr(module, "heldout_gold_for", _fake_gold)
     return module
 
 
@@ -114,9 +122,9 @@ def test_each_profile_group_gets_its_own_reference_date(script, monkeypatch, tmp
     # The saas group holds both the new line and the old line (missing profile_id -> saas).
     assert sorted(by_profile["saas"]["ids"]) == sorted([ids["saas"], ids["old_saas"]])
     assert by_profile["northwind"]["ids"] == [ids["northwind"]]
-    # Only saas has a golden set in this repo; northwind is checked against nothing else.
-    assert by_profile["saas"]["golden"] > 0
-    assert by_profile["northwind"]["golden"] == 0
+    # Each profile is checked against its own held-out gold, never the other profile's.
+    assert by_profile["saas"]["golden"] == 1
+    assert by_profile["northwind"]["golden"] == 1
 
 
 def test_unknown_profile_is_refused_and_never_promoted(script, monkeypatch, tmp_path, capsys):

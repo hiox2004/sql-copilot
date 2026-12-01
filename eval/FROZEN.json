@@ -1,5 +1,5 @@
 {
-  "frozen_at": "2026-11-30T19:05:01+00:00",
+  "frozen_at": "2026-12-01T09:20:11+00:00",
   "prompt_version": "v2",
   "files": {
     "data/eval/golden/commerce.yaml": "c9212cd2f381549820558731315ca8782230ef4a85f23088de9795f8146b1b9e",
@@ -27,8 +27,11 @@
     "src/t2sql/core/result_compare.py": "51829bc3d97d14ba8f4a675de823d9ae6568d794378ec198f1543905190e2efc",
     "src/t2sql/validation/splits.py": "83495cf74d4efad61f3c356c07e68456ec1b7e61c55b7b4a0ab86ea952138452",
     "scripts/run_baseline.py": "6083efc19fef9d4647b374ddd923dba59fd9081bad989a90ffdcf6eaabaeeb08",
-    "scripts/run_rag_eval.py": "0d50df97202c02f63430a9bb44aa8d751ab98424f36dac7b31a53115d3b68309",
-    "src/t2sql/retrieval/examples_v2.py": "27970e31ae97b21730d4e9443c29d16141349eefe9c0f81250a3ff61c79aa9cb"
+    "scripts/run_rag_eval.py": "99acf0118b682ad1100158a5eb6aab1a0ab846d5aa4f2d8311da024d84f778af",
+    "src/t2sql/retrieval/examples_v2.py": "27970e31ae97b21730d4e9443c29d16141349eefe9c0f81250a3ff61c79aa9cb",
+    "scripts/run_consistency_eval.py": "0b1758850346b2e8998e1d764d978df02a7357a57850320ea3cc64e812e2ec07",
+    "src/t2sql/core/test_ledger.py": "241e12e4053edb6cd09c626f6600a286204443eab3c19bf6a418cb669b221c1d",
+    "src/t2sql/retrieval/examples.py": "97253e570a2da306d097b8719d085fb0de3ce9158750c3e5d5a5c1b624cc67ef"
   },
   "domains": {
     "commerce": {

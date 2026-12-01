@@ -12,6 +12,7 @@ Two output modes:
 
 import http.client
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -190,6 +191,42 @@ def is_refusal(data: dict[str, Any]) -> bool:
     reason = data.get("reason")
     no_sql = sql is None or (isinstance(sql, str) and not sql.strip())
     return no_sql and isinstance(reason, str) and bool(reason.strip())
+
+
+_SQL_COMMENT = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
+
+
+def sql_has_no_statement(sql: object) -> bool:
+    """True when `sql` holds no statement: missing or null, blank, only semicolons, or only
+    comments (for example "-- none"). A model writing this has not written a query."""
+    if sql is None:
+        return True
+    if not isinstance(sql, str):
+        return False
+    return not _SQL_COMMENT.sub(" ", sql).strip(" \t\r\n;")
+
+
+def no_sql_reply_reason(text: str) -> str | None:
+    """Under the refusal contract: None unless the reply is a JSON object with no SQL.
+
+    Returns the model's reason, else its first non-empty assumption, else "" (the caller then
+    uses a generic sentence). An empty `sql` with no text at all is still a refusal, so a reply
+    like this never goes down the repair loop."""
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict) or not sql_has_no_statement(data.get("sql")):
+        return None
+    reason = data.get("reason")
+    if isinstance(reason, str) and reason.strip():
+        return reason.strip()
+    assumptions = data.get("assumptions")
+    if isinstance(assumptions, list):
+        for item in assumptions:
+            if str(item).strip():
+                return str(item).strip()
+    return ""
 
 
 def parse_model_json(text: str, *, allow_refusal: bool = False) -> dict[str, Any] | None:

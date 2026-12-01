@@ -17,8 +17,9 @@ def result(**kw):
 
 def test_badge_labels_and_colours_for_each_state():
     assert view.trust_view(result(trust={"state": "confident", "reasons": [], "agreement": 1.0})) \
-        == {"state": "confident", "label": "Confident", "colour": "green",
-            "sentence": "All sampled answers agree and no checks were raised.", "reasons": []}
+        == {"state": "confident", "label": "Samples agree", "colour": "green",
+            "sentence": "All sampled answers agree and no checks were raised.",
+            "caption": view.CONFIDENT_CAPTION, "reasons": []}
     check = view.trust_view(result(trust={"state": "check", "reasons": [], "agreement": None}))
     assert (check["label"], check["colour"]) == ("Check this", "orange")
     none = view.trust_view(
@@ -30,7 +31,7 @@ def test_badge_labels_and_colours_for_each_state():
 def test_disagreement_sentence_when_no_flag_fired():
     shown = view.trust_view(result(trust={
         "state": "check", "reasons": ["Only 50% of the sampled answers agree."], "agreement": 0.5}))
-    assert shown["sentence"] == "The model gave different answers when asked again."
+    assert shown["sentence"] == view.DISAGREED_SENTENCE
 
 
 def test_a_flag_reason_beats_the_disagreement_sentence():

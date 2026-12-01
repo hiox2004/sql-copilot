@@ -10,6 +10,7 @@ The one database connection is shared by all requests, so requests are served on
 """
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -69,7 +70,15 @@ MSG_FEEDBACK_REFUSED = (
     "The feedback was refused: a field is empty, too long, or the verdict is unknown."
 )
 MSG_FEEDBACK_BUSY = "The feedback log is busy. Try again in a few seconds."
-LOCK_WAIT_S = 5.0  # a second question waits this long for the lock, then gets 503 "busy"
+LOCK_WAIT_S = 5.0  # start-up, shutdown and trust runs: a waiter gets 503 "busy" after this
+# A question waits this long for the lock. It must cover one trust run (the samples hold the lock
+# for their whole run), so a question sent during a run is answered once the run ends.
+ASK_WAIT_S = 30.0
+# Error text from the database can echo values (psycopg puts them in the first line).
+_EMAIL_VALUE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_LONG_DIGITS = re.compile(r"\d{7,}")  # phone, card or account numbers
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+MSG_PII_ERROR = "The database error named a personal-data column or value, so it was withheld."
 
 
 class AskBody(BaseModel):
@@ -103,9 +112,11 @@ class Copilot:
         examples: ExampleService | None = None,
         sample: SampleFn | None = None,
         pending: PendingStore | None = None,
+        ask_wait_s: float = ASK_WAIT_S,
     ) -> None:
         self.settings = settings
         self.ask = ask
+        self.ask_wait_s = ask_wait_s
         # Trust samples use the trust temperature, so they are never the greedy answer repeated.
         self.sample: SampleFn = sample or (
             lambda msgs, temperature: chat(
@@ -190,9 +201,9 @@ class Copilot:
     def answer(self, question: str) -> dict:
         """The greedy answer as JSON. With trust sampling on, a successful answer is stored
         (server side) with state 'checking' and an `answer_id`; POST /trust runs the samples."""
-        # Wait at most LOCK_WAIT_S for the lock, so a hung model server cannot queue requests
+        # Wait at most ask_wait_s for the lock, so a hung model server cannot queue requests
         # forever. The release is in `finally`, so an exception (or a timeout) never leaves it held.
-        if not self.lock.acquire(timeout=LOCK_WAIT_S):
+        if not self.lock.acquire(timeout=self.ask_wait_s):
             raise CopilotBusy()
         try:
             # One reconnect: a dropped connection (server restart, idle timeout) should not fail
@@ -307,6 +318,26 @@ def _sql_selects_pii(
         aliases.setdefault(table.alias_or_name.lower(), set()).add(table.name.lower())
     if any(len(names) > 1 for names in aliases.values()):
         return True
+    for func in tree.find_all(exp.Func):  # XML / record dumps read whole rows: never allowed here
+        name = func.name.lower() if isinstance(func, exp.Anonymous) else func.sql_name().lower()
+        if name in {"table_to_xml", "schema_to_xml", "query_to_xml", "json_populate_recordset"}:
+            return True
+    # Names that reach personal data: the pii tables, and WITH names whose body reads one of them.
+    pii_reach = set(pii_tables)
+    ctes = {cte.alias_or_name.lower(): cte for cte in tree.find_all(exp.CTE)}
+    grew = True
+    while grew:
+        grew = False
+        for cte_name, cte in ctes.items():
+            if cte_name not in pii_reach and any(
+                t.name.lower() in pii_reach for t in cte.find_all(exp.Table)
+            ):
+                pii_reach.add(cte_name)
+                grew = True
+    for alias in tree.find_all(exp.TableAlias):  # a column-alias list renames columns by position
+        owner_tables = alias.parent.find_all(exp.Table)
+        if alias.columns and any(t.name.lower() in pii_reach for t in owner_tables):
+            return True
     scope = {alias: next(iter(names)) for alias, names in aliases.items()}
     referenced = set(scope.values())
     pii_tables_here = referenced & pii_tables
@@ -323,14 +354,26 @@ def _sql_selects_pii(
     return False
 
 
+def _error_leaks(error: str, pii_names: set[str]) -> bool:
+    """True when an error message names a pii column or looks like a pii value (an email address,
+    a long digit run). Column names are matched as whole identifiers, so `users.email` counts."""
+    if _EMAIL_VALUE.search(error) or _LONG_DIGITS.search(error):
+        return True
+    return any(word.lower() in pii_names for word in _IDENTIFIER.findall(error))
+
+
 def _withhold_pii(payload: dict, dictionary: Dictionary, dialect: Dialect) -> dict:
     """Last line of defence at result level: refuse any result whose column is a pii column name,
-    or whose select list references a pii column under any name (aliases included).
+    or whose select list references a pii column under any name (aliases included). The error
+    text is scanned too; a matching error is replaced with a generic message.
 
     The Guard already blocks PII statically; this catches whatever slips past it.
     """
     pii_names = {c.lower() for _, c in dictionary.blocked_columns()}
     pii_tables = {t.lower() for t, _ in dictionary.blocked_columns()}
+    error = payload.get("error")
+    if isinstance(error, str) and _error_leaks(error, pii_names):
+        payload["error"] = MSG_PII_ERROR
     leaked = any(str(c).lower() in pii_names for c in payload.get("columns") or [])
     if leaked or _sql_selects_pii(payload.get("sql"), pii_names, pii_tables, dialect):
         withheld_trust = {"state": "none", "reasons": [MSG_PII], "agreement": None}
@@ -354,6 +397,7 @@ def create_app(
     examples: ExampleService | None = None,
     sample: SampleFn | None = None,
     pending: PendingStore | None = None,
+    ask_wait_s: float = ASK_WAIT_S,
 ) -> FastAPI:
     """Build the app. Tests pass a fake `ask` (and optionally their own example service, trust
     sampler and answer store); production uses the real model server and the stores named by
@@ -363,7 +407,7 @@ def create_app(
     default_ask: Ask = lambda msgs: chat(  # noqa: E731  # a named lambda reads better here
         settings.llm_base_url, msgs, timeout_s=settings.llm_read_timeout_s
     )
-    copilot = Copilot(settings, ask or default_ask, examples, sample, pending)
+    copilot = Copilot(settings, ask or default_ask, examples, sample, pending, ask_wait_s)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):

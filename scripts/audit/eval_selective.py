@@ -36,9 +36,20 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from t2sql.core.consistency import auc
+import sqlglot
+from sqlglot import exp
+
+from t2sql.core.consistency import auc, wilson_interval
+from t2sql.core.profile import load_profile
 from t2sql.core.result_compare import results_match
 from t2sql.core.selective import auroc, best_threshold, risk_coverage
+from t2sql.dialects import get_dialect
+from t2sql.retrieval.ambiguity import detect_ambiguity
+from t2sql.retrieval.dictionary import load_dictionary
+from t2sql.validation.definition_check import check_definitions
+from t2sql.validation.golden import load_all_golden
+from t2sql.validation.splits import split_of
+from t2sql.validation.units_check import check_units
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_RUN = REPO / "eval" / "results" / "consistency_v4_rows.json"
@@ -216,12 +227,198 @@ def print_report(data: dict[str, Any]) -> None:
         print()
 
 
+# ---- Candidate trust rules (entry 050, step 1): fixed list, chosen once on dev ----------------
+RULE_R1 = "R1 a3 = 1.0 (all three samples agree with greedy)"
+RULE_R2 = "R2 R1 + no answer flags (units, definition, ambiguity)"
+RULE_R3 = "R3 R1 + SQL-length cut (entry 039 tie-break, cut chosen on dev)"
+MAX_CONFIDENT_WRONG_SELECT = 0.05  # the selection bar (Phase 2 target)
+MIN_COVERAGE_FALLBACK = 0.50  # only used when no rule meets the bar
+FLAG_AMBIGUOUS = "ambiguous"
+
+
+def rule_metrics(confident: Sequence[bool], correct: Sequence[bool]) -> dict[str, Any]:
+    """Coverage, confident-but-wrong / all, selective accuracy and Wilson low for a 0/1 rule."""
+    n = len(correct)
+    k = sum(1 for c in confident if c)
+    ok = sum(1 for c, y in zip(confident, correct, strict=True) if c and y)
+    wrong = k - ok
+    lo, _ = wilson_interval(ok, k)
+    return {
+        "coverage": k / n,
+        "n_confident": k,
+        "selective_accuracy": (ok / k) if k else None,
+        "wilson_low": lo if k else None,
+        "confident_wrong_rate": wrong / n,
+    }
+
+
+def length_cut_rule(a3: Sequence[float], lengths: Sequence[int], correct: Sequence[bool]) -> dict:
+    """R3: a3 = 1.0 and SQL length (characters) at or below a cut. The cut is the integer among the
+    all-agree items' lengths that gives the most coverage while confident-but-wrong stays at or
+    under the bar (ties on coverage go to the higher selective accuracy, as best_threshold does).
+    Same dev result as the entry 039 tie-break; the integer form is what production would use."""
+    all_agree = [i for i, s in enumerate(a3) if s == 1.0]
+    best: tuple[float, float, int] | None = None  # (coverage, selective accuracy, cut)
+    best_metrics: dict[str, Any] | None = None
+    for cut in sorted({lengths[i] for i in all_agree}):
+        confident = [s == 1.0 and n <= cut for s, n in zip(a3, lengths, strict=True)]
+        m = rule_metrics(confident, correct)
+        if m["confident_wrong_rate"] > MAX_CONFIDENT_WRONG_SELECT + 1e-9:
+            continue
+        key = (m["coverage"], m["selective_accuracy"] or 0.0, cut)
+        if best is None or key[:2] > best[:2]:
+            best, best_metrics = key, m
+    if best is None or best_metrics is None:
+        return {"cut": None, "metrics": rule_metrics([False] * len(correct), correct)}
+    return {"cut": best[2], "metrics": best_metrics}
+
+
+def candidate_rules(
+    items: Sequence[dict[str, Any]], flagged: Sequence[bool]
+) -> dict[str, dict[str, Any]]:
+    """Metrics of R1, R2, R3 on the same items. `flagged[i]` = greedy answer i raised a flag."""
+    correct = [bool(it["greedy_correct"]) for it in items]
+    a3 = [it["agreement_hits"] / it["n_answers"] for it in items]
+    r1 = [s == 1.0 for s in a3]
+    r2 = [c and not f for c, f in zip(r1, flagged, strict=True)]
+    lengths = [_sql_len(it["greedy_sql"]) for it in items]
+    r3 = length_cut_rule(a3, lengths, correct)
+    return {
+        RULE_R1: rule_metrics(r1, correct),
+        RULE_R2: rule_metrics(r2, correct),
+        RULE_R3: {**r3["metrics"], "cut": r3["cut"]},
+    }
+
+
+def choose_rule(cands: dict[str, dict[str, Any]]) -> tuple[str, bool]:
+    """(rule name, met_bar). Highest coverage among rules at or under the bar; if none, the lowest
+    confident-but-wrong among rules with coverage >= 50%."""
+    under = [
+        (name, m)
+        for name, m in cands.items()
+        if m["confident_wrong_rate"] <= MAX_CONFIDENT_WRONG_SELECT + 1e-9
+    ]
+    if under:
+        name = max(under, key=lambda p: p[1]["coverage"])[0]
+        return name, True
+    half = [(name, m) for name, m in cands.items() if m["coverage"] >= MIN_COVERAGE_FALLBACK]
+    if not half:
+        raise ValueError("no candidate rule reaches 50% coverage")
+    return min(half, key=lambda p: p[1]["confident_wrong_rate"])[0], False
+
+
+def _output_columns(sql: str, sqlglot_name: str | None) -> list[str]:
+    try:
+        tree = sqlglot.parse_one(sql, read=sqlglot_name)
+    except sqlglot.errors.SqlglotError:
+        return []
+    if not isinstance(tree, exp.Select):
+        return []
+    return [e.alias_or_name for e in tree.expressions]
+
+
+def flag_codes(question: str, sql: str, dictionary: Any, sqlglot_name: str | None) -> list[str]:
+    """Answer flags the way the trust layer sees them offline: units, definition, ambiguity.
+    The row-based sanity checks need result rows and are not part of R2 (see entry 050)."""
+    units = check_units(sql, _output_columns(sql, sqlglot_name), [], question,
+                        sqlglot_dialect=sqlglot_name)
+    defs = check_definitions(question, sql, sqlglot_dialect=sqlglot_name)
+    codes = [f.code for f in units] + [f.code for f in defs]
+    if detect_ambiguity(question, dictionary):
+        codes.append(FLAG_AMBIGUOUS)
+    return codes
+
+
+def offline_flags(items: Sequence[dict[str, Any]]) -> list[bool]:
+    """Per item: does the greedy SQL raise a flag? Computed from the stored SQL and the question.
+
+    Questions are read for DEV ids only (the split is checked before a question is kept); the
+    golden loader parses every golden file, but nothing outside the run file's dev ids is kept.
+    """
+    repo = REPO
+    profile = load_profile(repo / "data" / "profiles" / "saas.yaml")
+    dictionary = load_dictionary(repo / profile.dictionary)
+    sqlglot_name = get_dialect(profile.dialect).sqlglot_name
+    wanted = {it["id"] for it in items}
+    questions: dict[str, str] = {}
+    for g in load_all_golden(repo / "data" / "eval" / "golden"):
+        if g.id in wanted and split_of(g.template) == "dev":
+            questions[g.id] = g.question
+    missing = [it["id"] for it in items if it["id"] not in questions]
+    if missing:
+        raise ValueError(f"no dev question for {len(missing)} run items, e.g. {missing[:3]}")
+    out = []
+    for it in items:
+        sql = it["greedy_sql"] or ""
+        codes = (
+            flag_codes(questions[it["id"]], sql, dictionary, sqlglot_name) if sql.strip() else []
+        )
+        out.append(bool(codes))
+    return out
+
+
+FROZEN_R3_CUT = 257  # chosen on dev in entry 050 step 1; held-out reports apply it, never re-choose
+
+
+def frozen_r3_metrics(items: Sequence[dict[str, Any]], cut: int = FROZEN_R3_CUT) -> dict[str, Any]:
+    """R3 with a FIXED cut (no choice on this data): a3 = 1.0 and len(greedy SQL) <= cut.
+    This is the only way a held-out set is scored (entry 050, Step 1)."""
+    correct = [bool(it["greedy_correct"]) for it in items]
+    a3 = [it["agreement_hits"] / it["n_answers"] for it in items]
+    lengths = [_sql_len(it["greedy_sql"]) for it in items]
+    confident = [s == 1.0 and n <= cut for s, n in zip(a3, lengths, strict=True)]
+    return {"cut": cut, **rule_metrics(confident, correct)}
+
+
+def print_frozen_r3(items: Sequence[dict[str, Any]], cut: int = FROZEN_R3_CUT) -> None:
+    m = frozen_r3_metrics(items, cut)
+    sel = "n/a" if m["selective_accuracy"] is None else _fmt_pct(m["selective_accuracy"])
+    wlo = "n/a" if m["wilson_low"] is None else _fmt_pct(m["wilson_low"])
+    verdict = "PASS" if m["confident_wrong_rate"] <= MAX_CONFIDENT_WRONG + 1e-9 and (
+        m["coverage"] >= MIN_COVERAGE - 1e-9) else "FAIL"
+    print(f"Frozen R3 (a3 = 1.0 and len <= {cut}), n={len(items)}:")
+    print(f"  coverage {_fmt_pct(m['coverage'])} ({m['n_confident']})  "
+          f"conf_wrong/all {_fmt_pct(m['confident_wrong_rate'])}  sel_acc {sel}  "
+          f"wilson_lo {wlo}  pre-set target: {verdict}")
+
+
+def print_rule_table(items: Sequence[dict[str, Any]], flagged: Sequence[bool]) -> str:
+    cands = candidate_rules(items, flagged)
+    print(f"Candidate rules (dev n={len(items)}; flags raised on {sum(flagged)} answers):")
+    print("  rule                                                 cov    n_conf  cw/all  "
+          "sel_acc  wilson_lo  R3 cut")
+    for name, m in cands.items():
+        cut = m.get("cut")
+        sel = "n/a" if m["selective_accuracy"] is None else _fmt_pct(m["selective_accuracy"])
+        wlo = "n/a" if m["wilson_low"] is None else _fmt_pct(m["wilson_low"])
+        cut_s = "" if cut is None else f"len <= {cut}"
+        print(
+            f"  {name:52s} {_fmt_pct(m['coverage'])} {m['n_confident']:6d}  "
+            f"{_fmt_pct(m['confident_wrong_rate'])}  {sel:>7s}  {wlo:>8s}  {cut_s}"
+        )
+    chosen, met = choose_rule(cands)
+    note = "meets the dev bar" if met else "MISSES the dev bar; fallback used"
+    print(f"Chosen by the fixed procedure: {chosen} ({note})")
+    print()
+    return chosen
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--run", type=Path, default=DEFAULT_RUN)
+    parser.add_argument(
+        "--frozen-cut",
+        type=int,
+        default=None,
+        help="held-out mode: score the frozen R3 with this fixed cut only (no dev-style choice)",
+    )
     args = parser.parse_args(argv)
     data = json.loads(args.run.read_text(encoding="utf-8"))
+    if args.frozen_cut is not None:
+        print_frozen_r3(data["items"], args.frozen_cut)
+        return 0
     print_report(data)
+    print_rule_table(data["items"], offline_flags(data["items"]))
     return 0
 
 

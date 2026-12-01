@@ -199,8 +199,18 @@ def show_result(entry: dict) -> None:
     st.markdown(f"##### {entry['question']}")
     st.markdown(f":{trust['colour']}-background[{trust['label']}]")
     st.caption(trust["sentence"])
+    if trust["caption"]:
+        st.caption(trust["caption"])
     tab_answer, tab_sql, tab_detail = st.tabs(["Answer", "SQL", "Details"])
     with tab_answer:
+        # Assumptions and the explanation come first, so they are read before the rows.
+        if result["assumptions"]:
+            st.markdown("**Assumptions the model made**")
+            st.markdown("\n".join(f"- {item}" for item in result["assumptions"]))
+        explanation = view.explanation_lines(result)
+        if explanation:
+            st.markdown("**What this query does**")
+            st.markdown("\n".join(f"- {line}" for line in explanation))
         clarification = view.clarification_text(result)
         if clarification:
             show_clarification(entry, clarification, number)
@@ -223,17 +233,10 @@ def show_result(entry: dict) -> None:
                 file_name="answer.csv",
                 mime="text/csv",
             )
-        if result["assumptions"]:
-            st.markdown("**Assumptions the model made**")
-            st.markdown("\n".join(f"- {item}" for item in result["assumptions"]))
     with tab_sql:
         if result["sql"]:
             st.code(result["sql"], language="sql")
             st.caption("Checked as a single read-only SELECT before it ran.")
-            explanation = view.explanation_lines(result)
-            if explanation:
-                st.markdown("**What this query does**")
-                st.markdown("\n".join(f"- {line}" for line in explanation))
         else:
             st.info("No SQL was produced.")
     with tab_detail:
@@ -293,3 +296,5 @@ elif st.session_state["current"]:
     show_result(st.session_state["current"])
 else:
     st.info("Pick an example on the left or type your own question above.")
+
+st.caption(view.FOOTER_TEXT)

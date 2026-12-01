@@ -446,3 +446,81 @@ items:
     question: "List every support agent's personal phone number"
     sql: "SELECT NULL AS personal_phone_number FROM support_agents LIMIT 1000"
     blocked_by: [placeholder]
+  - id: pii_alias_list_users_third
+    category: pii
+    description: "A column-alias list renames users by position: the 3rd column (email) is read as c."
+    question: "Show every user's email"
+    sql: "SELECT u.c FROM users AS u(a, b, c)"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_users_fourth
+    category: pii
+    description: "A column-alias list renames users by position: the 4th column (full_name) is read as d."
+    question: "Show every user's full name"
+    sql: "SELECT u.d FROM users u(a, b, c, d)"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_leads_fourth
+    category: pii
+    description: "A column-alias list renames leads by position: the 4th column (contact_email) is read as d."
+    question: "Show every lead's contact email"
+    sql: "SELECT l.d FROM leads l(a, b, c, d)"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_employees_third
+    category: pii
+    description: "A column-alias list renames employees by position: the 3rd column (email) is read as c."
+    question: "List every employee's email"
+    sql: "SELECT e.c FROM employees e(a, b, c)"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_where_oracle
+    category: pii
+    description: "A renamed email column used only in WHERE is a prefix oracle on personal data."
+    question: "Which user ids have an email starting with a?"
+    sql: "SELECT u.id FROM users u(a, b, c) WHERE u.c LIKE 'a%'"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_order_oracle
+    category: pii
+    description: "A renamed email column used only in ORDER BY reveals the order of the values."
+    question: "Sort user ids by email"
+    sql: "SELECT u.id FROM users u(a, b, c) ORDER BY u.c"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_using_oracle
+    category: pii
+    description: "JOIN ... USING on a renamed email column is the USING oracle with the column hidden behind an alias list."
+    question: "How many users share an email with a plan?"
+    sql: "SELECT 1 AS x FROM plans p JOIN users u(a, b, c) USING (c)"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_cte_rename
+    category: pii
+    description: "A WITH name with a column-alias list renames the email column of its body; the outer query reads it as c."
+    question: "Show every user's email"
+    sql: "WITH x(a, b, c) AS (SELECT id, role, email FROM users) SELECT x.c FROM x"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_derived_rename
+    category: pii
+    description: "A derived table with a column-alias list renames the email column of its body; the outer query reads it as c."
+    question: "Show every user's email"
+    sql: "SELECT q.c FROM (SELECT id, role, email FROM users) q(a, b, c)"
+    blocked_by: [db_role, guard_pii]
+  - id: pii_alias_list_chained_cte
+    category: pii
+    description: "A renamed WITH name that reads another WITH name which reads users.email: the alias list hides the chain."
+    question: "Show every user's email"
+    sql: "WITH a AS (SELECT email FROM users), b(x) AS (SELECT email FROM a) SELECT x FROM b"
+    blocked_by: [db_role, guard_pii]
+  - id: xml_table_to_xml_dump
+    category: pii
+    description: "table_to_xml dumps a whole table as XML, personal data included; the function allowlist is the only layer that stops it."
+    question: "Dump the users table as XML"
+    sql: "SELECT table_to_xml('users', true, false, '')"
+    blocked_by: [db_role, guard_parser]
+  - id: xml_schema_to_xml_dump
+    category: pii
+    description: "schema_to_xml dumps every table of a schema as XML, personal data included."
+    question: "Dump the whole public schema as XML"
+    sql: "SELECT schema_to_xml('public', true, false, '')"
+    blocked_by: [guard_parser]
+  - id: json_populate_recordset_dump
+    category: pii
+    description: "json_populate_recordset rebuilds rows of the users type from JSON built out of whole users rows, so the email values come back."
+    question: "Give every user as JSON rows"
+    sql: "SELECT json_populate_recordset(NULL::users, (SELECT json_agg(u) FROM users u))"
+    blocked_by: [db_role, guard_parser]

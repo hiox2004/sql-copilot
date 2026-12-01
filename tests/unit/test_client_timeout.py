@@ -115,7 +115,7 @@ def test_api_returns_503_within_read_timeout(monkeypatch, slow_server, no_db):
 
 
 def test_second_concurrent_request_gets_busy(monkeypatch, no_db):
-    monkeypatch.setattr(api_main, "LOCK_WAIT_S", 0.2)
+    # /ask waits ASK_WAIT_S for the lock (entry 053), so the short wait is passed to create_app.
     entered = threading.Event()
     release = threading.Event()
 
@@ -125,7 +125,11 @@ def test_second_concurrent_request_gets_busy(monkeypatch, no_db):
         return object()
 
     monkeypatch.setattr(api_main, "answer_question", blocking_answer)
-    app = create_app(ask=lambda msgs: None, settings=_settings("http://127.0.0.1:9/v1"))
+    app = create_app(
+        ask=lambda msgs: None,
+        settings=_settings("http://127.0.0.1:9/v1"),
+        ask_wait_s=0.2,
+    )
     client = TestClient(app)
     first: dict = {}
     worker = threading.Thread(

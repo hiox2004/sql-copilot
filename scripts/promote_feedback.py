@@ -23,6 +23,7 @@ from pathlib import Path
 from t2sql.core.config import DEFAULT_PROFILE_ID, PROFILE_ID_PATTERN, REPO_ROOT, Settings
 from t2sql.core.profile import load_profile
 from t2sql.dialects import get_dialect
+from t2sql.feedback.heldout import heldout_gold_for
 from t2sql.feedback.promote import promote, row_question
 from t2sql.feedback.store import (
     DEFAULT_FEEDBACK_PATH,
@@ -35,11 +36,9 @@ from t2sql.feedback.store import (
     reviews_path_for,
 )
 from t2sql.retrieval.dictionary import load_dictionary
-from t2sql.validation.golden import load_all_golden
 
 EXAMPLES_B1 = REPO_ROOT / "data" / "training" / "examples_b1.jsonl"
 EXAMPLES_FEEDBACK = REPO_ROOT / "data" / "training" / "examples_feedback.jsonl"
-GOLDEN_DIR = REPO_ROOT / "data" / "eval" / "golden"
 
 
 def _read_rows(path: Path) -> list[dict]:
@@ -110,10 +109,9 @@ def _cmd_promote(records, reviews, feedback_path: Path, write: bool) -> int:
     groups: dict[str, list] = {}
     for rec in reviewed:
         groups.setdefault(rec.profile_id, []).append(rec)
-    golden = load_all_golden(GOLDEN_DIR)
 
-    # Only the saas profile has a golden set and an example store in this repo, so the golden
-    # check and the existing-question dedupe run for saas only; other profiles start empty.
+    # Every group is checked against its own profile's frozen held-out gold (heldout.py). A profile
+    # with no configured gold is refused. The existing-question dedupe is saas only (its store).
     needs_db = any(r.reviewed for r in reviewed)
     if needs_db:
         import psycopg
@@ -130,6 +128,11 @@ def _cmd_promote(records, reviews, feedback_path: Path, write: bool) -> int:
             if not PROFILE_ID_PATTERN.fullmatch(pid) or not _profile_file(pid).is_file():
                 rejected_all += [(r, f"no profile data/profiles/{pid}.yaml") for r in group]
                 continue
+            held_out = heldout_gold_for(pid, root=REPO_ROOT)
+            if held_out is None:
+                reason = f"no held-out gold configured for profile {pid} (feedback/heldout.py)"
+                rejected_all += [(r, reason) for r in group]
+                continue
             profile = load_profile(_profile_file(pid))
             dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
             dialect = get_dialect(profile.dialect)
@@ -145,7 +148,7 @@ def _cmd_promote(records, reviews, feedback_path: Path, write: bool) -> int:
                 dictionary,
                 dialect,
                 runner,
-                golden if is_saas else [],
+                held_out,
                 existing,
                 ref_now=profile.ref_now,
             )

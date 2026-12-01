@@ -44,6 +44,10 @@ CODE_FILES = [
     # Added 2026-11-30 (entry 033): the best config runs through these, so they shape a run too.
     "scripts/run_rag_eval.py",
     "src/t2sql/retrieval/examples_v2.py",
+    # Added 2026-12-01 (entry 050): held-out runs go through these (one spend per set, ledger).
+    "scripts/run_consistency_eval.py",
+    "src/t2sql/core/test_ledger.py",
+    "src/t2sql/retrieval/examples.py",
 ]
 
 

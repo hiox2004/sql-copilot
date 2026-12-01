@@ -32,7 +32,7 @@ from t2sql.explain.explain import explain_sql
 from t2sql.generation.client import (
     DEFAULT_MAX_TOKENS,
     Completion,
-    is_refusal,
+    no_sql_reply_reason,
     parse_model_json,
 )
 from t2sql.generation.prompt import build_messages
@@ -108,6 +108,7 @@ class RefusalReply(Exception):
 
 
 REFUSAL_REASON_MAX = 200  # matches the "reason" maxLength in REFUSAL_OUTPUT_SCHEMA
+GENERIC_REFUSAL_REASON = "I could not write a query for this question."
 PLACEHOLDER_REASON = (
     "the data needed for this question is not in the database (placeholder query)"
 )
@@ -130,10 +131,10 @@ def refusal_aware(ask: Callable[[list[dict[str, str]]], Completion]) -> Callable
 
     def checked(history: list[dict[str, str]]) -> Completion:
         reply = ask(history)
-        data = parse_model_json(reply.text, allow_refusal=True)
-        if data is not None and is_refusal(data):
-            reason = str(data["reason"]).strip()[:REFUSAL_REASON_MAX]
-            raise RefusalReply(reason)
+        # No SQL at all (empty, blank, null or comment-only) is a refusal, whatever the text.
+        found = no_sql_reply_reason(reply.text)
+        if found is not None:
+            raise RefusalReply((found or GENERIC_REFUSAL_REASON)[:REFUSAL_REASON_MAX])
         return reply
 
     return checked

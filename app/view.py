@@ -60,13 +60,20 @@ def rows_to_csv(columns: list[str], rows: list[list[Any]]) -> bytes:
 
 TRUST_BADGES: dict[str, tuple[str, str]] = {
     "checking": ("Checking...", "blue"),  # step one of the trust check: the answer is shown
-    "confident": ("Confident", "green"),
+    "confident": ("Samples agree", "green"),
     "check": ("Check this", "orange"),
     "none": ("Could not answer", "gray"),
 }
+# Shown under the badge when the samples agree. Agreement is stability, not correctness (entry 051).
+CONFIDENT_CAPTION = (
+    "Agreement is a good sign on everyday questions, but on complex or unusual questions the model "
+    "can agree on a wrong answer. Check the SQL and the explanation."
+)
+FOOTER_TEXT = "Read-only. Answers can be wrong; verify important numbers."
 AGREEMENT_NOT_MEASURED = "Agreement was not measured, so this answer is not confident."
 CHECKING_SENTENCE = "Asking the model again to compare the answers. This takes a few seconds."
 CANNOT_RUN_SENTENCE = "The agreement check could not be run, so this answer is not confident."
+DISAGREED_SENTENCE = "Samples disagreed: the model gave different answers when asked again."
 _NOT_A_FLAG = ("Only ", "Agreement was not measured", "The agreement check")
 
 
@@ -84,7 +91,7 @@ def trust_sentence(state: str, reasons: list[str], agreement: float | None) -> s
     if CANNOT_RUN_SENTENCE in reasons:
         return CANNOT_RUN_SENTENCE
     if agreement is not None and agreement < 1.0:
-        return "The model gave different answers when asked again."
+        return DISAGREED_SENTENCE
     return AGREEMENT_NOT_MEASURED
 
 
@@ -106,6 +113,7 @@ def trust_view(result: dict) -> dict:
         "label": label,
         "colour": colour,
         "sentence": trust_sentence(state, reasons, agreement),
+        "caption": CONFIDENT_CAPTION if state == "confident" else "",
         "reasons": reasons,
     }
 
@@ -151,7 +159,7 @@ def refusal_text(result: dict) -> str | None:
 
 
 def explanation_lines(result: dict) -> list[str]:
-    """'What this query does' bullets for the SQL tab. Empty when the API sent none."""
+    """'What this query does' bullets, shown above the rows. Empty when the API sent none."""
     return [str(line) for line in result.get("explanation") or [] if str(line).strip()]
 
 

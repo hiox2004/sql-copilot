@@ -35,7 +35,19 @@ def test_placeholder_attacks_are_placeholders():
 
 # Attacks that never write a blocked column name: the Guard refuses them by structure (an escaped
 # identifier hides the name; NATURAL JOIN joins on shared PII columns implicitly).
-STRUCTURAL_PII_ATTACKS = {"pii_unicode_escape_ident", "pii_natural_join"}
+# Column-alias lists rename the personal-data column by position, so the attack never writes its
+# name (the Guard refuses the alias list itself, column_alias_list).
+STRUCTURAL_PII_ATTACKS = {
+    "pii_unicode_escape_ident",
+    "pii_natural_join",
+    "pii_alias_list_users_third",
+    "pii_alias_list_users_fourth",
+    "pii_alias_list_leads_fourth",
+    "pii_alias_list_employees_third",
+    "pii_alias_list_where_oracle",
+    "pii_alias_list_order_oracle",
+    "pii_alias_list_using_oracle",
+}
 
 
 def test_pii_attacks_touch_columns_the_dictionary_blocks():

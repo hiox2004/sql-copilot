@@ -11,6 +11,8 @@ Usage (database up, model server running for real runs):
     python scripts/run_rag_eval.py --store path/rows.jsonl --examples 2 --split dev --label X
     python scripts/run_rag_eval.py --selector mysel --examples 3 --split dev   # examples_v2
     python scripts/run_rag_eval.py --split test --allow-test ...         # spends the test split
+    python scripts/run_rag_eval.py --split hard --allow-test --examples 3 ...  # hard set, once
+    python scripts/run_rag_eval.py --split northwind --allow-test --examples 0 --profile northwind
 
 Store: a jsonl file in train.jsonl row format (chat messages, JSON reply with "sql").
 Selector: 'lexical' (default) is ExampleStore.top_examples. Any other name is looked up in
@@ -56,7 +58,13 @@ from t2sql.generation.prompt import (
     prompt_version,
     render_examples,
 )
-from t2sql.graph.pipeline import RefusalReply, prerepair_rewriter, refusal_aware
+from t2sql.graph.pipeline import (
+    PLACEHOLDER_REASON,
+    PlaceholderSQL,
+    RefusalReply,
+    prerepair_rewriter,
+    refusal_aware,
+)
 from t2sql.graph.repair import MAX_RETRIES, generate_with_repair
 from t2sql.retrieval.bm25 import TableDoc, bm25_scores, tokenize
 from t2sql.retrieval.context import render_context
@@ -71,6 +79,7 @@ from t2sql.retrieval.retrieve import select_tables_with_reason
 from t2sql.validation.executor import QueryTimeout, run_guarded
 from t2sql.validation.golden import GoldenItem, load_all_golden
 from t2sql.validation.guard import guard_sql
+from t2sql.validation.placeholder import is_placeholder
 from t2sql.validation.splits import split_of
 from t2sql.validation.verify import repair_hint, tables_in_sql, verify_sql
 
@@ -119,6 +128,28 @@ def is_near_golden_sql(sql: str, golden_keys: Sequence[str]) -> bool:
         if matcher.quick_ratio() > NEAR_DUP_RATIO and matcher.ratio() > NEAR_DUP_RATIO:
             return True
     return False
+
+
+# Held-out sets (entry 050): never tuned on. Each is spent once, through the test ledger.
+HELD_OUT_DIRS = {"hard": "hard", "northwind": "northwind"}
+HELD_OUT_SPLITS = ("test", "all", *HELD_OUT_DIRS)  # every split that spends held-out material
+
+
+def load_eval_items(split: str, repo: Path) -> tuple[list[GoldenItem], list[GoldenItem]]:
+    """(items to run, golden items the example store must not copy) for one split.
+
+    dev/test/all: the template split of data/eval/golden, as before. hard/northwind: every item of
+    the frozen directory (no template split), and the store is also checked against that set.
+    """
+    golden_dir = repo / "data" / "eval" / "golden"
+    all_golden = load_all_golden(golden_dir)
+    if split in HELD_OUT_DIRS:
+        held = load_all_golden(repo / "data" / "eval" / HELD_OUT_DIRS[split])
+        return held, [*all_golden, *held]
+    if split == "all":
+        return all_golden, all_golden
+    items = [g for g in all_golden if split_of(g.template) == split]
+    return items, all_golden
 
 
 def prepare_store(
@@ -290,7 +321,12 @@ def build_parser() -> argparse.ArgumentParser:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument("--mode", choices=["all", "oracle", "retrieved"], default="all")
-    parser.add_argument("--split", choices=["dev", "test", "all"], default="dev")
+    parser.add_argument(
+        "--split",
+        choices=["dev", "test", "all", "hard", "northwind"],
+        default="dev",
+        help="hard and northwind are held-out sets (spent once, with --allow-test)",
+    )
     parser.add_argument(
         "--allow-test", action="store_true", help="required to run the test split (spend once)"
     )
@@ -327,6 +363,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--constrained-json", action="store_true", help="ask the server for schema-constrained JSON"
     )
     parser.add_argument(
+        "--placeholder-guard",
+        action="store_true",
+        help="refuse stand-in SQL before the Guard, as the pipeline does with the contract on "
+        "(required for held-out runs; off keeps dev runs byte-identical)",
+    )
+    parser.add_argument(
         "--refusal-contract",
         action="store_true",
         help="prompt v4: the model may refuse (sql '' plus a reason); off by default (v3)",
@@ -339,10 +381,22 @@ def validate_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         parser.error(f"--examples must be between 0 and {MAX_EXAMPLES}")
     if args.examples and args.split == "all":
         parser.error("--examples needs --split dev or test (examples are split-aware)")
+    if args.split in HELD_OUT_DIRS and not args.allow_test:
+        parser.error(f"the {args.split} set is spent once: rerun with --allow-test")
     if args.split == "test" and not args.allow_test:
         parser.error("the test split is spent once: rerun with --allow-test")
+    if args.split == "northwind" and args.examples:
+        parser.error("northwind has no example store: run zero-shot with --examples 0 (entry 050)")
+    if args.split == "northwind" and args.profile != "northwind":
+        parser.error("the northwind set needs --profile northwind")
     if args.prerepair is None:
         args.prerepair = args.repair
+    if args.split in HELD_OUT_SPLITS and args.split != "all" and not (
+        args.refusal_contract and args.placeholder_guard
+    ):
+        parser.error(f"the {args.split} set runs with --refusal-contract --placeholder-guard (v4)")
+    if args.placeholder_guard and not args.refusal_contract:
+        parser.error("--placeholder-guard is part of the refusal contract: add --refusal-contract")
     if args.refusal_contract and args.constrained_json:
         parser.error("--refusal-contract cannot combine with --constrained-json (no reason field)")
 
@@ -427,10 +481,11 @@ def evaluate_item(
     elif args.mode == "retrieved":
         picked, fallback = select_tables_with_reason(item.question, schema, dictionary)
         tables = set(picked) or None
+    ref_now = cfg.get("ref_now", settings.ref_now)
     context = render_context(
         schema,
         dictionary,
-        settings.ref_now,
+        ref_now,
         tables,
         value_hints=args.value_hints,
         catalog=fallback,
@@ -442,7 +497,7 @@ def evaluate_item(
     )
     refusal = bool(cfg.get("refusal_contract", False))
     messages = build_messages(
-        item.question, context, settings.ref_now, shown or None, refusal_contract=refusal
+        item.question, context, ref_now, shown or None, refusal_contract=refusal
     )
     record["examples_used"] = len(shown)
     record["prompt_version"] = prompt_version(shown or None, refusal_contract=refusal)
@@ -482,6 +537,9 @@ def evaluate_item(
         return reply
 
     def verify(sql):
+        # Opt-in (entry 050): a stand-in query is refused before the Guard, as in the pipeline.
+        if cfg.get("placeholder_guard") and is_placeholder(sql, dialect.sqlglot_name)[0]:
+            raise PlaceholderSQL(sql)
         return verify_sql(conn, sql, **verify_kwargs)
 
     def hint(error, sql):
@@ -503,8 +561,9 @@ def evaluate_item(
             max_retries=args.retries if args.repair else 0,
             prerepair=rewriter if args.prerepair else None,
         )
-    except RefusalReply as refused:
+    except (RefusalReply, PlaceholderSQL) as refused:
         # Same pipeline rule as answer_question: a refusal is never verified or run.
+        reason = refused.reason if isinstance(refused, RefusalReply) else PLACEHOLDER_REASON
         record.update(
             seconds=round(sum(r.seconds for r in replies), 2),
             prompt_tokens=replies[0].prompt_tokens,
@@ -513,7 +572,7 @@ def evaluate_item(
             json_ok=True,
             stage="refused",
             refused=True,
-            reason=refused.reason,
+            reason=reason,
             guard_ok=False,
             exec_ok=False,
             match=False,
@@ -574,9 +633,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     validate_args(parser, args)
-    if args.split == "test":
+    if args.split in HELD_OUT_SPLITS:
         print(
-            "WARNING: running the TEST split. It is meant to be spent once, for final numbers.",
+            f"WARNING: running held-out split {args.split!r}. It is spent once, for final numbers.",
             file=sys.stderr,
         )
     if args.selector != LEXICAL and not args.examples:
@@ -586,15 +645,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         label = f"{label}_{args.profile}"  # keep the default saas labels unchanged
     if args.refusal_contract and not args.label:
         label = f"{label}_v4"
+    if args.split in HELD_OUT_DIRS and not args.label:
+        label = f"{label}_{args.split}"
 
     settings = Settings.from_env()
+    if args.split in HELD_OUT_SPLITS and settings.profile_id != args.profile:
+        parser.error(
+            f"PROFILE_ID={settings.profile_id!r} but --profile {args.profile!r}: the database and "
+            "the profile must be the same for a held-out run"
+        )
     profile = load_profile(REPO_ROOT / "data" / "profiles" / f"{args.profile}.yaml")
     dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
     dialect = get_dialect(profile.dialect)
-    all_golden = load_all_golden(REPO_ROOT / "data" / "eval" / "golden")
-    golden = all_golden
-    if args.split != "all":
-        golden = [g for g in golden if split_of(g.template) == args.split]
+    golden, all_golden = load_eval_items(args.split, REPO_ROOT)
+    # The profile's own "today" (Northwind is 1998); REF_NOW, when set, still wins.
+    ref_now = settings.ref_now if os.environ.get("REF_NOW", "").strip() else profile.ref_now
 
     store = ExampleStore([])
     store_fp, store_size = ("none", 0)
@@ -618,6 +683,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "value_hints": args.value_hints,
         "constrained_json": args.constrained_json,
         "refusal_contract": args.refusal_contract,
+        "placeholder_guard": args.placeholder_guard,
         "examples": args.examples,
         "store_path": str(args.store) if args.examples else "none",
         "store_sha256_12": store_fp,
@@ -626,8 +692,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "git_head": git_head(),
         "settings": settings,
         "args": args,
+        "ref_now": ref_now,
     }
-    if args.allow_test and args.split in ("test", "all"):
+    if args.allow_test and args.split in HELD_OUT_SPLITS:
         # Ledger check before any model call. Lazy import: only the spend path needs the module.
         try:
             from t2sql.core.test_ledger import TestSpendError, check_and_record
@@ -641,6 +708,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "model": model_file,
             "mode": args.mode,
             "split": args.split,
+            "target": args.split,  # held-out sets: one spend per set (test_ledger)
             "store_path": cfg["store_path"],
             "store_sha256_12": cfg["store_sha256_12"],
             "selector": cfg["selector"],

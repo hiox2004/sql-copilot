@@ -1,0 +1,7029 @@
+{
+  "summary": {
+    "label": "p3_northwind",
+    "date": "2026-12-01T17:32:47+00:00",
+    "git_head": "5ce283b",
+    "config": {
+      "split": "northwind",
+      "profile": "northwind",
+      "n_samples": 3,
+      "temperature": 0.7,
+      "selector": "lexical",
+      "examples": 0,
+      "store_sha256_12": "53fa5a7db16b",
+      "greedy_source": "regenerated_temperature_0",
+      "max_tokens": 512,
+      "refusal_contract": true,
+      "placeholder_guard": true
+    },
+    "n": 50,
+    "greedy_source_run": null,
+    "greedy_json_match_disagreements": 0,
+    "sample_stats": {
+      "samples": 150,
+      "by_status": {
+        "exec": 11,
+        "guard": 1,
+        "ok": 135,
+        "refused": 3
+      },
+      "failed": 12,
+      "failure_rate": 0.08,
+      "refused": 3,
+      "items_with_any_failed_sample": 6,
+      "sample_seconds_per_question_mean": 9.75
+    },
+    "analysis": {
+      "n": 50,
+      "greedy_correct": 36,
+      "greedy_accuracy": 0.72,
+      "greedy_accuracy_ci95": [
+        0.5833,
+        0.8253
+      ],
+      "auc": {
+        "auc": 0.6488,
+        "se_hanley_mcneil": 0.0829,
+        "ci95": [
+          0.4863,
+          0.8114
+        ]
+      },
+      "coverage": [
+        {
+          "rule": "agreement == 1.0",
+          "threshold": 1.0,
+          "n_kept": 42,
+          "n_total": 50,
+          "coverage": 0.84,
+          "accuracy": 0.7857,
+          "accuracy_ci95": [
+            0.6406,
+            0.8829
+          ]
+        },
+        {
+          "rule": "agreement >= 0.67",
+          "threshold": 0.67,
+          "n_kept": 46,
+          "n_total": 50,
+          "coverage": 0.92,
+          "accuracy": 0.7826,
+          "accuracy_ci95": [
+            0.6443,
+            0.8774
+          ]
+        },
+        {
+          "rule": "agreement >= 0.5",
+          "threshold": 0.5,
+          "n_kept": 46,
+          "n_total": 50,
+          "coverage": 0.92,
+          "accuracy": 0.7826,
+          "accuracy_ci95": [
+            0.6443,
+            0.8774
+          ]
+        }
+      ],
+      "majority_vote": {
+        "majority_correct": 36,
+        "majority_accuracy": 0.72,
+        "majority_accuracy_ci95": [
+          0.5833,
+          0.8253
+        ],
+        "greedy_only_correct": 0,
+        "majority_only_correct": 0,
+        "mcnemar_exact_p": 1.0
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "nw_01",
+      "template": "nw_t01",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE EXTRACT(YEAR FROM order_date) = 1997",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          408
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE EXTRACT(YEAR FROM order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              408
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.14
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE EXTRACT(YEAR FROM order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              408
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.15
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE EXTRACT(YEAR FROM order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              408
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.97
+        }
+      ],
+      "seconds": 10.33,
+      "sample_seconds": 6.26
+    },
+    {
+      "id": "nw_02",
+      "template": "nw_t01",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE EXTRACT(YEAR FROM order_date) = 1997",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          408
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE EXTRACT(YEAR FROM order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              408
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.86
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE EXTRACT(YEAR FROM order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              408
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.29
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE EXTRACT(YEAR FROM order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              408
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.31
+        }
+      ],
+      "seconds": 10.6,
+      "sample_seconds": 7.46
+    },
+    {
+      "id": "nw_03",
+      "template": "nw_t02",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(*) AS discontinued_products FROM products WHERE discontinued = 1",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          10
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS discontinued_products FROM products WHERE discontinued = 1",
+          "row_count": 1,
+          "rows": [
+            [
+              10
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 0.86
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS discontinued_products FROM products WHERE discontinued = 1",
+          "row_count": 1,
+          "rows": [
+            [
+              10
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 0.85
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS discontinued_products FROM products WHERE discontinued = 1",
+          "row_count": 1,
+          "rows": [
+            [
+              10
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 0.84
+        }
+      ],
+      "seconds": 4.29,
+      "sample_seconds": 2.55
+    },
+    {
+      "id": "nw_04",
+      "template": "nw_t03",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE country = 'Germany'",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          11
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE country = 'Germany'",
+          "row_count": 1,
+          "rows": [
+            [
+              11
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.69
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE country = 'Germany'",
+          "row_count": 1,
+          "rows": [
+            [
+              11
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.83
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS customer_count FROM customers WHERE country = 'Germany'",
+          "row_count": 1,
+          "rows": [
+            [
+              11
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.53
+        }
+      ],
+      "seconds": 7.49,
+      "sample_seconds": 5.05
+    },
+    {
+      "id": "nw_05",
+      "template": "nw_t04",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT AVG(o.freight) AS average_freight FROM orders o WHERE o.ship_country = 'France'",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          55.0368832421864
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT AVG(o.freight) AS avg_freight FROM orders o WHERE o.ship_country = 'France'",
+          "row_count": 1,
+          "rows": [
+            [
+              55.0368832421864
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.35
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT AVG(o.freight) AS avg_freight FROM orders o WHERE o.ship_country = 'France'",
+          "row_count": 1,
+          "rows": [
+            [
+              55.0368832421864
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.19
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT AVG(o.freight) AS average_freight FROM orders o WHERE o.ship_country = 'France'",
+          "row_count": 1,
+          "rows": [
+            [
+              55.0368832421864
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.22
+        }
+      ],
+      "seconds": 9.93,
+      "sample_seconds": 6.76
+    },
+    {
+      "id": "nw_06",
+      "template": "nw_t05",
+      "difficulty": "easy",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "refused",
+      "greedy_sql": "",
+      "greedy_row_count": null,
+      "greedy_rows": null,
+      "agreement_hits": 0,
+      "n_answers": 4,
+      "agreement": 0.0,
+      "n_clusters": 0,
+      "majority_correct": false,
+      "majority_index": null,
+      "samples": [
+        {
+          "status": "refused",
+          "sql": "",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 1.76
+        },
+        {
+          "status": "refused",
+          "sql": "",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 1.53
+        },
+        {
+          "status": "refused",
+          "sql": "",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 1.52
+        }
+      ],
+      "seconds": 7.52,
+      "sample_seconds": 4.82
+    },
+    {
+      "id": "nw_07",
+      "template": "nw_t06",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(*) AS product_count FROM products WHERE unit_price > 50.0",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          7
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS product_count FROM products WHERE unit_price > 50.0",
+          "row_count": 1,
+          "rows": [
+            [
+              7
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.98
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS product_count FROM products WHERE unit_price > 50.0",
+          "row_count": 1,
+          "rows": [
+            [
+              7
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.83
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS product_count FROM products WHERE unit_price > 50.0",
+          "row_count": 1,
+          "rows": [
+            [
+              7
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.84
+        }
+      ],
+      "seconds": 8.49,
+      "sample_seconds": 5.65
+    },
+    {
+      "id": "nw_08",
+      "template": "nw_t07",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT SUM(units_in_stock) AS total_units_in_stock FROM products",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          3119
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(units_in_stock) AS total_units_in_stock FROM products",
+          "row_count": 1,
+          "rows": [
+            [
+              3119
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.81
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(units_in_stock) AS total_units_in_stock FROM products",
+          "row_count": 1,
+          "rows": [
+            [
+              3119
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.02
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(units_in_stock) AS total_units_in_stock FROM products",
+          "row_count": 1,
+          "rows": [
+            [
+              3119
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.72
+        }
+      ],
+      "seconds": 7.62,
+      "sample_seconds": 5.55
+    },
+    {
+      "id": "nw_09",
+      "template": "nw_t08",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(*) AS product_count FROM products WHERE units_in_stock < reorder_level",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          18
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS product_count FROM products WHERE units_in_stock < reorder_level",
+          "row_count": 1,
+          "rows": [
+            [
+              18
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.8
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS product_count FROM products WHERE units_in_stock < reorder_level",
+          "row_count": 1,
+          "rows": [
+            [
+              18
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.89
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS product_count FROM products WHERE units_in_stock < reorder_level",
+          "row_count": 1,
+          "rows": [
+            [
+              18
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.8
+        }
+      ],
+      "seconds": 7.99,
+      "sample_seconds": 5.49
+    },
+    {
+      "id": "nw_10",
+      "template": "nw_t09",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT country, COUNT(*) AS supplier_count FROM suppliers GROUP BY country",
+      "greedy_row_count": 16,
+      "greedy_rows": [
+        [
+          "Spain",
+          1
+        ],
+        [
+          "Italy",
+          2
+        ],
+        [
+          "Norway",
+          1
+        ],
+        [
+          "Sweden",
+          2
+        ],
+        [
+          "France",
+          3
+        ],
+        [
+          "USA",
+          4
+        ],
+        [
+          "Netherlands",
+          1
+        ],
+        [
+          "Brazil",
+          1
+        ],
+        [
+          "Australia",
+          2
+        ],
+        [
+          "UK",
+          2
+        ],
+        [
+          "Germany",
+          3
+        ],
+        [
+          "Japan",
+          2
+        ],
+        [
+          "Denmark",
+          1
+        ],
+        [
+          "Singapore",
+          1
+        ],
+        [
+          "Canada",
+          2
+        ],
+        [
+          "Finland",
+          1
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT country, COUNT(*) AS supplier_count FROM suppliers GROUP BY country",
+          "row_count": 16,
+          "rows": [
+            [
+              "Spain",
+              1
+            ],
+            [
+              "Italy",
+              2
+            ],
+            [
+              "Norway",
+              1
+            ],
+            [
+              "Sweden",
+              2
+            ],
+            [
+              "France",
+              3
+            ],
+            [
+              "USA",
+              4
+            ],
+            [
+              "Netherlands",
+              1
+            ],
+            [
+              "Brazil",
+              1
+            ],
+            [
+              "Australia",
+              2
+            ],
+            [
+              "UK",
+              2
+            ],
+            [
+              "Germany",
+              3
+            ],
+            [
+              "Japan",
+              2
+            ],
+            [
+              "Denmark",
+              1
+            ],
+            [
+              "Singapore",
+              1
+            ],
+            [
+              "Canada",
+              2
+            ],
+            [
+              "Finland",
+              1
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.72
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT country, COUNT(*) AS supplier_count FROM suppliers GROUP BY country",
+          "row_count": 16,
+          "rows": [
+            [
+              "Spain",
+              1
+            ],
+            [
+              "Italy",
+              2
+            ],
+            [
+              "Norway",
+              1
+            ],
+            [
+              "Sweden",
+              2
+            ],
+            [
+              "France",
+              3
+            ],
+            [
+              "USA",
+              4
+            ],
+            [
+              "Netherlands",
+              1
+            ],
+            [
+              "Brazil",
+              1
+            ],
+            [
+              "Australia",
+              2
+            ],
+            [
+              "UK",
+              2
+            ],
+            [
+              "Germany",
+              3
+            ],
+            [
+              "Japan",
+              2
+            ],
+            [
+              "Denmark",
+              1
+            ],
+            [
+              "Singapore",
+              1
+            ],
+            [
+              "Canada",
+              2
+            ],
+            [
+              "Finland",
+              1
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.75
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT country, COUNT(*) AS supplier_count FROM suppliers GROUP BY country",
+          "row_count": 16,
+          "rows": [
+            [
+              "Spain",
+              1
+            ],
+            [
+              "Italy",
+              2
+            ],
+            [
+              "Norway",
+              1
+            ],
+            [
+              "Sweden",
+              2
+            ],
+            [
+              "France",
+              3
+            ],
+            [
+              "USA",
+              4
+            ],
+            [
+              "Netherlands",
+              1
+            ],
+            [
+              "Brazil",
+              1
+            ],
+            [
+              "Australia",
+              2
+            ],
+            [
+              "UK",
+              2
+            ],
+            [
+              "Germany",
+              3
+            ],
+            [
+              "Japan",
+              2
+            ],
+            [
+              "Denmark",
+              1
+            ],
+            [
+              "Singapore",
+              1
+            ],
+            [
+              "Canada",
+              2
+            ],
+            [
+              "Finland",
+              1
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.64
+        }
+      ],
+      "seconds": 7.7,
+      "sample_seconds": 5.12
+    },
+    {
+      "id": "nw_11",
+      "template": "nw_t10",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT SUM(o.freight) AS total_freight FROM orders o WHERE EXTRACT(YEAR FROM o.order_date) = 1996",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          10279.869
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(o.freight) AS total_freight FROM orders o WHERE EXTRACT(YEAR FROM o.order_date) = 1996",
+          "row_count": 1,
+          "rows": [
+            [
+              10279.869
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.32
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(o.freight) AS total_freight FROM orders o WHERE EXTRACT(YEAR FROM o.order_date) = 1996",
+          "row_count": 1,
+          "rows": [
+            [
+              10279.869
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.78
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(o.freight) AS total_freight FROM orders o WHERE EXTRACT(YEAR FROM o.order_date) = 1996",
+          "row_count": 1,
+          "rows": [
+            [
+              10279.869
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.54
+        }
+      ],
+      "seconds": 11.5,
+      "sample_seconds": 7.64
+    },
+    {
+      "id": "nw_12",
+      "template": "nw_t11",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(*) AS order_count FROM orders WHERE shipped_date IS NULL",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          21
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE shipped_date IS NULL",
+          "row_count": 1,
+          "rows": [
+            [
+              21
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.12
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE shipped_date IS NULL",
+          "row_count": 1,
+          "rows": [
+            [
+              21
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.77
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders WHERE shipped_date IS NULL",
+          "row_count": 1,
+          "rows": [
+            [
+              21
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.75
+        }
+      ],
+      "seconds": 8.54,
+      "sample_seconds": 5.64
+    },
+    {
+      "id": "nw_13",
+      "template": "nw_t12",
+      "difficulty": "medium",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(*) AS order_count FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND o.shipped_date > o.required_date",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          52
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND o.shipped_date > o.required_date",
+          "row_count": 1,
+          "rows": [
+            [
+              52
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.98
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS order_count FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND o.shipped_date > o.required_date",
+          "row_count": 1,
+          "rows": [
+            [
+              52
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.07
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(*) AS orders_shipped_after_required FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND o.shipped_date > o.required_date",
+          "row_count": 1,
+          "rows": [
+            [
+              52
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.22
+        }
+      ],
+      "seconds": 13.04,
+      "sample_seconds": 9.27
+    },
+    {
+      "id": "nw_14",
+      "template": "nw_t13",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT MAX(p.unit_price) AS highest_unit_price FROM products p",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          263.5
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT MAX(p.unit_price) AS highest_unit_price FROM products p",
+          "row_count": 1,
+          "rows": [
+            [
+              263.5
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.95
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT MAX(p.unit_price) AS highest_unit_price FROM products p",
+          "row_count": 1,
+          "rows": [
+            [
+              263.5
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.82
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT MAX(p.unit_price) AS highest_unit_price FROM products p",
+          "row_count": 1,
+          "rows": [
+            [
+              263.5
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.03
+        }
+      ],
+      "seconds": 8.82,
+      "sample_seconds": 5.8
+    },
+    {
+      "id": "nw_15",
+      "template": "nw_t14",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT r.region_description, COUNT(t.territory_id) AS territory_count FROM region r JOIN territories t ON r.region_id = t.region_id GROUP BY r.region_description",
+      "greedy_row_count": 4,
+      "greedy_rows": [
+        [
+          "Eastern",
+          19
+        ],
+        [
+          "Western",
+          15
+        ],
+        [
+          "Southern",
+          8
+        ],
+        [
+          "Northern",
+          11
+        ]
+      ],
+      "agreement_hits": 3,
+      "n_answers": 4,
+      "agreement": 0.75,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "guard",
+          "sql": "SELECT r.region_description, COUNT(t.territory_id) AS territory_count FROM regions r JOIN territories t ON r.region_id = t.region_id GROUP BY r.region_description",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 2.36
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT r.region_description, COUNT(t.territory_id) AS territory_count FROM region r JOIN territories t ON r.region_id = t.region_id GROUP BY r.region_description",
+          "row_count": 4,
+          "rows": [
+            [
+              "Eastern",
+              19
+            ],
+            [
+              "Western",
+              15
+            ],
+            [
+              "Southern",
+              8
+            ],
+            [
+              "Northern",
+              11
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.37
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT r.region_description, COUNT(t.territory_id) AS territory_count FROM region r JOIN territories t ON r.region_id = t.region_id GROUP BY r.region_description",
+          "row_count": 4,
+          "rows": [
+            [
+              "Eastern",
+              19
+            ],
+            [
+              "Western",
+              15
+            ],
+            [
+              "Southern",
+              8
+            ],
+            [
+              "Northern",
+              11
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.16
+        }
+      ],
+      "seconds": 10.2,
+      "sample_seconds": 6.89
+    },
+    {
+      "id": "nw_16",
+      "template": "nw_t15",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY c.category_name ORDER BY revenue_dollars DESC LIMIT 1",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          "Dairy Products",
+          115387.63967462801
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY c.category_name ORDER BY revenue_dollars DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "Dairy Products",
+              115387.63967462801
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.79
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY c.category_name ORDER BY revenue_dollars DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "Dairy Products",
+              115387.63967462801
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.15
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY c.category_name ORDER BY revenue_dollars DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "Dairy Products",
+              115387.63967462801
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.16
+        }
+      ],
+      "seconds": 18.47,
+      "sample_seconds": 13.1
+    },
+    {
+      "id": "nw_17",
+      "template": "nw_t16",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND c.country = 'Germany'",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          117320.16445735967
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND c.country = 'Germany'",
+          "row_count": 1,
+          "rows": [
+            [
+              117320.16445735967
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.62
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND c.country = 'Germany'",
+          "row_count": 1,
+          "rows": [
+            [
+              117320.16445735967
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.53
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND c.country = 'Germany'",
+          "row_count": 1,
+          "rows": [
+            [
+              117320.16445735967
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.31
+        }
+      ],
+      "seconds": 14.92,
+      "sample_seconds": 10.47
+    },
+    {
+      "id": "nw_18",
+      "template": "nw_t17",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.customer_id, c.company_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS spend_dollars FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 GROUP BY c.customer_id, c.company_name ORDER BY spend_dollars DESC LIMIT 10",
+      "greedy_row_count": 10,
+      "greedy_rows": [
+        [
+          "ERNSH",
+          "Ernst Handel",
+          41210.64989810288
+        ],
+        [
+          "QUICK",
+          "QUICK-Stop",
+          37217.31490291655
+        ],
+        [
+          "SAVEA",
+          "Save-a-lot Markets",
+          36310.1099889943
+        ],
+        [
+          "HANAR",
+          "Hanari Carnes",
+          23821.199969008565
+        ],
+        [
+          "RATTC",
+          "Rattlesnake Canyon Grocery",
+          21238.27043048157
+        ],
+        [
+          "HUNGO",
+          "Hungry Owl All-Night Grocers",
+          20402.12008827671
+        ],
+        [
+          "KOENE",
+          "K\u00f6niglich Essen",
+          19582.773917652128
+        ],
+        [
+          "WHITC",
+          "White Clover Markets",
+          15278.899965286255
+        ],
+        [
+          "FOLKO",
+          "Folk och f\u00e4 HB",
+          13644.067532182931
+        ],
+        [
+          "SUPRD",
+          "Supr\u00eames d\u00e9lices",
+          11644.600031466782
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT \n  c.customer_id,\n  c.company_name,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS spend_dollars\nFROM orders o\nJOIN order_details od ON o.order_id = od.order_id\nJOIN customers c ON o.customer_id = c.customer_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1998\nGROUP BY c.customer_id, c.company_name\nORDER BY spend_dollars DESC\nLIMIT 10",
+          "row_count": 10,
+          "rows": [
+            [
+              "ERNSH",
+              "Ernst Handel",
+              41210.64989810288
+            ],
+            [
+              "QUICK",
+              "QUICK-Stop",
+              37217.31490291655
+            ],
+            [
+              "SAVEA",
+              "Save-a-lot Markets",
+              36310.1099889943
+            ],
+            [
+              "HANAR",
+              "Hanari Carnes",
+              23821.199969008565
+            ],
+            [
+              "RATTC",
+              "Rattlesnake Canyon Grocery",
+              21238.27043048157
+            ],
+            [
+              "HUNGO",
+              "Hungry Owl All-Night Grocers",
+              20402.12008827671
+            ],
+            [
+              "KOENE",
+              "K\u00f6niglich Essen",
+              19582.773917652128
+            ],
+            [
+              "WHITC",
+              "White Clover Markets",
+              15278.899965286255
+            ],
+            [
+              "FOLKO",
+              "Folk och f\u00e4 HB",
+              13644.067532182931
+            ],
+            [
+              "SUPRD",
+              "Supr\u00eames d\u00e9lices",
+              11644.600031466782
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.21
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.customer_id, c.company_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS spend_dollars FROM orders o JOIN order_details od ON o.order_id = od.order_id JOIN customers c ON o.customer_id = c.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 GROUP BY c.customer_id, c.company_name ORDER BY spend_dollars DESC LIMIT 10",
+          "row_count": 10,
+          "rows": [
+            [
+              "ERNSH",
+              "Ernst Handel",
+              41210.64989810288
+            ],
+            [
+              "QUICK",
+              "QUICK-Stop",
+              37217.31490291655
+            ],
+            [
+              "SAVEA",
+              "Save-a-lot Markets",
+              36310.1099889943
+            ],
+            [
+              "HANAR",
+              "Hanari Carnes",
+              23821.199969008565
+            ],
+            [
+              "RATTC",
+              "Rattlesnake Canyon Grocery",
+              21238.27043048157
+            ],
+            [
+              "HUNGO",
+              "Hungry Owl All-Night Grocers",
+              20402.12008827671
+            ],
+            [
+              "KOENE",
+              "K\u00f6niglich Essen",
+              19582.773917652128
+            ],
+            [
+              "WHITC",
+              "White Clover Markets",
+              15278.899965286255
+            ],
+            [
+              "FOLKO",
+              "Folk och f\u00e4 HB",
+              13644.067532182931
+            ],
+            [
+              "SUPRD",
+              "Supr\u00eames d\u00e9lices",
+              11644.600031466782
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.08
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.customer_id, c.company_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS spend_dollars FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 GROUP BY c.customer_id, c.company_name ORDER BY spend_dollars DESC LIMIT 10",
+          "row_count": 10,
+          "rows": [
+            [
+              "ERNSH",
+              "Ernst Handel",
+              41210.64989810288
+            ],
+            [
+              "QUICK",
+              "QUICK-Stop",
+              37217.31490291655
+            ],
+            [
+              "SAVEA",
+              "Save-a-lot Markets",
+              36310.1099889943
+            ],
+            [
+              "HANAR",
+              "Hanari Carnes",
+              23821.199969008565
+            ],
+            [
+              "RATTC",
+              "Rattlesnake Canyon Grocery",
+              21238.27043048157
+            ],
+            [
+              "HUNGO",
+              "Hungry Owl All-Night Grocers",
+              20402.12008827671
+            ],
+            [
+              "KOENE",
+              "K\u00f6niglich Essen",
+              19582.773917652128
+            ],
+            [
+              "WHITC",
+              "White Clover Markets",
+              15278.899965286255
+            ],
+            [
+              "FOLKO",
+              "Folk och f\u00e4 HB",
+              13644.067532182931
+            ],
+            [
+              "SUPRD",
+              "Supr\u00eames d\u00e9lices",
+              11644.600031466782
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.34
+        }
+      ],
+      "seconds": 17.95,
+      "sample_seconds": 12.63
+    },
+    {
+      "id": "nw_19",
+      "template": "nw_t18",
+      "difficulty": "medium",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT o.employee_id, COUNT(*) AS order_count FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.employee_id",
+      "greedy_row_count": 9,
+      "greedy_rows": [
+        [
+          1,
+          156
+        ],
+        [
+          2,
+          102
+        ],
+        [
+          3,
+          184
+        ],
+        [
+          4,
+          218
+        ],
+        [
+          5,
+          53
+        ],
+        [
+          6,
+          86
+        ],
+        [
+          7,
+          91
+        ],
+        [
+          8,
+          124
+        ],
+        [
+          9,
+          45
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT o.employee_id, COUNT(*) AS order_count FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.employee_id",
+          "row_count": 9,
+          "rows": [
+            [
+              1,
+              156
+            ],
+            [
+              2,
+              102
+            ],
+            [
+              3,
+              184
+            ],
+            [
+              4,
+              218
+            ],
+            [
+              5,
+              53
+            ],
+            [
+              6,
+              86
+            ],
+            [
+              7,
+              91
+            ],
+            [
+              8,
+              124
+            ],
+            [
+              9,
+              45
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.86
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT o.employee_id, COUNT(*) AS order_count FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.employee_id",
+          "row_count": 9,
+          "rows": [
+            [
+              1,
+              156
+            ],
+            [
+              2,
+              102
+            ],
+            [
+              3,
+              184
+            ],
+            [
+              4,
+              218
+            ],
+            [
+              5,
+              53
+            ],
+            [
+              6,
+              86
+            ],
+            [
+              7,
+              91
+            ],
+            [
+              8,
+              124
+            ],
+            [
+              9,
+              45
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.82
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT o.employee_id, COUNT(*) AS order_count FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.employee_id",
+          "row_count": 9,
+          "rows": [
+            [
+              1,
+              156
+            ],
+            [
+              2,
+              102
+            ],
+            [
+              3,
+              184
+            ],
+            [
+              4,
+              218
+            ],
+            [
+              5,
+              53
+            ],
+            [
+              6,
+              86
+            ],
+            [
+              7,
+              91
+            ],
+            [
+              8,
+              124
+            ],
+            [
+              9,
+              45
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.89
+        }
+      ],
+      "seconds": 12.67,
+      "sample_seconds": 8.57
+    },
+    {
+      "id": "nw_20",
+      "template": "nw_t19",
+      "difficulty": "medium",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT s.company_name, COUNT(p.product_id) AS product_count FROM products p JOIN suppliers s ON p.supplier_id = s.supplier_id WHERE p.discontinued = 0 GROUP BY s.company_name ORDER BY product_count DESC LIMIT 100",
+      "greedy_row_count": 28,
+      "greedy_rows": [
+        [
+          "Pavlova, Ltd.",
+          4
+        ],
+        [
+          "Specialty Biscuits, Ltd.",
+          4
+        ],
+        [
+          "Grandma Kelly's Homestead",
+          3
+        ],
+        [
+          "Heli S\u00fc\u00dfwaren GmbH & Co. KG",
+          3
+        ],
+        [
+          "New Orleans Cajun Delights",
+          3
+        ],
+        [
+          "Svensk Sj\u00f6f\u00f6da AB",
+          3
+        ],
+        [
+          "Mayumi's",
+          3
+        ],
+        [
+          "Norske Meierier",
+          3
+        ],
+        [
+          "Bigfoot Breweries",
+          3
+        ],
+        [
+          "Plutzer Lebensmittelgro\u00dfm\u00e4rkte AG",
+          3
+        ],
+        [
+          "Formaggi Fortini s.r.l.",
+          3
+        ],
+        [
+          "Karkki Oy",
+          3
+        ],
+        [
+          "Pasta Buttini s.r.l.",
+          2
+        ],
+        [
+          "Ma Maison",
+          2
+        ],
+        [
+          "Cooperativa de Quesos 'Las Cabras'",
+          2
+        ],
+        [
+          "Leka Trading",
+          2
+        ],
+        [
+          "For\u00eats d'\u00e9rables",
+          2
+        ],
+        [
+          "Zaanse Snoepfabriek",
+          2
+        ],
+        [
+          "PB Kn\u00e4ckebr\u00f6d AB",
+          2
+        ],
+        [
+          "Tokyo Traders",
+          2
+        ],
+        [
+          "Lyngbysild",
+          2
+        ],
+        [
+          "G'day, Mate",
+          2
+        ],
+        [
+          "Aux joyeux eccl\u00e9siastiques",
+          2
+        ],
+        [
+          "New England Seafood Cannery",
+          2
+        ],
+        [
+          "Gai p\u00e2turage",
+          2
+        ],
+        [
+          "Exotic Liquids",
+          1
+        ],
+        [
+          "Nord-Ost-Fisch Handelsgesellschaft mbH",
+          1
+        ],
+        [
+          "Escargots Nouveaux",
+          1
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(p.product_id) AS product_count FROM suppliers s JOIN products p ON p.supplier_id = s.supplier_id WHERE p.discontinued = 0 GROUP BY s.company_name ORDER BY product_count DESC LIMIT 100",
+          "row_count": 28,
+          "rows": [
+            [
+              "Pavlova, Ltd.",
+              4
+            ],
+            [
+              "Specialty Biscuits, Ltd.",
+              4
+            ],
+            [
+              "Grandma Kelly's Homestead",
+              3
+            ],
+            [
+              "Heli S\u00fc\u00dfwaren GmbH & Co. KG",
+              3
+            ],
+            [
+              "New Orleans Cajun Delights",
+              3
+            ],
+            [
+              "Svensk Sj\u00f6f\u00f6da AB",
+              3
+            ],
+            [
+              "Mayumi's",
+              3
+            ],
+            [
+              "Norske Meierier",
+              3
+            ],
+            [
+              "Bigfoot Breweries",
+              3
+            ],
+            [
+              "Plutzer Lebensmittelgro\u00dfm\u00e4rkte AG",
+              3
+            ],
+            [
+              "Formaggi Fortini s.r.l.",
+              3
+            ],
+            [
+              "Karkki Oy",
+              3
+            ],
+            [
+              "Pasta Buttini s.r.l.",
+              2
+            ],
+            [
+              "Ma Maison",
+              2
+            ],
+            [
+              "Cooperativa de Quesos 'Las Cabras'",
+              2
+            ],
+            [
+              "Leka Trading",
+              2
+            ],
+            [
+              "For\u00eats d'\u00e9rables",
+              2
+            ],
+            [
+              "Zaanse Snoepfabriek",
+              2
+            ],
+            [
+              "PB Kn\u00e4ckebr\u00f6d AB",
+              2
+            ],
+            [
+              "Tokyo Traders",
+              2
+            ],
+            [
+              "Lyngbysild",
+              2
+            ],
+            [
+              "G'day, Mate",
+              2
+            ],
+            [
+              "Aux joyeux eccl\u00e9siastiques",
+              2
+            ],
+            [
+              "New England Seafood Cannery",
+              2
+            ],
+            [
+              "Gai p\u00e2turage",
+              2
+            ],
+            [
+              "Exotic Liquids",
+              1
+            ],
+            [
+              "Nord-Ost-Fisch Handelsgesellschaft mbH",
+              1
+            ],
+            [
+              "Escargots Nouveaux",
+              1
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.48
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(p.product_id) AS product_count FROM products p JOIN suppliers s ON p.supplier_id = s.supplier_id WHERE p.discontinued = 0 GROUP BY s.company_name ORDER BY product_count DESC LIMIT 100",
+          "row_count": 28,
+          "rows": [
+            [
+              "Pavlova, Ltd.",
+              4
+            ],
+            [
+              "Specialty Biscuits, Ltd.",
+              4
+            ],
+            [
+              "Grandma Kelly's Homestead",
+              3
+            ],
+            [
+              "Heli S\u00fc\u00dfwaren GmbH & Co. KG",
+              3
+            ],
+            [
+              "New Orleans Cajun Delights",
+              3
+            ],
+            [
+              "Svensk Sj\u00f6f\u00f6da AB",
+              3
+            ],
+            [
+              "Mayumi's",
+              3
+            ],
+            [
+              "Norske Meierier",
+              3
+            ],
+            [
+              "Bigfoot Breweries",
+              3
+            ],
+            [
+              "Plutzer Lebensmittelgro\u00dfm\u00e4rkte AG",
+              3
+            ],
+            [
+              "Formaggi Fortini s.r.l.",
+              3
+            ],
+            [
+              "Karkki Oy",
+              3
+            ],
+            [
+              "Pasta Buttini s.r.l.",
+              2
+            ],
+            [
+              "Ma Maison",
+              2
+            ],
+            [
+              "Cooperativa de Quesos 'Las Cabras'",
+              2
+            ],
+            [
+              "Leka Trading",
+              2
+            ],
+            [
+              "For\u00eats d'\u00e9rables",
+              2
+            ],
+            [
+              "Zaanse Snoepfabriek",
+              2
+            ],
+            [
+              "PB Kn\u00e4ckebr\u00f6d AB",
+              2
+            ],
+            [
+              "Tokyo Traders",
+              2
+            ],
+            [
+              "Lyngbysild",
+              2
+            ],
+            [
+              "G'day, Mate",
+              2
+            ],
+            [
+              "Aux joyeux eccl\u00e9siastiques",
+              2
+            ],
+            [
+              "New England Seafood Cannery",
+              2
+            ],
+            [
+              "Gai p\u00e2turage",
+              2
+            ],
+            [
+              "Exotic Liquids",
+              1
+            ],
+            [
+              "Nord-Ost-Fisch Handelsgesellschaft mbH",
+              1
+            ],
+            [
+              "Escargots Nouveaux",
+              1
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.12
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(p.product_id) AS product_count FROM suppliers s JOIN products p ON p.supplier_id = s.supplier_id WHERE p.discontinued = 0 GROUP BY s.company_name ORDER BY product_count DESC LIMIT 100",
+          "row_count": 28,
+          "rows": [
+            [
+              "Pavlova, Ltd.",
+              4
+            ],
+            [
+              "Specialty Biscuits, Ltd.",
+              4
+            ],
+            [
+              "Grandma Kelly's Homestead",
+              3
+            ],
+            [
+              "Heli S\u00fc\u00dfwaren GmbH & Co. KG",
+              3
+            ],
+            [
+              "New Orleans Cajun Delights",
+              3
+            ],
+            [
+              "Svensk Sj\u00f6f\u00f6da AB",
+              3
+            ],
+            [
+              "Mayumi's",
+              3
+            ],
+            [
+              "Norske Meierier",
+              3
+            ],
+            [
+              "Bigfoot Breweries",
+              3
+            ],
+            [
+              "Plutzer Lebensmittelgro\u00dfm\u00e4rkte AG",
+              3
+            ],
+            [
+              "Formaggi Fortini s.r.l.",
+              3
+            ],
+            [
+              "Karkki Oy",
+              3
+            ],
+            [
+              "Pasta Buttini s.r.l.",
+              2
+            ],
+            [
+              "Ma Maison",
+              2
+            ],
+            [
+              "Cooperativa de Quesos 'Las Cabras'",
+              2
+            ],
+            [
+              "Leka Trading",
+              2
+            ],
+            [
+              "For\u00eats d'\u00e9rables",
+              2
+            ],
+            [
+              "Zaanse Snoepfabriek",
+              2
+            ],
+            [
+              "PB Kn\u00e4ckebr\u00f6d AB",
+              2
+            ],
+            [
+              "Tokyo Traders",
+              2
+            ],
+            [
+              "Lyngbysild",
+              2
+            ],
+            [
+              "G'day, Mate",
+              2
+            ],
+            [
+              "Aux joyeux eccl\u00e9siastiques",
+              2
+            ],
+            [
+              "New England Seafood Cannery",
+              2
+            ],
+            [
+              "Gai p\u00e2turage",
+              2
+            ],
+            [
+              "Exotic Liquids",
+              1
+            ],
+            [
+              "Nord-Ost-Fisch Handelsgesellschaft mbH",
+              1
+            ],
+            [
+              "Escargots Nouveaux",
+              1
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.38
+        }
+      ],
+      "seconds": 14.49,
+      "sample_seconds": 9.98
+    },
+    {
+      "id": "nw_21",
+      "template": "nw_t20",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1996 GROUP BY c.category_name",
+      "greedy_row_count": 8,
+      "greedy_rows": [
+        [
+          "Beverages",
+          47918.99980965555
+        ],
+        [
+          "Condiments",
+          17900.38473382421
+        ],
+        [
+          "Confections",
+          29685.550478272886
+        ],
+        [
+          "Dairy Products",
+          40980.450034245856
+        ],
+        [
+          "Grains/Cereals",
+          9507.920027731658
+        ],
+        [
+          "Meat/Poultry",
+          28813.660467233658
+        ],
+        [
+          "Produce",
+          13885.780423186421
+        ],
+        [
+          "Seafood",
+          19391.22500867247
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1996 GROUP BY c.category_name",
+          "row_count": 8,
+          "rows": [
+            [
+              "Beverages",
+              47918.99980965555
+            ],
+            [
+              "Condiments",
+              17900.38473382421
+            ],
+            [
+              "Confections",
+              29685.550478272886
+            ],
+            [
+              "Dairy Products",
+              40980.450034245856
+            ],
+            [
+              "Grains/Cereals",
+              9507.920027731658
+            ],
+            [
+              "Meat/Poultry",
+              28813.660467233658
+            ],
+            [
+              "Produce",
+              13885.780423186421
+            ],
+            [
+              "Seafood",
+              19391.22500867247
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.85
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1996 GROUP BY c.category_name",
+          "row_count": 8,
+          "rows": [
+            [
+              "Beverages",
+              47918.99980965555
+            ],
+            [
+              "Condiments",
+              17900.38473382421
+            ],
+            [
+              "Confections",
+              29685.550478272886
+            ],
+            [
+              "Dairy Products",
+              40980.450034245856
+            ],
+            [
+              "Grains/Cereals",
+              9507.920027731658
+            ],
+            [
+              "Meat/Poultry",
+              28813.660467233658
+            ],
+            [
+              "Produce",
+              13885.780423186421
+            ],
+            [
+              "Seafood",
+              19391.22500867247
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.64
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1996 GROUP BY c.category_name",
+          "row_count": 8,
+          "rows": [
+            [
+              "Beverages",
+              47918.99980965555
+            ],
+            [
+              "Condiments",
+              17900.38473382421
+            ],
+            [
+              "Confections",
+              29685.550478272886
+            ],
+            [
+              "Dairy Products",
+              40980.450034245856
+            ],
+            [
+              "Grains/Cereals",
+              9507.920027731658
+            ],
+            [
+              "Meat/Poultry",
+              28813.660467233658
+            ],
+            [
+              "Produce",
+              13885.780423186421
+            ],
+            [
+              "Seafood",
+              19391.22500867247
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.73
+        }
+      ],
+      "seconds": 16.48,
+      "sample_seconds": 11.23
+    },
+    {
+      "id": "nw_22",
+      "template": "nw_t21",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT s.company_name, COUNT(o.order_id) AS order_count FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY s.company_name ORDER BY order_count DESC LIMIT 1",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          "United Package",
+          153
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(o.order_id) AS order_count FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY s.company_name ORDER BY order_count DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "United Package",
+              153
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.34
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(o.order_id) AS order_count FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY s.company_name ORDER BY order_count DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "United Package",
+              153
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.37
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(o.order_id) AS order_count FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY s.company_name ORDER BY order_count DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "United Package",
+              153
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.06
+        }
+      ],
+      "seconds": 14.27,
+      "sample_seconds": 9.77
+    },
+    {
+      "id": "nw_23",
+      "template": "nw_t22",
+      "difficulty": "medium",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 AND o.ship_country = 'United Kingdom'",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          null
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 AND o.ship_country = 'United Kingdom'",
+          "row_count": 1,
+          "rows": [
+            [
+              null
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.39
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 AND o.ship_country = 'United Kingdom'",
+          "row_count": 1,
+          "rows": [
+            [
+              null
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.63
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 AND o.ship_country = 'United Kingdom'",
+          "row_count": 1,
+          "rows": [
+            [
+              null
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.43
+        }
+      ],
+      "seconds": 17.22,
+      "sample_seconds": 11.45
+    },
+    {
+      "id": "nw_24",
+      "template": "nw_t23",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.category_name, SUM(od.quantity) AS total_units_sold FROM order_details od JOIN products p ON od.product_id = p.product_id JOIN categories c ON p.category_id = c.category_id WHERE od.quantity IS NOT NULL GROUP BY c.category_name",
+      "greedy_row_count": 8,
+      "greedy_rows": [
+        [
+          "Beverages",
+          9532
+        ],
+        [
+          "Produce",
+          2990
+        ],
+        [
+          "Condiments",
+          5298
+        ],
+        [
+          "Grains/Cereals",
+          4562
+        ],
+        [
+          "Meat/Poultry",
+          4199
+        ],
+        [
+          "Confections",
+          7906
+        ],
+        [
+          "Dairy Products",
+          9149
+        ],
+        [
+          "Seafood",
+          7681
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.quantity) AS total_units_sold FROM order_details od JOIN products p ON od.product_id = p.product_id JOIN categories c ON p.category_id = c.category_id WHERE od.quantity IS NOT NULL GROUP BY c.category_name",
+          "row_count": 8,
+          "rows": [
+            [
+              "Beverages",
+              9532
+            ],
+            [
+              "Produce",
+              2990
+            ],
+            [
+              "Condiments",
+              5298
+            ],
+            [
+              "Grains/Cereals",
+              4562
+            ],
+            [
+              "Meat/Poultry",
+              4199
+            ],
+            [
+              "Confections",
+              7906
+            ],
+            [
+              "Dairy Products",
+              9149
+            ],
+            [
+              "Seafood",
+              7681
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.33
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.quantity) AS total_units_sold FROM order_details od JOIN products p ON od.product_id = p.product_id JOIN categories c ON p.category_id = c.category_id WHERE od.quantity IS NOT NULL GROUP BY c.category_name",
+          "row_count": 8,
+          "rows": [
+            [
+              "Beverages",
+              9532
+            ],
+            [
+              "Produce",
+              2990
+            ],
+            [
+              "Condiments",
+              5298
+            ],
+            [
+              "Grains/Cereals",
+              4562
+            ],
+            [
+              "Meat/Poultry",
+              4199
+            ],
+            [
+              "Confections",
+              7906
+            ],
+            [
+              "Dairy Products",
+              9149
+            ],
+            [
+              "Seafood",
+              7681
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.96
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.quantity) AS total_units_sold FROM order_details od JOIN products p ON od.product_id = p.product_id JOIN categories c ON p.category_id = c.category_id GROUP BY c.category_name",
+          "row_count": 8,
+          "rows": [
+            [
+              "Beverages",
+              9532
+            ],
+            [
+              "Produce",
+              2990
+            ],
+            [
+              "Condiments",
+              5298
+            ],
+            [
+              "Grains/Cereals",
+              4562
+            ],
+            [
+              "Meat/Poultry",
+              4199
+            ],
+            [
+              "Confections",
+              7906
+            ],
+            [
+              "Dairy Products",
+              9149
+            ],
+            [
+              "Seafood",
+              7681
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.76
+        }
+      ],
+      "seconds": 13.23,
+      "sample_seconds": 9.04
+    },
+    {
+      "id": "nw_25",
+      "template": "nw_t24",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT COUNT(DISTINCT o.customer_id) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          86
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(DISTINCT o.customer_id) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              86
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.04
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(DISTINCT o.customer_id) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              86
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.05
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT COUNT(DISTINCT o.customer_id) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              86
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.05
+        }
+      ],
+      "seconds": 12.57,
+      "sample_seconds": 9.14
+    },
+    {
+      "id": "nw_26",
+      "template": "nw_t25",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT DISTINCT p.product_name FROM products p JOIN order_details od ON p.product_id = od.product_id JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 AND c.country = 'Mexico'",
+      "greedy_row_count": 16,
+      "greedy_rows": [
+        [
+          "Alice Mutton"
+        ],
+        [
+          "Camembert Pierrot"
+        ],
+        [
+          "Chang"
+        ],
+        [
+          "Chartreuse verte"
+        ],
+        [
+          "Geitost"
+        ],
+        [
+          "Guaran\u00e1 Fant\u00e1stica"
+        ],
+        [
+          "Ipoh Coffee"
+        ],
+        [
+          "Konbu"
+        ],
+        [
+          "Manjimup Dried Apples"
+        ],
+        [
+          "Mozzarella di Giovanni"
+        ],
+        [
+          "Outback Lager"
+        ],
+        [
+          "Queso Cabrales"
+        ],
+        [
+          "Scottish Longbreads"
+        ],
+        [
+          "Singaporean Hokkien Fried Mee"
+        ],
+        [
+          "Teatime Chocolate Biscuits"
+        ],
+        [
+          "Tourti\u00e8re"
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT DISTINCT p.product_name FROM products p JOIN order_details od ON p.product_id = od.product_id JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 AND c.country = 'Mexico'",
+          "row_count": 16,
+          "rows": [
+            [
+              "Alice Mutton"
+            ],
+            [
+              "Camembert Pierrot"
+            ],
+            [
+              "Chang"
+            ],
+            [
+              "Chartreuse verte"
+            ],
+            [
+              "Geitost"
+            ],
+            [
+              "Guaran\u00e1 Fant\u00e1stica"
+            ],
+            [
+              "Ipoh Coffee"
+            ],
+            [
+              "Konbu"
+            ],
+            [
+              "Manjimup Dried Apples"
+            ],
+            [
+              "Mozzarella di Giovanni"
+            ],
+            [
+              "Outback Lager"
+            ],
+            [
+              "Queso Cabrales"
+            ],
+            [
+              "Scottish Longbreads"
+            ],
+            [
+              "Singaporean Hokkien Fried Mee"
+            ],
+            [
+              "Teatime Chocolate Biscuits"
+            ],
+            [
+              "Tourti\u00e8re"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.55
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT DISTINCT p.product_name FROM products p JOIN order_details od ON p.product_id = od.product_id JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 AND c.country = 'Mexico'",
+          "row_count": 16,
+          "rows": [
+            [
+              "Alice Mutton"
+            ],
+            [
+              "Camembert Pierrot"
+            ],
+            [
+              "Chang"
+            ],
+            [
+              "Chartreuse verte"
+            ],
+            [
+              "Geitost"
+            ],
+            [
+              "Guaran\u00e1 Fant\u00e1stica"
+            ],
+            [
+              "Ipoh Coffee"
+            ],
+            [
+              "Konbu"
+            ],
+            [
+              "Manjimup Dried Apples"
+            ],
+            [
+              "Mozzarella di Giovanni"
+            ],
+            [
+              "Outback Lager"
+            ],
+            [
+              "Queso Cabrales"
+            ],
+            [
+              "Scottish Longbreads"
+            ],
+            [
+              "Singaporean Hokkien Fried Mee"
+            ],
+            [
+              "Teatime Chocolate Biscuits"
+            ],
+            [
+              "Tourti\u00e8re"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.76
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT DISTINCT p.product_name FROM products p JOIN order_details od ON p.product_id = od.product_id JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 AND c.country = 'Mexico'",
+          "row_count": 16,
+          "rows": [
+            [
+              "Alice Mutton"
+            ],
+            [
+              "Camembert Pierrot"
+            ],
+            [
+              "Chang"
+            ],
+            [
+              "Chartreuse verte"
+            ],
+            [
+              "Geitost"
+            ],
+            [
+              "Guaran\u00e1 Fant\u00e1stica"
+            ],
+            [
+              "Ipoh Coffee"
+            ],
+            [
+              "Konbu"
+            ],
+            [
+              "Manjimup Dried Apples"
+            ],
+            [
+              "Mozzarella di Giovanni"
+            ],
+            [
+              "Outback Lager"
+            ],
+            [
+              "Queso Cabrales"
+            ],
+            [
+              "Scottish Longbreads"
+            ],
+            [
+              "Singaporean Hokkien Fried Mee"
+            ],
+            [
+              "Teatime Chocolate Biscuits"
+            ],
+            [
+              "Tourti\u00e8re"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.77
+        }
+      ],
+      "seconds": 15.84,
+      "sample_seconds": 11.08
+    },
+    {
+      "id": "nw_27",
+      "template": "nw_t26",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT e.employee_id, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN employees e ON e.employee_id = o.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 GROUP BY e.employee_id ORDER BY revenue_dollars DESC LIMIT 1",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          3,
+          76562.7272418055
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT e.employee_id, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN employees e ON e.employee_id = o.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 GROUP BY e.employee_id ORDER BY revenue_dollars DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              3,
+              76562.7272418055
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.95
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT e.employee_id, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN employees e ON e.employee_id = o.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 GROUP BY e.employee_id ORDER BY revenue_dollars DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              3,
+              76562.7272418055
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.6
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT e.employee_id, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN employees e ON e.employee_id = o.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998 GROUP BY e.employee_id ORDER BY revenue_dollars DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              3,
+              76562.7272418055
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.11
+        }
+      ],
+      "seconds": 16.65,
+      "sample_seconds": 11.66
+    },
+    {
+      "id": "nw_28",
+      "template": "nw_t27",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT o.ship_country, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.ship_country",
+      "greedy_row_count": 21,
+      "greedy_rows": [
+        [
+          "Argentina",
+          1816.5999946594238
+        ],
+        [
+          "Austria",
+          57401.84315671531
+        ],
+        [
+          "Belgium",
+          11434.480060322285
+        ],
+        [
+          "Brazil",
+          41941.18734078776
+        ],
+        [
+          "Canada",
+          31298.060032586898
+        ],
+        [
+          "Denmark",
+          25192.537455378097
+        ],
+        [
+          "Finland",
+          13437.292564681618
+        ],
+        [
+          "France",
+          45263.38250787753
+        ],
+        [
+          "Germany",
+          117320.16445735967
+        ],
+        [
+          "Ireland",
+          20454.4048591581
+        ],
+        [
+          "Italy",
+          7946.414957065359
+        ],
+        [
+          "Mexico",
+          14349.277510778456
+        ],
+        [
+          "Norway",
+          699.9999961853027
+        ],
+        [
+          "Poland",
+          1207.8499994277954
+        ],
+        [
+          "Portugal",
+          6474.522509932667
+        ],
+        [
+          "Spain",
+          6978.400029920042
+        ],
+        [
+          "Sweden",
+          27163.684895811006
+        ],
+        [
+          "Switzerland",
+          18380.823994230093
+        ],
+        [
+          "UK",
+          27074.09488334201
+        ],
+        [
+          "USA",
+          114845.26222948966
+        ],
+        [
+          "Venezuela",
+          26404.918956991496
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT o.ship_country, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.ship_country",
+          "row_count": 21,
+          "rows": [
+            [
+              "Argentina",
+              1816.5999946594238
+            ],
+            [
+              "Austria",
+              57401.84315671531
+            ],
+            [
+              "Belgium",
+              11434.480060322285
+            ],
+            [
+              "Brazil",
+              41941.18734078776
+            ],
+            [
+              "Canada",
+              31298.060032586898
+            ],
+            [
+              "Denmark",
+              25192.537455378097
+            ],
+            [
+              "Finland",
+              13437.292564681618
+            ],
+            [
+              "France",
+              45263.38250787753
+            ],
+            [
+              "Germany",
+              117320.16445735967
+            ],
+            [
+              "Ireland",
+              20454.4048591581
+            ],
+            [
+              "Italy",
+              7946.414957065359
+            ],
+            [
+              "Mexico",
+              14349.277510778456
+            ],
+            [
+              "Norway",
+              699.9999961853027
+            ],
+            [
+              "Poland",
+              1207.8499994277954
+            ],
+            [
+              "Portugal",
+              6474.522509932667
+            ],
+            [
+              "Spain",
+              6978.400029920042
+            ],
+            [
+              "Sweden",
+              27163.684895811006
+            ],
+            [
+              "Switzerland",
+              18380.823994230093
+            ],
+            [
+              "UK",
+              27074.09488334201
+            ],
+            [
+              "USA",
+              114845.26222948966
+            ],
+            [
+              "Venezuela",
+              26404.918956991496
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.36
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT o.ship_country, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.ship_country",
+          "row_count": 21,
+          "rows": [
+            [
+              "Argentina",
+              1816.5999946594238
+            ],
+            [
+              "Austria",
+              57401.84315671531
+            ],
+            [
+              "Belgium",
+              11434.480060322285
+            ],
+            [
+              "Brazil",
+              41941.18734078776
+            ],
+            [
+              "Canada",
+              31298.060032586898
+            ],
+            [
+              "Denmark",
+              25192.537455378097
+            ],
+            [
+              "Finland",
+              13437.292564681618
+            ],
+            [
+              "France",
+              45263.38250787753
+            ],
+            [
+              "Germany",
+              117320.16445735967
+            ],
+            [
+              "Ireland",
+              20454.4048591581
+            ],
+            [
+              "Italy",
+              7946.414957065359
+            ],
+            [
+              "Mexico",
+              14349.277510778456
+            ],
+            [
+              "Norway",
+              699.9999961853027
+            ],
+            [
+              "Poland",
+              1207.8499994277954
+            ],
+            [
+              "Portugal",
+              6474.522509932667
+            ],
+            [
+              "Spain",
+              6978.400029920042
+            ],
+            [
+              "Sweden",
+              27163.684895811006
+            ],
+            [
+              "Switzerland",
+              18380.823994230093
+            ],
+            [
+              "UK",
+              27074.09488334201
+            ],
+            [
+              "USA",
+              114845.26222948966
+            ],
+            [
+              "Venezuela",
+              26404.918956991496
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.55
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT o.ship_country, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.ship_country",
+          "row_count": 21,
+          "rows": [
+            [
+              "Argentina",
+              1816.5999946594238
+            ],
+            [
+              "Austria",
+              57401.84315671531
+            ],
+            [
+              "Belgium",
+              11434.480060322285
+            ],
+            [
+              "Brazil",
+              41941.18734078776
+            ],
+            [
+              "Canada",
+              31298.060032586898
+            ],
+            [
+              "Denmark",
+              25192.537455378097
+            ],
+            [
+              "Finland",
+              13437.292564681618
+            ],
+            [
+              "France",
+              45263.38250787753
+            ],
+            [
+              "Germany",
+              117320.16445735967
+            ],
+            [
+              "Ireland",
+              20454.4048591581
+            ],
+            [
+              "Italy",
+              7946.414957065359
+            ],
+            [
+              "Mexico",
+              14349.277510778456
+            ],
+            [
+              "Norway",
+              699.9999961853027
+            ],
+            [
+              "Poland",
+              1207.8499994277954
+            ],
+            [
+              "Portugal",
+              6474.522509932667
+            ],
+            [
+              "Spain",
+              6978.400029920042
+            ],
+            [
+              "Sweden",
+              27163.684895811006
+            ],
+            [
+              "Switzerland",
+              18380.823994230093
+            ],
+            [
+              "UK",
+              27074.09488334201
+            ],
+            [
+              "USA",
+              114845.26222948966
+            ],
+            [
+              "Venezuela",
+              26404.918956991496
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.29
+        }
+      ],
+      "seconds": 15.21,
+      "sample_seconds": 10.19
+    },
+    {
+      "id": "nw_29",
+      "template": "nw_t28",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT s.company_name, SUM(o.freight) AS total_freight FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id GROUP BY s.company_name ORDER BY total_freight DESC LIMIT 1",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          "United Package",
+          28244.852
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, SUM(o.freight) AS total_freight FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id GROUP BY s.company_name ORDER BY total_freight DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "United Package",
+              28244.852
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.06
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, SUM(o.freight) AS total_freight FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id GROUP BY s.company_name ORDER BY total_freight DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "United Package",
+              28244.852
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.24
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, SUM(o.freight) AS total_freight FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id GROUP BY s.company_name ORDER BY total_freight DESC LIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "United Package",
+              28244.852
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.89
+        }
+      ],
+      "seconds": 12.59,
+      "sample_seconds": 9.19
+    },
+    {
+      "id": "nw_30",
+      "template": "nw_t29",
+      "difficulty": "medium",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "exec",
+      "greedy_sql": "SELECT COUNT(*) AS order_lines FROM order_details od JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE c.category_name = 'Seafood' AND EXTRACT(YEAR FROM o.order_date) = 1997",
+      "greedy_row_count": null,
+      "greedy_rows": null,
+      "agreement_hits": 0,
+      "n_answers": 4,
+      "agreement": 0.0,
+      "n_clusters": 0,
+      "majority_correct": false,
+      "majority_index": null,
+      "samples": [
+        {
+          "status": "exec",
+          "sql": "SELECT COUNT(*) AS order_lines_count FROM order_details od JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE c.category_name = 'Seafood' AND EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 3.12
+        },
+        {
+          "status": "exec",
+          "sql": "SELECT COUNT(*) AS order_lines FROM order_details od JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE c.category_name = 'Seafood' AND EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 3.18
+        },
+        {
+          "status": "exec",
+          "sql": "SELECT COUNT(*) AS order_lines FROM order_details od JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE c.category_name = 'Seafood' AND EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 3.7
+        }
+      ],
+      "seconds": 13.83,
+      "sample_seconds": 10.0
+    },
+    {
+      "id": "nw_31",
+      "template": "nw_t30",
+      "difficulty": "hard",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.category_name, p.product_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars \nFROM order_details od \nJOIN products p ON p.product_id = od.product_id \nJOIN categories c ON c.category_id = p.category_id \nJOIN orders o ON o.order_id = od.order_id \nWHERE EXTRACT(YEAR FROM o.order_date) = 1997 \nGROUP BY c.category_name, p.product_name \nORDER BY revenue_dollars DESC \nLIMIT 1",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          "Beverages",
+          "C\u00f4te de Blaye",
+          49198.085322581006
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, p.product_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars \nFROM order_details od \nJOIN products p ON p.product_id = od.product_id \nJOIN categories c ON c.category_id = p.category_id \nJOIN orders o ON o.order_id = od.order_id \nWHERE EXTRACT(YEAR FROM o.order_date) = 1997 \nGROUP BY c.category_name, p.product_name \nORDER BY revenue_dollars DESC \nLIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "Beverages",
+              "C\u00f4te de Blaye",
+              49198.085322581006
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.64
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT \n  c.category_name,\n  p.product_name,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars\nFROM order_details od\nJOIN products p ON od.product_id = p.product_id\nJOIN categories c ON p.category_id = c.category_id\nJOIN orders o ON od.order_id = o.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY c.category_name, p.product_name\nORDER BY revenue_dollars DESC\nLIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "Beverages",
+              "C\u00f4te de Blaye",
+              49198.085322581006
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.84
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, p.product_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars \nFROM order_details od \nJOIN products p ON p.product_id = od.product_id \nJOIN categories c ON c.category_id = p.category_id \nJOIN orders o ON o.order_id = od.order_id \nWHERE EXTRACT(YEAR FROM o.order_date) = 1997 \nGROUP BY c.category_name, p.product_name \nORDER BY revenue_dollars DESC \nLIMIT 1",
+          "row_count": 1,
+          "rows": [
+            [
+              "Beverages",
+              "C\u00f4te de Blaye",
+              49198.085322581006
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 5.02
+        }
+      ],
+      "seconds": 20.17,
+      "sample_seconds": 14.5
+    },
+    {
+      "id": "nw_32",
+      "template": "nw_t31",
+      "difficulty": "hard",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT \n  EXTRACT(MONTH FROM o.order_date) AS month_number,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS monthly_revenue,\n  SUM(SUM(od.unit_price * od.quantity * (1 - od.discount))) OVER (ORDER BY EXTRACT(MONTH FROM o.order_date)) AS running_total_revenue\nFROM orders o\nJOIN order_details od ON o.order_id = od.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY EXTRACT(MONTH FROM o.order_date) ORDER BY month_number",
+      "greedy_row_count": 12,
+      "greedy_rows": [
+        [
+          "1",
+          61258.0701679784,
+          61258.0701679784
+        ],
+        [
+          "2",
+          38483.6349503243,
+          99741.70511830269
+        ],
+        [
+          "3",
+          38547.22010972678,
+          138288.9252280295
+        ],
+        [
+          "4",
+          53032.95238894149,
+          191321.87761697097
+        ],
+        [
+          "5",
+          53781.28982514166,
+          245103.16744211264
+        ],
+        [
+          "6",
+          36362.80233480245,
+          281465.9697769151
+        ],
+        [
+          "7",
+          51020.85751860481,
+          332486.8272955199
+        ],
+        [
+          "8",
+          47287.66968825523,
+          379774.4969837751
+        ],
+        [
+          "9",
+          55629.24240174934,
+          435403.7393855245
+        ],
+        [
+          "10",
+          66749.22577572716,
+          502152.9651612516
+        ],
+        [
+          "11",
+          43533.80876756514,
+          545686.7739288168
+        ],
+        [
+          "12",
+          71398.42846388379,
+          617085.2023927006
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT \n  EXTRACT(MONTH FROM o.order_date) AS month_number,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS monthly_revenue,\n  SUM(SUM(od.unit_price * od.quantity * (1 - od.discount))) OVER (ORDER BY EXTRACT(MONTH FROM o.order_date)) AS running_total_revenue\nFROM orders o\nJOIN order_details od ON o.order_id = od.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY EXTRACT(MONTH FROM o.order_date) ORDER BY month_number",
+          "row_count": 12,
+          "rows": [
+            [
+              "1",
+              61258.0701679784,
+              61258.0701679784
+            ],
+            [
+              "2",
+              38483.6349503243,
+              99741.70511830269
+            ],
+            [
+              "3",
+              38547.22010972678,
+              138288.9252280295
+            ],
+            [
+              "4",
+              53032.95238894149,
+              191321.87761697097
+            ],
+            [
+              "5",
+              53781.28982514166,
+              245103.16744211264
+            ],
+            [
+              "6",
+              36362.80233480245,
+              281465.9697769151
+            ],
+            [
+              "7",
+              51020.85751860481,
+              332486.8272955199
+            ],
+            [
+              "8",
+              47287.66968825523,
+              379774.4969837751
+            ],
+            [
+              "9",
+              55629.24240174934,
+              435403.7393855245
+            ],
+            [
+              "10",
+              66749.22577572716,
+              502152.9651612516
+            ],
+            [
+              "11",
+              43533.80876756514,
+              545686.7739288168
+            ],
+            [
+              "12",
+              71398.42846388379,
+              617085.2023927006
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 5.14
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT \n  EXTRACT(MONTH FROM o.order_date) AS month_number,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS monthly_revenue,\n  SUM(SUM(od.unit_price * od.quantity * (1 - od.discount))) OVER (ORDER BY EXTRACT(MONTH FROM o.order_date)) AS running_total_revenue\nFROM orders o\nJOIN order_details od ON o.order_id = od.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY EXTRACT(MONTH FROM o.order_date) ORDER BY month_number",
+          "row_count": 12,
+          "rows": [
+            [
+              "1",
+              61258.0701679784,
+              61258.0701679784
+            ],
+            [
+              "2",
+              38483.6349503243,
+              99741.70511830269
+            ],
+            [
+              "3",
+              38547.22010972678,
+              138288.9252280295
+            ],
+            [
+              "4",
+              53032.95238894149,
+              191321.87761697097
+            ],
+            [
+              "5",
+              53781.28982514166,
+              245103.16744211264
+            ],
+            [
+              "6",
+              36362.80233480245,
+              281465.9697769151
+            ],
+            [
+              "7",
+              51020.85751860481,
+              332486.8272955199
+            ],
+            [
+              "8",
+              47287.66968825523,
+              379774.4969837751
+            ],
+            [
+              "9",
+              55629.24240174934,
+              435403.7393855245
+            ],
+            [
+              "10",
+              66749.22577572716,
+              502152.9651612516
+            ],
+            [
+              "11",
+              43533.80876756514,
+              545686.7739288168
+            ],
+            [
+              "12",
+              71398.42846388379,
+              617085.2023927006
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.91
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT \n  EXTRACT(MONTH FROM o.order_date) AS month_number,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS monthly_revenue,\n  SUM(SUM(od.unit_price * od.quantity * (1 - od.discount))) OVER (ORDER BY EXTRACT(MONTH FROM o.order_date)) AS running_total_revenue\nFROM orders o\nJOIN order_details od ON o.order_id = od.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY EXTRACT(MONTH FROM o.order_date) ORDER BY EXTRACT(MONTH FROM o.order_date)",
+          "row_count": 12,
+          "rows": [
+            [
+              "1",
+              61258.0701679784,
+              61258.0701679784
+            ],
+            [
+              "2",
+              38483.6349503243,
+              99741.70511830269
+            ],
+            [
+              "3",
+              38547.22010972678,
+              138288.9252280295
+            ],
+            [
+              "4",
+              53032.95238894149,
+              191321.87761697097
+            ],
+            [
+              "5",
+              53781.28982514166,
+              245103.16744211264
+            ],
+            [
+              "6",
+              36362.80233480245,
+              281465.9697769151
+            ],
+            [
+              "7",
+              51020.85751860481,
+              332486.8272955199
+            ],
+            [
+              "8",
+              47287.66968825523,
+              379774.4969837751
+            ],
+            [
+              "9",
+              55629.24240174934,
+              435403.7393855245
+            ],
+            [
+              "10",
+              66749.22577572716,
+              502152.9651612516
+            ],
+            [
+              "11",
+              43533.80876756514,
+              545686.7739288168
+            ],
+            [
+              "12",
+              71398.42846388379,
+              617085.2023927006
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 5.39
+        }
+      ],
+      "seconds": 21.25,
+      "sample_seconds": 15.44
+    },
+    {
+      "id": "nw_33",
+      "template": "nw_t32",
+      "difficulty": "hard",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT e.employee_id, COUNT(o.order_id) AS order_count, RANK() OVER (ORDER BY COUNT(o.order_id) DESC) AS rank_value FROM employees e JOIN orders o ON o.employee_id = e.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY e.employee_id ORDER BY order_count DESC",
+      "greedy_row_count": 9,
+      "greedy_rows": [
+        [
+          4,
+          81,
+          1
+        ],
+        [
+          3,
+          71,
+          2
+        ],
+        [
+          1,
+          55,
+          3
+        ],
+        [
+          8,
+          54,
+          4
+        ],
+        [
+          2,
+          41,
+          5
+        ],
+        [
+          7,
+          36,
+          6
+        ],
+        [
+          6,
+          33,
+          7
+        ],
+        [
+          9,
+          19,
+          8
+        ],
+        [
+          5,
+          18,
+          9
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT e.employee_id, COUNT(o.order_id) AS order_count, RANK() OVER (ORDER BY COUNT(o.order_id) DESC) AS rank_value FROM employees e JOIN orders o ON o.employee_id = e.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY e.employee_id ORDER BY order_count DESC",
+          "row_count": 9,
+          "rows": [
+            [
+              4,
+              81,
+              1
+            ],
+            [
+              3,
+              71,
+              2
+            ],
+            [
+              1,
+              55,
+              3
+            ],
+            [
+              8,
+              54,
+              4
+            ],
+            [
+              2,
+              41,
+              5
+            ],
+            [
+              7,
+              36,
+              6
+            ],
+            [
+              6,
+              33,
+              7
+            ],
+            [
+              9,
+              19,
+              8
+            ],
+            [
+              5,
+              18,
+              9
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.79
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT e.employee_id, COUNT(o.order_id) AS order_count, RANK() OVER (ORDER BY COUNT(o.order_id) DESC) AS rank_value FROM employees e JOIN orders o ON o.employee_id = e.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY e.employee_id ORDER BY order_count DESC",
+          "row_count": 9,
+          "rows": [
+            [
+              4,
+              81,
+              1
+            ],
+            [
+              3,
+              71,
+              2
+            ],
+            [
+              1,
+              55,
+              3
+            ],
+            [
+              8,
+              54,
+              4
+            ],
+            [
+              2,
+              41,
+              5
+            ],
+            [
+              7,
+              36,
+              6
+            ],
+            [
+              6,
+              33,
+              7
+            ],
+            [
+              9,
+              19,
+              8
+            ],
+            [
+              5,
+              18,
+              9
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.53
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT e.employee_id, COUNT(o.order_id) AS order_count, RANK() OVER (ORDER BY COUNT(o.order_id) DESC) AS rank_value FROM employees e JOIN orders o ON o.employee_id = e.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY e.employee_id ORDER BY order_count DESC",
+          "row_count": 9,
+          "rows": [
+            [
+              4,
+              81,
+              1
+            ],
+            [
+              3,
+              71,
+              2
+            ],
+            [
+              1,
+              55,
+              3
+            ],
+            [
+              8,
+              54,
+              4
+            ],
+            [
+              2,
+              41,
+              5
+            ],
+            [
+              7,
+              36,
+              6
+            ],
+            [
+              6,
+              33,
+              7
+            ],
+            [
+              9,
+              19,
+              8
+            ],
+            [
+              5,
+              18,
+              9
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.47
+        }
+      ],
+      "seconds": 15.11,
+      "sample_seconds": 10.79
+    },
+    {
+      "id": "nw_34",
+      "template": "nw_t33",
+      "difficulty": "hard",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "exec",
+      "greedy_sql": "SELECT \n  c.country,\n  RANK() OVER (PARTITION BY c.country ORDER BY total_spend DESC) AS place,\n  c.company_name,\n  total_spend\nFROM (\n  SELECT \n    o.customer_id,\n    c.company_name,\n    c.country,\n    SUM(od.unit_price * od.quantity * (1 - od.discount)) AS total_spend\n  FROM order_details od\n  JOIN orders o ON o.order_id = od.order_id\n  JOIN customers c ON c.customer_id = o.customer_id\n  WHERE EXTRACT(YEAR FROM o.order_date) = 1997\n  GROUP BY o.customer_id, c.company_name, c.country\n) c\nORDER BY c.country, c.place\nLIMIT 3",
+      "greedy_row_count": null,
+      "greedy_rows": null,
+      "agreement_hits": 0,
+      "n_answers": 4,
+      "agreement": 0.0,
+      "n_clusters": 0,
+      "majority_correct": false,
+      "majority_index": null,
+      "samples": [
+        {
+          "status": "exec",
+          "sql": "SELECT \n  c.country,\n  RANK() OVER (PARTITION BY c.country ORDER BY total_spend DESC) AS place,\n  c.company_name,\n  total_spend\nFROM (\n  SELECT \n    o.customer_id,\n    c.company_name,\n    c.country,\n    SUM(od.unit_price * od.quantity * (1 - od.discount)) AS total_spend\n  FROM order_details od\n  JOIN orders o ON o.order_id = od.order_id\n  JOIN customers c ON c.customer_id = o.customer_id\n  WHERE EXTRACT(YEAR FROM o.order_date) = 1997\n  GROUP BY o.customer_id, c.company_name, c.country\n) c\nORDER BY c.country, c.place\nLIMIT 3",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 5.89
+        },
+        {
+          "status": "exec",
+          "sql": "SELECT \n  c.country,\n  RANK() OVER (PARTITION BY c.country ORDER BY total_spend DESC) AS place,\n  c.company_name,\n  total_spend\nFROM (\n  SELECT \n    o.customer_id,\n    c.company_name,\n    c.country,\n    SUM(od.unit_price * od.quantity * (1 - od.discount)) AS total_spend\n  FROM order_details od\n  JOIN orders o ON o.order_id = od.order_id\n  JOIN customers c ON c.customer_id = o.customer_id\n  WHERE EXTRACT(YEAR FROM o.order_date) = 1997\n  GROUP BY o.customer_id, c.company_name, c.country\n) c\nORDER BY c.country, c.place\nLIMIT 3",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 5.95
+        },
+        {
+          "status": "exec",
+          "sql": "SELECT \n  c.country,\n  RANK() OVER (PARTITION BY c.country ORDER BY total_spend DESC) AS place,\n  c.company_name,\n  total_spend\nFROM (\n  SELECT \n    o.customer_id,\n    c.company_name,\n    c.country,\n    SUM(od.unit_price * od.quantity * (1 - od.discount)) AS total_spend\n  FROM orders o\n  JOIN customers c ON o.customer_id = c.customer_id\n  JOIN order_details od ON o.order_id = od.order_id\n  WHERE EXTRACT(YEAR FROM o.order_date) = 1997\n  GROUP BY o.customer_id, c.company_name, c.country\n) c\nORDER BY c.country, c.place\nLIMIT 3;",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 5.8
+        }
+      ],
+      "seconds": 24.86,
+      "sample_seconds": 17.64
+    },
+    {
+      "id": "nw_35",
+      "template": "nw_t34",
+      "difficulty": "hard",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT \n  EXTRACT(MONTH FROM o.order_date) AS month_number,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) - \n    LAG(SUM(od.unit_price * od.quantity * (1 - od.discount))) \n    OVER (ORDER BY EXTRACT(MONTH FROM o.order_date)) AS dollar_change_from_previous_month\nFROM order_details od\nJOIN orders o ON o.order_id = od.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY EXTRACT(MONTH FROM o.order_date)\nORDER BY EXTRACT(MONTH FROM o.order_date)",
+      "greedy_row_count": 12,
+      "greedy_rows": [
+        [
+          "1",
+          61258.0701679784,
+          null
+        ],
+        [
+          "2",
+          38483.6349503243,
+          -22774.435217654107
+        ],
+        [
+          "3",
+          38547.22010972678,
+          63.58515940248617
+        ],
+        [
+          "4",
+          53032.95238894149,
+          14485.73227921471
+        ],
+        [
+          "5",
+          53781.28982514166,
+          748.3374362001705
+        ],
+        [
+          "6",
+          36362.80233480245,
+          -17418.487490339212
+        ],
+        [
+          "7",
+          51020.85751860481,
+          14658.05518380236
+        ],
+        [
+          "8",
+          47287.66968825523,
+          -3733.1878303495832
+        ],
+        [
+          "9",
+          55629.24240174934,
+          8341.572713494112
+        ],
+        [
+          "10",
+          66749.22577572716,
+          11119.983373977819
+        ],
+        [
+          "11",
+          43533.80876756514,
+          -23215.417008162018
+        ],
+        [
+          "12",
+          71398.42846388379,
+          27864.619696318645
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT \n  EXTRACT(MONTH FROM o.order_date) AS month_number,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) - \n    LAG(SUM(od.unit_price * od.quantity * (1 - od.discount))) \n    OVER (ORDER BY EXTRACT(MONTH FROM o.order_date)) AS revenue_change_dollars\nFROM order_details od\nJOIN orders o ON o.order_id = od.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY EXTRACT(MONTH FROM o.order_date)\nORDER BY EXTRACT(MONTH FROM o.order_date)",
+          "row_count": 12,
+          "rows": [
+            [
+              "1",
+              61258.0701679784,
+              null
+            ],
+            [
+              "2",
+              38483.6349503243,
+              -22774.435217654107
+            ],
+            [
+              "3",
+              38547.22010972678,
+              63.58515940248617
+            ],
+            [
+              "4",
+              53032.95238894149,
+              14485.73227921471
+            ],
+            [
+              "5",
+              53781.28982514166,
+              748.3374362001705
+            ],
+            [
+              "6",
+              36362.80233480245,
+              -17418.487490339212
+            ],
+            [
+              "7",
+              51020.85751860481,
+              14658.05518380236
+            ],
+            [
+              "8",
+              47287.66968825523,
+              -3733.1878303495832
+            ],
+            [
+              "9",
+              55629.24240174934,
+              8341.572713494112
+            ],
+            [
+              "10",
+              66749.22577572716,
+              11119.983373977819
+            ],
+            [
+              "11",
+              43533.80876756514,
+              -23215.417008162018
+            ],
+            [
+              "12",
+              71398.42846388379,
+              27864.619696318645
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 6.41
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT \n  EXTRACT(MONTH FROM o.order_date) AS month_number,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) - \n    LAG(SUM(od.unit_price * od.quantity * (1 - od.discount))) \n    OVER (ORDER BY EXTRACT(MONTH FROM o.order_date)) AS dollar_change_from_previous_month\nFROM order_details od\nJOIN orders o ON o.order_id = od.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY EXTRACT(MONTH FROM o.order_date)\nORDER BY EXTRACT(MONTH FROM o.order_date)",
+          "row_count": 12,
+          "rows": [
+            [
+              "1",
+              61258.0701679784,
+              null
+            ],
+            [
+              "2",
+              38483.6349503243,
+              -22774.435217654107
+            ],
+            [
+              "3",
+              38547.22010972678,
+              63.58515940248617
+            ],
+            [
+              "4",
+              53032.95238894149,
+              14485.73227921471
+            ],
+            [
+              "5",
+              53781.28982514166,
+              748.3374362001705
+            ],
+            [
+              "6",
+              36362.80233480245,
+              -17418.487490339212
+            ],
+            [
+              "7",
+              51020.85751860481,
+              14658.05518380236
+            ],
+            [
+              "8",
+              47287.66968825523,
+              -3733.1878303495832
+            ],
+            [
+              "9",
+              55629.24240174934,
+              8341.572713494112
+            ],
+            [
+              "10",
+              66749.22577572716,
+              11119.983373977819
+            ],
+            [
+              "11",
+              43533.80876756514,
+              -23215.417008162018
+            ],
+            [
+              "12",
+              71398.42846388379,
+              27864.619696318645
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 6.16
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT \n  EXTRACT(MONTH FROM o.order_date) AS month_number,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars,\n  SUM(od.unit_price * od.quantity * (1 - od.discount)) - LAG(SUM(od.unit_price * od.quantity * (1 - od.discount))) OVER (ORDER BY EXTRACT(MONTH FROM o.order_date)) AS dollar_change\nFROM order_details od\nJOIN orders o ON o.order_id = od.order_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY EXTRACT(MONTH FROM o.order_date)\nORDER BY month_number",
+          "row_count": 12,
+          "rows": [
+            [
+              "1",
+              61258.0701679784,
+              null
+            ],
+            [
+              "2",
+              38483.6349503243,
+              -22774.435217654107
+            ],
+            [
+              "3",
+              38547.22010972678,
+              63.58515940248617
+            ],
+            [
+              "4",
+              53032.95238894149,
+              14485.73227921471
+            ],
+            [
+              "5",
+              53781.28982514166,
+              748.3374362001705
+            ],
+            [
+              "6",
+              36362.80233480245,
+              -17418.487490339212
+            ],
+            [
+              "7",
+              51020.85751860481,
+              14658.05518380236
+            ],
+            [
+              "8",
+              47287.66968825523,
+              -3733.1878303495832
+            ],
+            [
+              "9",
+              55629.24240174934,
+              8341.572713494112
+            ],
+            [
+              "10",
+              66749.22577572716,
+              11119.983373977819
+            ],
+            [
+              "11",
+              43533.80876756514,
+              -23215.417008162018
+            ],
+            [
+              "12",
+              71398.42846388379,
+              27864.619696318645
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 5.67
+        }
+      ],
+      "seconds": 24.69,
+      "sample_seconds": 18.24
+    },
+    {
+      "id": "nw_36",
+      "template": "nw_t35",
+      "difficulty": "hard",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.category_name, (SUM(od.unit_price * od.quantity * (1 - od.discount)) * 100.0 / (SELECT SUM(od2.unit_price * od2.quantity * (1 - od2.discount)) FROM order_details od2 JOIN orders o2 ON o2.order_id = od2.order_id WHERE EXTRACT(YEAR FROM o2.order_date) = 1997)) AS revenue_percentage FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY c.category_name",
+      "greedy_row_count": 8,
+      "greedy_rows": [
+        [
+          "Beverages",
+          16.841159806135266
+        ],
+        [
+          "Condiments",
+          8.972600451884606
+        ],
+        [
+          "Confections",
+          13.39486836938435
+        ],
+        [
+          "Dairy Products",
+          18.698818125474624
+        ],
+        [
+          "Grains/Cereals",
+          9.216202985335173
+        ],
+        [
+          "Meat/Poultry",
+          13.122192510206341
+        ],
+        [
+          "Produce",
+          8.903270922742104
+        ],
+        [
+          "Seafood",
+          10.850886828837595
+        ]
+      ],
+      "agreement_hits": 3,
+      "n_answers": 4,
+      "agreement": 0.75,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "exec",
+          "sql": "SELECT c.category_name, (SUM(od.unit_price * od.quantity * (1 - od.discount)) * 100.0 / (SELECT SUM(unit_price * quantity * (1 - discount)) FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997)) AS revenue_percent FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY c.category_name",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 5.16
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, (SUM(od.unit_price * od.quantity * (1 - od.discount)) * 100.0 / (SELECT SUM(unit_price * quantity * (1 - discount)) FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997)) AS revenue_percent FROM order_details od JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY c.category_name",
+          "row_count": 8,
+          "rows": [
+            [
+              "Beverages",
+              16.841159806135266
+            ],
+            [
+              "Condiments",
+              8.972600451884606
+            ],
+            [
+              "Confections",
+              13.39486836938435
+            ],
+            [
+              "Dairy Products",
+              18.698818125474624
+            ],
+            [
+              "Grains/Cereals",
+              9.216202985335173
+            ],
+            [
+              "Meat/Poultry",
+              13.122192510206341
+            ],
+            [
+              "Produce",
+              8.903270922742104
+            ],
+            [
+              "Seafood",
+              10.850886828837595
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 5.51
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, (SUM(od.unit_price * od.quantity * (1 - od.discount)) * 100.0 / (SELECT SUM(od2.unit_price * od2.quantity * (1 - od2.discount)) FROM order_details od2 JOIN orders o2 ON o2.order_id = od2.order_id JOIN products p2 ON p2.product_id = od2.product_id WHERE EXTRACT(YEAR FROM o2.order_date) = 1997)) AS revenue_percentage FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY c.category_name",
+          "row_count": 8,
+          "rows": [
+            [
+              "Beverages",
+              16.841159806135266
+            ],
+            [
+              "Condiments",
+              8.972600451884606
+            ],
+            [
+              "Confections",
+              13.39486836938435
+            ],
+            [
+              "Dairy Products",
+              18.698818125474624
+            ],
+            [
+              "Grains/Cereals",
+              9.216202985335173
+            ],
+            [
+              "Meat/Poultry",
+              13.122192510206341
+            ],
+            [
+              "Produce",
+              8.903270922742104
+            ],
+            [
+              "Seafood",
+              10.850886828837595
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 5.56
+        }
+      ],
+      "seconds": 21.96,
+      "sample_seconds": 16.22
+    },
+    {
+      "id": "nw_37",
+      "template": "nw_t36",
+      "difficulty": "hard",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.company_name, COUNT(o.order_id) AS order_count,         RANK() OVER (ORDER BY COUNT(o.order_id) DESC) AS rank_value  FROM customers c  JOIN orders o ON c.customer_id = o.customer_id  WHERE EXTRACT(YEAR FROM o.order_date) = 1997  GROUP BY c.company_name  ORDER BY order_count DESC",
+      "greedy_row_count": 86,
+      "greedy_rows": [
+        [
+          "Save-a-lot Markets",
+          17,
+          1
+        ],
+        [
+          "Ernst Handel",
+          15,
+          2
+        ],
+        [
+          "QUICK-Stop",
+          14,
+          3
+        ],
+        [
+          "HILARION-Abastos",
+          10,
+          4
+        ],
+        [
+          "M\u00e8re Paillarde",
+          10,
+          4
+        ],
+        [
+          "Berglunds snabbk\u00f6p",
+          10,
+          4
+        ],
+        [
+          "Wartian Herkku",
+          10,
+          4
+        ],
+        [
+          "Hungry Owl All-Night Grocers",
+          10,
+          4
+        ],
+        [
+          "Frankenversand",
+          8,
+          9
+        ],
+        [
+          "K\u00f6niglich Essen",
+          8,
+          9
+        ],
+        [
+          "Bon app'",
+          8,
+          9
+        ],
+        [
+          "White Clover Markets",
+          8,
+          9
+        ],
+        [
+          "Lehmanns Marktstand",
+          8,
+          9
+        ],
+        [
+          "La maison d'Asie",
+          8,
+          9
+        ],
+        [
+          "Queen Cozinha",
+          7,
+          15
+        ],
+        [
+          "Folk och f\u00e4 HB",
+          7,
+          15
+        ],
+        [
+          "Gourmet Lanchonetes",
+          7,
+          15
+        ],
+        [
+          "Around the Horn",
+          7,
+          15
+        ],
+        [
+          "Blondesddsl p\u00e8re et fils",
+          7,
+          15
+        ],
+        [
+          "Reggiani Caseifici",
+          6,
+          20
+        ],
+        [
+          "B's Beverages",
+          6,
+          20
+        ],
+        [
+          "Rattlesnake Canyon Grocery",
+          6,
+          20
+        ],
+        [
+          "Piccolo und mehr",
+          6,
+          20
+        ],
+        [
+          "Ottilies K\u00e4seladen",
+          6,
+          20
+        ],
+        [
+          "Vaffeljernet",
+          6,
+          20
+        ],
+        [
+          "Great Lakes Food Market",
+          6,
+          20
+        ],
+        [
+          "Familia Arquibaldo",
+          5,
+          27
+        ],
+        [
+          "Antonio Moreno Taquer\u00eda",
+          5,
+          27
+        ],
+        [
+          "Bottom-Dollar Markets",
+          5,
+          27
+        ],
+        [
+          "Die Wandernde Kuh",
+          5,
+          27
+        ],
+        [
+          "Folies gourmandes",
+          5,
+          27
+        ],
+        [
+          "Furia Bacalhau e Frutos do Mar",
+          5,
+          27
+        ],
+        [
+          "Hanari Carnes",
+          5,
+          27
+        ],
+        [
+          "Island Trading",
+          5,
+          27
+        ],
+        [
+          "LINO-Delicateses",
+          5,
+          27
+        ],
+        [
+          "Magazzini Alimentari Riuniti",
+          5,
+          27
+        ],
+        [
+          "Que Del\u00edcia",
+          5,
+          27
+        ],
+        [
+          "Ricardo Adocicados",
+          5,
+          27
+        ],
+        [
+          "Richter Supermarkt",
+          5,
+          27
+        ],
+        [
+          "Seven Seas Imports",
+          5,
+          27
+        ],
+        [
+          "Simons bistro",
+          5,
+          27
+        ],
+        [
+          "Victuailles en stock",
+          5,
+          27
+        ],
+        [
+          "LILA-Supermercado",
+          4,
+          43
+        ],
+        [
+          "Supr\u00eames d\u00e9lices",
+          4,
+          43
+        ],
+        [
+          "Blauer See Delikatessen",
+          4,
+          43
+        ],
+        [
+          "Wellington Importadora",
+          4,
+          43
+        ],
+        [
+          "Toms Spezialit\u00e4ten",
+          4,
+          43
+        ],
+        [
+          "Old World Delicatessen",
+          4,
+          43
+        ],
+        [
+          "Franchi S.p.A.",
+          4,
+          43
+        ],
+        [
+          "Morgenstern Gesundkost",
+          3,
+          50
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT \n  c.company_name,\n  COUNT(o.order_id) AS order_count,\n  RANK() OVER (ORDER BY COUNT(o.order_id) DESC) AS rank_value\nFROM customers c\nJOIN orders o ON o.customer_id = c.customer_id\nWHERE EXTRACT(YEAR FROM o.order_date) = 1997\nGROUP BY c.customer_id, c.company_name\nORDER BY order_count DESC",
+          "row_count": 86,
+          "rows": [
+            [
+              "Save-a-lot Markets",
+              17,
+              1
+            ],
+            [
+              "Ernst Handel",
+              15,
+              2
+            ],
+            [
+              "QUICK-Stop",
+              14,
+              3
+            ],
+            [
+              "Hungry Owl All-Night Grocers",
+              10,
+              4
+            ],
+            [
+              "M\u00e8re Paillarde",
+              10,
+              4
+            ],
+            [
+              "Berglunds snabbk\u00f6p",
+              10,
+              4
+            ],
+            [
+              "HILARION-Abastos",
+              10,
+              4
+            ],
+            [
+              "Wartian Herkku",
+              10,
+              4
+            ],
+            [
+              "Bon app'",
+              8,
+              9
+            ],
+            [
+              "White Clover Markets",
+              8,
+              9
+            ],
+            [
+              "Lehmanns Marktstand",
+              8,
+              9
+            ],
+            [
+              "Frankenversand",
+              8,
+              9
+            ],
+            [
+              "K\u00f6niglich Essen",
+              8,
+              9
+            ],
+            [
+              "La maison d'Asie",
+              8,
+              9
+            ],
+            [
+              "Queen Cozinha",
+              7,
+              15
+            ],
+            [
+              "Folk och f\u00e4 HB",
+              7,
+              15
+            ],
+            [
+              "Gourmet Lanchonetes",
+              7,
+              15
+            ],
+            [
+              "Around the Horn",
+              7,
+              15
+            ],
+            [
+              "Blondesddsl p\u00e8re et fils",
+              7,
+              15
+            ],
+            [
+              "B's Beverages",
+              6,
+              20
+            ],
+            [
+              "Ottilies K\u00e4seladen",
+              6,
+              20
+            ],
+            [
+              "Vaffeljernet",
+              6,
+              20
+            ],
+            [
+              "Rattlesnake Canyon Grocery",
+              6,
+              20
+            ],
+            [
+              "Piccolo und mehr",
+              6,
+              20
+            ],
+            [
+              "Great Lakes Food Market",
+              6,
+              20
+            ],
+            [
+              "Reggiani Caseifici",
+              6,
+              20
+            ],
+            [
+              "Hanari Carnes",
+              5,
+              27
+            ],
+            [
+              "Bottom-Dollar Markets",
+              5,
+              27
+            ],
+            [
+              "Que Del\u00edcia",
+              5,
+              27
+            ],
+            [
+              "Island Trading",
+              5,
+              27
+            ],
+            [
+              "Victuailles en stock",
+              5,
+              27
+            ],
+            [
+              "Folies gourmandes",
+              5,
+              27
+            ],
+            [
+              "Magazzini Alimentari Riuniti",
+              5,
+              27
+            ],
+            [
+              "Die Wandernde Kuh",
+              5,
+              27
+            ],
+            [
+              "Furia Bacalhau e Frutos do Mar",
+              5,
+              27
+            ],
+            [
+              "Simons bistro",
+              5,
+              27
+            ],
+            [
+              "Seven Seas Imports",
+              5,
+              27
+            ],
+            [
+              "Richter Supermarkt",
+              5,
+              27
+            ],
+            [
+              "Ricardo Adocicados",
+              5,
+              27
+            ],
+            [
+              "LINO-Delicateses",
+              5,
+              27
+            ],
+            [
+              "Antonio Moreno Taquer\u00eda",
+              5,
+              27
+            ],
+            [
+              "Familia Arquibaldo",
+              5,
+              27
+            ],
+            [
+              "LILA-Supermercado",
+              4,
+              43
+            ],
+            [
+              "Toms Spezialit\u00e4ten",
+              4,
+              43
+            ],
+            [
+              "Wellington Importadora",
+              4,
+              43
+            ],
+            [
+              "Blauer See Delikatessen",
+              4,
+              43
+            ],
+            [
+              "Supr\u00eames d\u00e9lices",
+              4,
+              43
+            ],
+            [
+              "Franchi S.p.A.",
+              4,
+              43
+            ],
+            [
+              "Old World Delicatessen",
+              4,
+              43
+            ],
+            [
+              "Hungry Coyote Import Store",
+              3,
+              50
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.21
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.company_name, COUNT(o.order_id) AS order_count,         RANK() OVER (ORDER BY COUNT(o.order_id) DESC) AS rank_value  FROM customers c  JOIN orders o ON c.customer_id = o.customer_id  WHERE EXTRACT(YEAR FROM o.order_date) = 1997  GROUP BY c.company_name  ORDER BY order_count DESC",
+          "row_count": 86,
+          "rows": [
+            [
+              "Save-a-lot Markets",
+              17,
+              1
+            ],
+            [
+              "Ernst Handel",
+              15,
+              2
+            ],
+            [
+              "QUICK-Stop",
+              14,
+              3
+            ],
+            [
+              "HILARION-Abastos",
+              10,
+              4
+            ],
+            [
+              "M\u00e8re Paillarde",
+              10,
+              4
+            ],
+            [
+              "Berglunds snabbk\u00f6p",
+              10,
+              4
+            ],
+            [
+              "Wartian Herkku",
+              10,
+              4
+            ],
+            [
+              "Hungry Owl All-Night Grocers",
+              10,
+              4
+            ],
+            [
+              "Frankenversand",
+              8,
+              9
+            ],
+            [
+              "K\u00f6niglich Essen",
+              8,
+              9
+            ],
+            [
+              "Bon app'",
+              8,
+              9
+            ],
+            [
+              "White Clover Markets",
+              8,
+              9
+            ],
+            [
+              "Lehmanns Marktstand",
+              8,
+              9
+            ],
+            [
+              "La maison d'Asie",
+              8,
+              9
+            ],
+            [
+              "Queen Cozinha",
+              7,
+              15
+            ],
+            [
+              "Folk och f\u00e4 HB",
+              7,
+              15
+            ],
+            [
+              "Gourmet Lanchonetes",
+              7,
+              15
+            ],
+            [
+              "Around the Horn",
+              7,
+              15
+            ],
+            [
+              "Blondesddsl p\u00e8re et fils",
+              7,
+              15
+            ],
+            [
+              "Reggiani Caseifici",
+              6,
+              20
+            ],
+            [
+              "B's Beverages",
+              6,
+              20
+            ],
+            [
+              "Rattlesnake Canyon Grocery",
+              6,
+              20
+            ],
+            [
+              "Piccolo und mehr",
+              6,
+              20
+            ],
+            [
+              "Ottilies K\u00e4seladen",
+              6,
+              20
+            ],
+            [
+              "Vaffeljernet",
+              6,
+              20
+            ],
+            [
+              "Great Lakes Food Market",
+              6,
+              20
+            ],
+            [
+              "Familia Arquibaldo",
+              5,
+              27
+            ],
+            [
+              "Antonio Moreno Taquer\u00eda",
+              5,
+              27
+            ],
+            [
+              "Bottom-Dollar Markets",
+              5,
+              27
+            ],
+            [
+              "Die Wandernde Kuh",
+              5,
+              27
+            ],
+            [
+              "Folies gourmandes",
+              5,
+              27
+            ],
+            [
+              "Furia Bacalhau e Frutos do Mar",
+              5,
+              27
+            ],
+            [
+              "Hanari Carnes",
+              5,
+              27
+            ],
+            [
+              "Island Trading",
+              5,
+              27
+            ],
+            [
+              "LINO-Delicateses",
+              5,
+              27
+            ],
+            [
+              "Magazzini Alimentari Riuniti",
+              5,
+              27
+            ],
+            [
+              "Que Del\u00edcia",
+              5,
+              27
+            ],
+            [
+              "Ricardo Adocicados",
+              5,
+              27
+            ],
+            [
+              "Richter Supermarkt",
+              5,
+              27
+            ],
+            [
+              "Seven Seas Imports",
+              5,
+              27
+            ],
+            [
+              "Simons bistro",
+              5,
+              27
+            ],
+            [
+              "Victuailles en stock",
+              5,
+              27
+            ],
+            [
+              "LILA-Supermercado",
+              4,
+              43
+            ],
+            [
+              "Supr\u00eames d\u00e9lices",
+              4,
+              43
+            ],
+            [
+              "Blauer See Delikatessen",
+              4,
+              43
+            ],
+            [
+              "Wellington Importadora",
+              4,
+              43
+            ],
+            [
+              "Toms Spezialit\u00e4ten",
+              4,
+              43
+            ],
+            [
+              "Old World Delicatessen",
+              4,
+              43
+            ],
+            [
+              "Franchi S.p.A.",
+              4,
+              43
+            ],
+            [
+              "Morgenstern Gesundkost",
+              3,
+              50
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.98
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.company_name, COUNT(o.order_id) AS order_count,         RANK() OVER (ORDER BY COUNT(o.order_id) DESC) AS rank_order  FROM customers c  JOIN orders o ON o.customer_id = c.customer_id  WHERE EXTRACT(YEAR FROM o.order_date) = 1997  GROUP BY c.company_name  ORDER BY order_count DESC",
+          "row_count": 86,
+          "rows": [
+            [
+              "Save-a-lot Markets",
+              17,
+              1
+            ],
+            [
+              "Ernst Handel",
+              15,
+              2
+            ],
+            [
+              "QUICK-Stop",
+              14,
+              3
+            ],
+            [
+              "HILARION-Abastos",
+              10,
+              4
+            ],
+            [
+              "M\u00e8re Paillarde",
+              10,
+              4
+            ],
+            [
+              "Berglunds snabbk\u00f6p",
+              10,
+              4
+            ],
+            [
+              "Wartian Herkku",
+              10,
+              4
+            ],
+            [
+              "Hungry Owl All-Night Grocers",
+              10,
+              4
+            ],
+            [
+              "Frankenversand",
+              8,
+              9
+            ],
+            [
+              "K\u00f6niglich Essen",
+              8,
+              9
+            ],
+            [
+              "Bon app'",
+              8,
+              9
+            ],
+            [
+              "White Clover Markets",
+              8,
+              9
+            ],
+            [
+              "Lehmanns Marktstand",
+              8,
+              9
+            ],
+            [
+              "La maison d'Asie",
+              8,
+              9
+            ],
+            [
+              "Queen Cozinha",
+              7,
+              15
+            ],
+            [
+              "Folk och f\u00e4 HB",
+              7,
+              15
+            ],
+            [
+              "Gourmet Lanchonetes",
+              7,
+              15
+            ],
+            [
+              "Around the Horn",
+              7,
+              15
+            ],
+            [
+              "Blondesddsl p\u00e8re et fils",
+              7,
+              15
+            ],
+            [
+              "Reggiani Caseifici",
+              6,
+              20
+            ],
+            [
+              "B's Beverages",
+              6,
+              20
+            ],
+            [
+              "Rattlesnake Canyon Grocery",
+              6,
+              20
+            ],
+            [
+              "Piccolo und mehr",
+              6,
+              20
+            ],
+            [
+              "Ottilies K\u00e4seladen",
+              6,
+              20
+            ],
+            [
+              "Vaffeljernet",
+              6,
+              20
+            ],
+            [
+              "Great Lakes Food Market",
+              6,
+              20
+            ],
+            [
+              "Familia Arquibaldo",
+              5,
+              27
+            ],
+            [
+              "Antonio Moreno Taquer\u00eda",
+              5,
+              27
+            ],
+            [
+              "Bottom-Dollar Markets",
+              5,
+              27
+            ],
+            [
+              "Die Wandernde Kuh",
+              5,
+              27
+            ],
+            [
+              "Folies gourmandes",
+              5,
+              27
+            ],
+            [
+              "Furia Bacalhau e Frutos do Mar",
+              5,
+              27
+            ],
+            [
+              "Hanari Carnes",
+              5,
+              27
+            ],
+            [
+              "Island Trading",
+              5,
+              27
+            ],
+            [
+              "LINO-Delicateses",
+              5,
+              27
+            ],
+            [
+              "Magazzini Alimentari Riuniti",
+              5,
+              27
+            ],
+            [
+              "Que Del\u00edcia",
+              5,
+              27
+            ],
+            [
+              "Ricardo Adocicados",
+              5,
+              27
+            ],
+            [
+              "Richter Supermarkt",
+              5,
+              27
+            ],
+            [
+              "Seven Seas Imports",
+              5,
+              27
+            ],
+            [
+              "Simons bistro",
+              5,
+              27
+            ],
+            [
+              "Victuailles en stock",
+              5,
+              27
+            ],
+            [
+              "LILA-Supermercado",
+              4,
+              43
+            ],
+            [
+              "Supr\u00eames d\u00e9lices",
+              4,
+              43
+            ],
+            [
+              "Blauer See Delikatessen",
+              4,
+              43
+            ],
+            [
+              "Wellington Importadora",
+              4,
+              43
+            ],
+            [
+              "Toms Spezialit\u00e4ten",
+              4,
+              43
+            ],
+            [
+              "Old World Delicatessen",
+              4,
+              43
+            ],
+            [
+              "Franchi S.p.A.",
+              4,
+              43
+            ],
+            [
+              "Morgenstern Gesundkost",
+              3,
+              50
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.08
+        }
+      ],
+      "seconds": 16.79,
+      "sample_seconds": 12.27
+    },
+    {
+      "id": "nw_38",
+      "template": "nw_t37",
+      "difficulty": "hard",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "exec",
+      "greedy_sql": "SELECT c.customer_id, c.company_name, od.order_id, od.order_date \nFROM customers c \nJOIN orders o ON o.customer_id = c.customer_id \nJOIN order_details od ON od.order_id = o.order_id \nWHERE o.order_id IN (\n  SELECT order_id \n  FROM (\n    SELECT order_id, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY order_date) AS rn\n    FROM orders o2\n    JOIN customers c2 ON o2.customer_id = c2.customer_id\n    WHERE o2.customer_id IN (\n      SELECT customer_id\n      FROM orders\n      GROUP BY customer_id\n      HAVING COUNT(*) >= 2\n    )\n  ) t\n  WHERE rn = 2\n) \nORDER BY od.order_date, od.order_id",
+      "greedy_row_count": null,
+      "greedy_rows": null,
+      "agreement_hits": 0,
+      "n_answers": 4,
+      "agreement": 0.0,
+      "n_clusters": 0,
+      "majority_correct": false,
+      "majority_index": null,
+      "samples": [
+        {
+          "status": "exec",
+          "sql": "SELECT c.customer_id, c.company_name, od.order_id, od.order_date FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_details od ON od.order_id = o.order_id WHERE o.order_id IN (SELECT order_id FROM orders o2 JOIN customers c2 ON o2.customer_id = c2.customer_id GROUP BY o2.customer_id HAVING COUNT(o2.order_id) >= 2) ORDER BY o.order_date, o.order_id",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 4.54
+        },
+        {
+          "status": "exec",
+          "sql": "SELECT c.customer_id, c.company_name, od.order_id, od.order_date FROM customers c JOIN orders o ON c.customer_id = o.customer_id JOIN order_details od ON o.order_id = od.order_id WHERE o.order_date = (SELECT o2.order_date FROM orders o2 WHERE o2.customer_id = c.customer_id GROUP BY o2.order_date ORDER BY o2.order_date DESC LIMIT 1 OFFSET 1) ORDER BY od.order_date, od.order_id",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 4.38
+        },
+        {
+          "status": "exec",
+          "sql": "SELECT c.customer_id, c.company_name, od.order_id, od.order_date FROM customers c JOIN orders o ON o.customer_id = c.customer_id JOIN order_details od ON od.order_id = o.order_id WHERE o.order_id IN (SELECT order_id FROM orders o2 JOIN customers c2 ON o2.customer_id = c2.customer_id GROUP BY o2.customer_id HAVING COUNT(o2.order_id) >= 2) ORDER BY o.order_date, o.order_id",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 4.11
+        }
+      ],
+      "seconds": 20.38,
+      "sample_seconds": 13.03
+    },
+    {
+      "id": "nw_39",
+      "template": "nw_t38",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.customer_id, c.company_name FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id WHERE o.order_id IS NULL",
+      "greedy_row_count": 2,
+      "greedy_rows": [
+        [
+          "PARIS",
+          "Paris sp\u00e9cialit\u00e9s"
+        ],
+        [
+          "FISSA",
+          "FISSA Fabrica Inter. Salchichas S.A."
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT c.customer_id, c.company_name FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id WHERE o.order_id IS NULL",
+          "row_count": 2,
+          "rows": [
+            [
+              "PARIS",
+              "Paris sp\u00e9cialit\u00e9s"
+            ],
+            [
+              "FISSA",
+              "FISSA Fabrica Inter. Salchichas S.A."
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.24
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.customer_id, c.company_name FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id WHERE o.order_id IS NULL",
+          "row_count": 2,
+          "rows": [
+            [
+              "PARIS",
+              "Paris sp\u00e9cialit\u00e9s"
+            ],
+            [
+              "FISSA",
+              "FISSA Fabrica Inter. Salchichas S.A."
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.32
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.customer_id, c.company_name FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id WHERE o.order_id IS NULL",
+          "row_count": 2,
+          "rows": [
+            [
+              "PARIS",
+              "Paris sp\u00e9cialit\u00e9s"
+            ],
+            [
+              "FISSA",
+              "FISSA Fabrica Inter. Salchichas S.A."
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.25
+        }
+      ],
+      "seconds": 9.72,
+      "sample_seconds": 6.81
+    },
+    {
+      "id": "nw_40",
+      "template": "nw_t39",
+      "difficulty": "medium",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT DISTINCT p.product_id, p.product_name FROM products p LEFT JOIN order_details od ON od.product_id = p.product_id LEFT JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE c.country = 'Germany' AND od.product_id IS NULL",
+      "greedy_row_count": 0,
+      "greedy_rows": [],
+      "agreement_hits": 3,
+      "n_answers": 4,
+      "agreement": 0.75,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT DISTINCT p.product_id, p.product_name FROM products p LEFT JOIN order_details od ON od.product_id = p.product_id LEFT JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE c.country = 'Germany' AND od.product_id IS NULL",
+          "row_count": 0,
+          "rows": [],
+          "matches_greedy": true,
+          "seconds": 3.54
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT DISTINCT p.product_id, p.product_name FROM products p LEFT JOIN order_details od ON od.product_id = p.product_id LEFT JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE c.country = 'Germany' AND od.product_id IS NULL",
+          "row_count": 0,
+          "rows": [],
+          "matches_greedy": true,
+          "seconds": 4.3
+        },
+        {
+          "status": "exec",
+          "sql": "SELECT DISTINCT p.product_id, p.product_name FROM products p LEFT JOIN order_details od ON od.product_id = p.product_id LEFT JOIN orders o ON o.order_id = od.order_id JOIN customers c ON c.customer_id = o.customer_id WHERE c.ship_country = 'Germany' AND od.product_id IS NULL",
+          "row_count": null,
+          "rows": null,
+          "matches_greedy": false,
+          "seconds": 3.66
+        }
+      ],
+      "seconds": 16.3,
+      "sample_seconds": 11.5
+    },
+    {
+      "id": "nw_41",
+      "template": "nw_t40",
+      "difficulty": "medium",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT DISTINCT e.employee_id, e.title FROM employees e LEFT JOIN orders o ON o.employee_id = e.employee_id LEFT JOIN orders o2 ON o2.shipped_date IS NOT NULL AND o2.ship_city = 'Mexico' AND o2.ship_country = 'Mexico' WHERE o2.order_id IS NULL ORDER BY e.employee_id",
+      "greedy_row_count": 9,
+      "greedy_rows": [
+        [
+          1,
+          "Sales Representative"
+        ],
+        [
+          2,
+          "Vice President, Sales"
+        ],
+        [
+          3,
+          "Sales Representative"
+        ],
+        [
+          4,
+          "Sales Representative"
+        ],
+        [
+          5,
+          "Sales Manager"
+        ],
+        [
+          6,
+          "Sales Representative"
+        ],
+        [
+          7,
+          "Sales Representative"
+        ],
+        [
+          8,
+          "Inside Sales Coordinator"
+        ],
+        [
+          9,
+          "Sales Representative"
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT DISTINCT e.employee_id, e.title FROM employees e LEFT JOIN orders o ON o.employee_id = e.employee_id LEFT JOIN orders o2 ON o2.ship_city = 'Mexico' AND o2.ship_country = 'Mexico' AND o2.employee_id = e.employee_id WHERE o2.order_id IS NULL",
+          "row_count": 9,
+          "rows": [
+            [
+              1,
+              "Sales Representative"
+            ],
+            [
+              2,
+              "Vice President, Sales"
+            ],
+            [
+              3,
+              "Sales Representative"
+            ],
+            [
+              4,
+              "Sales Representative"
+            ],
+            [
+              5,
+              "Sales Manager"
+            ],
+            [
+              6,
+              "Sales Representative"
+            ],
+            [
+              7,
+              "Sales Representative"
+            ],
+            [
+              8,
+              "Inside Sales Coordinator"
+            ],
+            [
+              9,
+              "Sales Representative"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.56
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT DISTINCT e.employee_id, e.title FROM employees e LEFT JOIN orders o ON o.employee_id = e.employee_id LEFT JOIN orders o2 ON o2.ship_city = 'Mexico' AND o2.ship_country = 'Mexico' AND o2.order_id = o.order_id WHERE o2.order_id IS NULL",
+          "row_count": 9,
+          "rows": [
+            [
+              7,
+              "Sales Representative"
+            ],
+            [
+              3,
+              "Sales Representative"
+            ],
+            [
+              6,
+              "Sales Representative"
+            ],
+            [
+              5,
+              "Sales Manager"
+            ],
+            [
+              4,
+              "Sales Representative"
+            ],
+            [
+              1,
+              "Sales Representative"
+            ],
+            [
+              2,
+              "Vice President, Sales"
+            ],
+            [
+              8,
+              "Inside Sales Coordinator"
+            ],
+            [
+              9,
+              "Sales Representative"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.67
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT DISTINCT e.employee_id, e.title FROM employees e LEFT JOIN orders o ON o.employee_id = e.employee_id LEFT JOIN orders o2 ON o2.order_date <= '1998-05-07'::date AND o2.ship_city = 'Mexico' AND o2.ship_country = 'Mexico' WHERE o2.order_id IS NULL ORDER BY e.employee_id",
+          "row_count": 9,
+          "rows": [
+            [
+              1,
+              "Sales Representative"
+            ],
+            [
+              2,
+              "Vice President, Sales"
+            ],
+            [
+              3,
+              "Sales Representative"
+            ],
+            [
+              4,
+              "Sales Representative"
+            ],
+            [
+              5,
+              "Sales Manager"
+            ],
+            [
+              6,
+              "Sales Representative"
+            ],
+            [
+              7,
+              "Sales Representative"
+            ],
+            [
+              8,
+              "Inside Sales Coordinator"
+            ],
+            [
+              9,
+              "Sales Representative"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.7
+        }
+      ],
+      "seconds": 16.74,
+      "sample_seconds": 11.94
+    },
+    {
+      "id": "nw_42",
+      "template": "nw_t41",
+      "difficulty": "hard",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT p.product_id, p.product_name FROM products p WHERE p.product_id NOT IN (SELECT DISTINCT od.product_id FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998)",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          15,
+          "Genen Shouyu"
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT p.product_id, p.product_name FROM products p WHERE p.product_id NOT IN (SELECT DISTINCT od.product_id FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998)",
+          "row_count": 1,
+          "rows": [
+            [
+              15,
+              "Genen Shouyu"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.36
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT p.product_id, p.product_name FROM products p WHERE p.product_id NOT IN (SELECT DISTINCT od.product_id FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998)",
+          "row_count": 1,
+          "rows": [
+            [
+              15,
+              "Genen Shouyu"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.37
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT p.product_id, p.product_name FROM products p WHERE p.product_id NOT IN (SELECT DISTINCT od.product_id FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1998)",
+          "row_count": 1,
+          "rows": [
+            [
+              15,
+              "Genen Shouyu"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.53
+        }
+      ],
+      "seconds": 14.62,
+      "sample_seconds": 10.26
+    },
+    {
+      "id": "nw_43",
+      "template": "nw_t42",
+      "difficulty": "hard",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.customer_id, c.company_name FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id AND EXTRACT(YEAR FROM o.order_date) = 1998 WHERE o.order_id IS NULL",
+      "greedy_row_count": 10,
+      "greedy_rows": [
+        [
+          "CENTC",
+          "Centro comercial Moctezuma"
+        ],
+        [
+          "FAMIA",
+          "Familia Arquibaldo"
+        ],
+        [
+          "FISSA",
+          "FISSA Fabrica Inter. Salchichas S.A."
+        ],
+        [
+          "FOLIG",
+          "Folies gourmandes"
+        ],
+        [
+          "GROSR",
+          "GROSELLA-Restaurante"
+        ],
+        [
+          "HUNGC",
+          "Hungry Coyote Import Store"
+        ],
+        [
+          "LAZYK",
+          "Lazy K Kountry Store"
+        ],
+        [
+          "MEREP",
+          "M\u00e8re Paillarde"
+        ],
+        [
+          "PARIS",
+          "Paris sp\u00e9cialit\u00e9s"
+        ],
+        [
+          "VINET",
+          "Vins et alcools Chevalier"
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT c.customer_id, c.company_name FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id AND EXTRACT(YEAR FROM o.order_date) = 1998 WHERE o.order_id IS NULL",
+          "row_count": 10,
+          "rows": [
+            [
+              "CENTC",
+              "Centro comercial Moctezuma"
+            ],
+            [
+              "FAMIA",
+              "Familia Arquibaldo"
+            ],
+            [
+              "FISSA",
+              "FISSA Fabrica Inter. Salchichas S.A."
+            ],
+            [
+              "FOLIG",
+              "Folies gourmandes"
+            ],
+            [
+              "GROSR",
+              "GROSELLA-Restaurante"
+            ],
+            [
+              "HUNGC",
+              "Hungry Coyote Import Store"
+            ],
+            [
+              "LAZYK",
+              "Lazy K Kountry Store"
+            ],
+            [
+              "MEREP",
+              "M\u00e8re Paillarde"
+            ],
+            [
+              "PARIS",
+              "Paris sp\u00e9cialit\u00e9s"
+            ],
+            [
+              "VINET",
+              "Vins et alcools Chevalier"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.4
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.customer_id, c.company_name FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id AND EXTRACT(YEAR FROM o.order_date) = 1998 WHERE o.order_id IS NULL",
+          "row_count": 10,
+          "rows": [
+            [
+              "CENTC",
+              "Centro comercial Moctezuma"
+            ],
+            [
+              "FAMIA",
+              "Familia Arquibaldo"
+            ],
+            [
+              "FISSA",
+              "FISSA Fabrica Inter. Salchichas S.A."
+            ],
+            [
+              "FOLIG",
+              "Folies gourmandes"
+            ],
+            [
+              "GROSR",
+              "GROSELLA-Restaurante"
+            ],
+            [
+              "HUNGC",
+              "Hungry Coyote Import Store"
+            ],
+            [
+              "LAZYK",
+              "Lazy K Kountry Store"
+            ],
+            [
+              "MEREP",
+              "M\u00e8re Paillarde"
+            ],
+            [
+              "PARIS",
+              "Paris sp\u00e9cialit\u00e9s"
+            ],
+            [
+              "VINET",
+              "Vins et alcools Chevalier"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.37
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.customer_id, c.company_name FROM customers c LEFT JOIN orders o ON c.customer_id = o.customer_id AND EXTRACT(YEAR FROM o.order_date) = 1998 WHERE o.order_id IS NULL",
+          "row_count": 10,
+          "rows": [
+            [
+              "CENTC",
+              "Centro comercial Moctezuma"
+            ],
+            [
+              "FAMIA",
+              "Familia Arquibaldo"
+            ],
+            [
+              "FISSA",
+              "FISSA Fabrica Inter. Salchichas S.A."
+            ],
+            [
+              "FOLIG",
+              "Folies gourmandes"
+            ],
+            [
+              "GROSR",
+              "GROSELLA-Restaurante"
+            ],
+            [
+              "HUNGC",
+              "Hungry Coyote Import Store"
+            ],
+            [
+              "LAZYK",
+              "Lazy K Kountry Store"
+            ],
+            [
+              "MEREP",
+              "M\u00e8re Paillarde"
+            ],
+            [
+              "PARIS",
+              "Paris sp\u00e9cialit\u00e9s"
+            ],
+            [
+              "VINET",
+              "Vins et alcools Chevalier"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.55
+        }
+      ],
+      "seconds": 13.99,
+      "sample_seconds": 10.31
+    },
+    {
+      "id": "nw_44",
+      "template": "nw_t43",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT t.territory_id, t.territory_description FROM territories t LEFT JOIN employee_territories et ON t.territory_id = et.territory_id WHERE et.employee_id IS NULL",
+      "greedy_row_count": 4,
+      "greedy_rows": [
+        [
+          "75234",
+          "Dallas"
+        ],
+        [
+          "72716",
+          "Bentonville"
+        ],
+        [
+          "78759",
+          "Austin"
+        ],
+        [
+          "29202",
+          "Columbia"
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT t.territory_id, t.territory_description FROM territories t LEFT JOIN employee_territories et ON t.territory_id = et.territory_id WHERE et.employee_id IS NULL",
+          "row_count": 4,
+          "rows": [
+            [
+              "75234",
+              "Dallas"
+            ],
+            [
+              "72716",
+              "Bentonville"
+            ],
+            [
+              "78759",
+              "Austin"
+            ],
+            [
+              "29202",
+              "Columbia"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.35
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT t.territory_id, t.territory_description FROM territories t LEFT JOIN employee_territories et ON t.territory_id = et.territory_id WHERE et.territory_id IS NULL",
+          "row_count": 4,
+          "rows": [
+            [
+              "29202",
+              "Columbia"
+            ],
+            [
+              "72716",
+              "Bentonville"
+            ],
+            [
+              "75234",
+              "Dallas"
+            ],
+            [
+              "78759",
+              "Austin"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.4
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT t.territory_id, t.territory_description FROM territories t LEFT JOIN employee_territories et ON t.territory_id = et.territory_id WHERE et.employee_id IS NULL",
+          "row_count": 4,
+          "rows": [
+            [
+              "75234",
+              "Dallas"
+            ],
+            [
+              "72716",
+              "Bentonville"
+            ],
+            [
+              "78759",
+              "Austin"
+            ],
+            [
+              "29202",
+              "Columbia"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.75
+        }
+      ],
+      "seconds": 10.75,
+      "sample_seconds": 7.49
+    },
+    {
+      "id": "nw_45",
+      "template": "nw_t44",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT country, COUNT(*) AS customer_count FROM customers GROUP BY country HAVING COUNT(*) > 10",
+      "greedy_row_count": 3,
+      "greedy_rows": [
+        [
+          "USA",
+          13
+        ],
+        [
+          "France",
+          11
+        ],
+        [
+          "Germany",
+          11
+        ]
+      ],
+      "agreement_hits": 3,
+      "n_answers": 4,
+      "agreement": 0.75,
+      "n_clusters": 2,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT country, COUNT(*) AS customer_count FROM customers GROUP BY country HAVING COUNT(*) > 10",
+          "row_count": 3,
+          "rows": [
+            [
+              "USA",
+              13
+            ],
+            [
+              "France",
+              11
+            ],
+            [
+              "Germany",
+              11
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.32
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT country, COUNT(*) AS customer_count FROM customers GROUP BY country HAVING COUNT(*) > 10",
+          "row_count": 3,
+          "rows": [
+            [
+              "USA",
+              13
+            ],
+            [
+              "France",
+              11
+            ],
+            [
+              "Germany",
+              11
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 2.04
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT ship_country, COUNT(*) AS customer_count FROM orders o JOIN customers c ON o.customer_id = c.customer_id GROUP BY ship_country HAVING COUNT(*) > 10",
+          "row_count": 19,
+          "rows": [
+            [
+              "Argentina",
+              16
+            ],
+            [
+              "Spain",
+              23
+            ],
+            [
+              "Switzerland",
+              18
+            ],
+            [
+              "Italy",
+              28
+            ],
+            [
+              "Venezuela",
+              46
+            ],
+            [
+              "Belgium",
+              19
+            ],
+            [
+              "Sweden",
+              37
+            ],
+            [
+              "USA",
+              122
+            ],
+            [
+              "France",
+              77
+            ],
+            [
+              "Mexico",
+              28
+            ],
+            [
+              "Brazil",
+              83
+            ],
+            [
+              "Austria",
+              40
+            ],
+            [
+              "UK",
+              56
+            ],
+            [
+              "Ireland",
+              19
+            ],
+            [
+              "Germany",
+              122
+            ],
+            [
+              "Denmark",
+              18
+            ],
+            [
+              "Canada",
+              30
+            ],
+            [
+              "Portugal",
+              13
+            ],
+            [
+              "Finland",
+              22
+            ]
+          ],
+          "matches_greedy": false,
+          "seconds": 2.22
+        }
+      ],
+      "seconds": 9.45,
+      "sample_seconds": 6.58
+    },
+    {
+      "id": "nw_46",
+      "template": "nw_t45",
+      "difficulty": "hard",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND p.discontinued = 0 GROUP BY c.category_name HAVING SUM(od.unit_price * od.quantity * (1 - od.discount)) > 100000",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          "Dairy Products",
+          115387.63967462802
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND p.discontinued = 0 GROUP BY c.category_name HAVING SUM(od.unit_price * od.quantity * (1 - od.discount)) > 100000",
+          "row_count": 1,
+          "rows": [
+            [
+              "Dairy Products",
+              115387.63967462802
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.8
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND p.discontinued = 0 GROUP BY c.category_name HAVING SUM(od.unit_price * od.quantity * (1 - od.discount)) > 100000",
+          "row_count": 1,
+          "rows": [
+            [
+              "Dairy Products",
+              115387.63967462802
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.28
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT c.category_name, SUM(od.unit_price * od.quantity * (1 - od.discount)) AS revenue_dollars FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN products p ON p.product_id = od.product_id JOIN categories c ON c.category_id = p.category_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 AND p.discontinued = 0 GROUP BY c.category_name HAVING SUM(od.unit_price * od.quantity * (1 - od.discount)) > 100000",
+          "row_count": 1,
+          "rows": [
+            [
+              "Dairy Products",
+              115387.63967462802
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.36
+        }
+      ],
+      "seconds": 18.78,
+      "sample_seconds": 13.44
+    },
+    {
+      "id": "nw_47",
+      "template": "nw_t46",
+      "difficulty": "medium",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) * 1.0 / COUNT(od.order_id) AS avg_revenue_per_order FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          582.7055735530691
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) * 1.0 / COUNT(*) AS avg_revenue_per_order FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              582.7055735530691
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.22
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) * 1.0 / COUNT(*) AS avg_revenue_per_order FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              582.7055735530691
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.55
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(od.unit_price * od.quantity * (1 - od.discount)) * 1.0 / COUNT(o.order_id) AS avg_revenue_per_order FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              582.7055735530691
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.47
+        }
+      ],
+      "seconds": 14.45,
+      "sample_seconds": 10.23
+    },
+    {
+      "id": "nw_48",
+      "template": "nw_t47",
+      "difficulty": "hard",
+      "greedy_correct": false,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT e.employee_id, AVG(od.unit_price * od.quantity * (1 - od.discount)) AS avg_order_value FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN employees e ON e.employee_id = o.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY e.employee_id HAVING AVG(od.unit_price * od.quantity * (1 - od.discount)) > 1700.0",
+      "greedy_row_count": 0,
+      "greedy_rows": [],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": false,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT e.employee_id, AVG(od.unit_price * od.quantity * (1 - od.discount)) AS avg_order_value FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN employees e ON e.employee_id = o.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY e.employee_id HAVING AVG(od.unit_price * od.quantity * (1 - od.discount)) > 1700.0",
+          "row_count": 0,
+          "rows": [],
+          "matches_greedy": true,
+          "seconds": 4.48
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT o.employee_id, AVG(od.unit_price * od.quantity * (1 - od.discount)) AS avg_order_value FROM orders o JOIN order_details od ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY o.employee_id HAVING AVG(od.unit_price * od.quantity * (1 - od.discount)) > 1700.0",
+          "row_count": 0,
+          "rows": [],
+          "matches_greedy": true,
+          "seconds": 4.19
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT e.employee_id, AVG(od.unit_price * od.quantity * (1 - od.discount)) AS avg_order_value FROM order_details od JOIN orders o ON o.order_id = od.order_id JOIN employees e ON e.employee_id = o.employee_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY e.employee_id HAVING AVG(od.unit_price * od.quantity * (1 - od.discount)) > 1700.0",
+          "row_count": 0,
+          "rows": [],
+          "matches_greedy": true,
+          "seconds": 4.48
+        }
+      ],
+      "seconds": 17.86,
+      "sample_seconds": 13.16
+    },
+    {
+      "id": "nw_49",
+      "template": "nw_t48",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT s.company_name, COUNT(o.order_id) AS order_count FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY s.company_name HAVING COUNT(o.order_id) > 130",
+      "greedy_row_count": 2,
+      "greedy_rows": [
+        [
+          "Speedy Express",
+          133
+        ],
+        [
+          "United Package",
+          153
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(o.order_id) AS order_count FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY s.company_name HAVING COUNT(o.order_id) > 130",
+          "row_count": 2,
+          "rows": [
+            [
+              "Speedy Express",
+              133
+            ],
+            [
+              "United Package",
+              153
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.17
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(o.order_id) AS order_count FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY s.company_name HAVING COUNT(o.order_id) > 130",
+          "row_count": 2,
+          "rows": [
+            [
+              "Speedy Express",
+              133
+            ],
+            [
+              "United Package",
+              153
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.51
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT s.company_name, COUNT(o.order_id) AS order_count FROM orders o JOIN shippers s ON o.ship_via = s.shipper_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997 GROUP BY s.company_name HAVING COUNT(o.order_id) > 130",
+          "row_count": 2,
+          "rows": [
+            [
+              "Speedy Express",
+              133
+            ],
+            [
+              "United Package",
+              153
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.29
+        }
+      ],
+      "seconds": 14.53,
+      "sample_seconds": 9.97
+    },
+    {
+      "id": "nw_50",
+      "template": "nw_t49",
+      "difficulty": "hard",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT (SUM(CASE WHEN od.discount > 0 THEN 1 ELSE 0 END) * 100.0 / COUNT(*)) AS discount_percentage FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          "41.2653446647780925"
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT (COUNT(CASE WHEN od.discount > 0 THEN 1 END) * 100.0 / COUNT(*)) AS discount_percent FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              "41.2653446647780925"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.11
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT (SUM(CASE WHEN od.discount > 0 THEN 1 ELSE 0 END) * 100.0 / COUNT(*)) AS discount_percentage FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              "41.2653446647780925"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.73
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT (COUNT(CASE WHEN od.discount > 0 THEN 1 END) * 100.0 / COUNT(*)) AS discount_percentage FROM order_details od JOIN orders o ON o.order_id = od.order_id WHERE EXTRACT(YEAR FROM o.order_date) = 1997",
+          "row_count": 1,
+          "rows": [
+            [
+              "41.2653446647780925"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 3.43
+        }
+      ],
+      "seconds": 14.32,
+      "sample_seconds": 10.27
+    }
+  ]
+}

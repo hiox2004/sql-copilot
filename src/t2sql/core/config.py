@@ -4,6 +4,7 @@ Everything environment-specific (database login, model server URL, the pinned "t
 here, once. Other modules receive a `Settings` object instead of calling os.environ themselves.
 """
 
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -16,6 +17,8 @@ from psycopg.conninfo import make_conninfo
 from t2sql.core.profile import load_profile
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+
+logger = logging.getLogger(__name__)
 
 # Which database profile the API serves: data/profiles/<PROFILE_ID>.yaml (default: the raw saas).
 DEFAULT_PROFILE_ID = "saas"
@@ -70,13 +73,26 @@ def _profile_id_from_env(value: str) -> str:
 
 
 def _ref_now_from_env(override: str, profile_id: str) -> datetime:
-    """REF_NOW when given (an ISO timestamp with a timezone), else the profile's ref_now."""
-    if override:
-        ref_now = datetime.fromisoformat(override)
-        if ref_now.tzinfo is None:
-            raise ValueError(f"REF_NOW must include a timezone, got {override!r}")
-        return ref_now
-    return load_profile(REPO_ROOT / "data" / "profiles" / f"{profile_id}.yaml").ref_now
+    """REF_NOW when given (an ISO timestamp with a timezone), else the profile's ref_now.
+
+    REF_NOW overrides the profile's date for every profile. When it differs from the active
+    profile's ref_now, a warning names both values, so a stale .env line is not silent.
+    """
+    profile_ref_now = load_profile(REPO_ROOT / "data" / "profiles" / f"{profile_id}.yaml").ref_now
+    if not override:
+        return profile_ref_now
+    ref_now = datetime.fromisoformat(override)
+    if ref_now.tzinfo is None:
+        raise ValueError(f"REF_NOW must include a timezone, got {override!r}")
+    if ref_now != profile_ref_now:
+        logger.warning(
+            "REF_NOW=%s overrides the reference date of profile %r (its ref_now is %s); "
+            "every profile now uses REF_NOW. Unset REF_NOW to use the profile's date.",
+            ref_now.isoformat(),
+            profile_id,
+            profile_ref_now.isoformat(),
+        )
+    return ref_now
 
 
 _TRUE_WORDS = ("1", "true", "yes", "on")

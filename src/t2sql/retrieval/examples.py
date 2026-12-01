@@ -112,12 +112,13 @@ def load_training_jsonl(path: Path) -> list[Example]:
 
 
 def examples_for_eval(split: str, base: ExampleStore, golden: Iterable[GoldenItem]) -> ExampleStore:
-    """Store safe to use while evaluating `split` ("dev" or "test").
+    """Store safe to use while evaluating `split` ("dev", "test", "hard" or "northwind").
 
     No example equals any golden item (question or SQL), of either split, so the item being
     scored can never retrieve itself or a verbatim copy, and dev tuning never sees test material.
+    "hard" and "northwind" are the frozen held-out sets (entry 050); their items come in `golden`.
     """
-    if split not in ("dev", "test"):
-        raise ValueError(f"split must be 'dev' or 'test', got {split!r}")
+    if split not in ("dev", "test", "hard", "northwind"):
+        raise ValueError(f"split must be dev, test, hard or northwind, got {split!r}")
     items = list(golden)
     return base.without([g.question for g in items], [g.sql for g in items])

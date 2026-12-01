@@ -77,14 +77,14 @@ def test_check_badge_and_sentence_show_on_the_answer(api):
     at = ask_in_page()
     assert not at.exception
     assert "Check this" in markdown_text(at)
-    assert any("different answers when asked again" in c.value for c in at.caption)
+    assert any("Samples disagreed" in c.value for c in at.caption)
 
 
 def test_confident_badge_shows(api):
     api(CONFIDENT)
     at = ask_in_page()
     assert not at.exception
-    assert "Confident" in markdown_text(at)
+    assert "Samples agree" in markdown_text(at)
 
 
 def test_clarification_box_resends_the_question_with_the_typed_answer(api):

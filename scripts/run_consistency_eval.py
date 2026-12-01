@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from collections.abc import Sequence
@@ -80,9 +81,9 @@ from t2sql.retrieval.dictionary import load_dictionary  # noqa: E402
 from t2sql.retrieval.examples import load_training_jsonl  # noqa: E402
 from t2sql.retrieval.retrieve import select_tables_with_reason  # noqa: E402
 from t2sql.validation.executor import QueryTimeout, run_guarded  # noqa: E402
-from t2sql.validation.golden import GoldenItem, load_all_golden  # noqa: E402
+from t2sql.validation.golden import GoldenItem  # noqa: E402
 from t2sql.validation.guard import GuardViolation, guard_sql  # noqa: E402
-from t2sql.validation.splits import split_of  # noqa: E402
+from t2sql.validation.placeholder import is_placeholder  # noqa: E402
 
 DEFAULT_GREEDY = REPO_ROOT / "eval" / "results" / "rag_b1_hybrid_ex3.json"
 DEFAULT_STORE = REPO_ROOT / "data" / "training" / "examples_b1.jsonl"
@@ -246,15 +247,33 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--analyze", type=Path, help="offline report on a result JSON or partial JSONL")
     p.add_argument(
         "--split",
-        choices=["dev"],
+        choices=["dev", "test", "hard", "northwind"],
         default="dev",
-        help="dev only; the test split is refused (it is spent once, for final numbers)",
+        help="dev is free; test, hard and northwind are held-out: spent once, need --allow-test, "
+        "--regenerate-greedy and an explicit --label (entry 050)",
+    )
+    p.add_argument(
+        "--allow-test", action="store_true", help="required for a held-out split (one spend)"
+    )
+    p.add_argument(
+        "--force-respend",
+        action="store_true",
+        help="with --allow-test: spend a held-out set again (the ledger row is marked forced)",
+    )
+    p.add_argument(
+        "--profile",
+        default="saas",
+        help="data/profiles/<id>.yaml (northwind for the Northwind set; must equal PROFILE_ID)",
     )
     p.add_argument("--n-samples", type=int, default=3, help="extra sampled answers per item")
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--max-tokens", type=int, default=512)
     p.add_argument("--limit", type=int, default=0, help="first N dev items only (0 = all)")
-    p.add_argument("--label", default="dev", help="file label: eval/results/consistency_<label>")
+    p.add_argument(
+        "--label",
+        default=None,
+        help="file label: eval/results/consistency_<label> (default dev; required for held-out)",
+    )
     p.add_argument("--out", type=Path, default=None, help="final JSON path (default by label)")
     p.add_argument("--resume", action="store_true", help="skip items already in the partial file")
     p.add_argument("--sleep-between-items", type=float, default=0.0, help="seconds after each item")
@@ -269,6 +288,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--store", type=Path, default=DEFAULT_STORE, help="train.jsonl-format file")
     p.add_argument("--selector", default="hybrid", help="examples_v2 selector (as run_rag_eval)")
     p.add_argument("--examples", type=int, default=3, help=f"examples per prompt, 0-{MAX_EXAMPLES}")
+    p.add_argument(
+        "--placeholder-guard",
+        action="store_true",
+        help="stand-in SQL counts as a refusal, not an execution, as in the pipeline with the "
+        "contract on (required for held-out runs; off keeps dev runs identical)",
+    )
     p.add_argument(
         "--refusal-contract",
         action="store_true",
@@ -328,21 +353,48 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--selector only matters with --examples K > 0")
     if args.cool_every < 0 or args.cool_seconds < 0 or args.sleep_between_items < 0:
         parser.error("pause options must not be negative")
+    held_out = args.split in rre.HELD_OUT_SPLITS and args.split != "all"
+    if args.split != "dev" and not held_out:
+        parser.error(f"split {args.split!r} is not supported here")
+    if held_out:
+        if not (args.refusal_contract and args.placeholder_guard):
+            parser.error("held-out runs use prompt v4: --refusal-contract --placeholder-guard")
+        if not args.allow_test:
+            parser.error(f"the {args.split} split is spent once: rerun with --allow-test")
+        if not args.regenerate_greedy:
+            parser.error(
+                "held-out runs make their own greedy answer (--regenerate-greedy): a greedy run "
+                "file would be a second spend of the same set"
+            )
+        if args.label is None:
+            parser.error("held-out runs need an explicit --label (no overwrite of dev files)")
+    if args.split == "northwind":
+        if args.examples:
+            parser.error("northwind has no example store: zero-shot only, --examples 0 (entry 050)")
+        if args.profile != "northwind":
+            parser.error("the northwind split needs --profile northwind")
+    label = args.label or "dev"
 
     settings = Settings.from_env()
-    profile = load_profile(REPO_ROOT / "data" / "profiles" / "saas.yaml")
+    if held_out and settings.profile_id != args.profile:
+        parser.error(
+            f"PROFILE_ID={settings.profile_id!r} but --profile {args.profile!r}: the database and "
+            "the profile must be the same for a held-out run"
+        )
+    profile = load_profile(REPO_ROOT / "data" / "profiles" / f"{args.profile}.yaml")
     dictionary = load_dictionary(REPO_ROOT / profile.dictionary)
     dialect = get_dialect(profile.dialect)
-    all_golden = load_all_golden(REPO_ROOT / "data" / "eval" / "golden")
-    golden = [g for g in all_golden if split_of(g.template) == "dev"]
+    golden, all_golden = rre.load_eval_items(args.split, REPO_ROOT)
     if args.limit:
         golden = golden[: args.limit]
+    # The profile's own "today" (Northwind is 1998); REF_NOW, when set, still wins.
+    ref_now = settings.ref_now if os.environ.get("REF_NOW", "").strip() else profile.ref_now
 
     store_path = args.store if args.store.is_absolute() else REPO_ROOT / args.store
     if not store_path.is_file():
         parser.error(f"store not found: {store_path}")
     store_fp, _ = rre.file_fingerprint(store_path)
-    store = rre.prepare_store(load_training_jsonl(store_path), "dev", all_golden)
+    store = rre.prepare_store(load_training_jsonl(store_path), args.split, all_golden)
 
     greedy_run = None
     if not args.regenerate_greedy:
@@ -354,10 +406,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         greedy_source = "regenerated_temperature_0"
 
-    out_path = args.out or RESULTS / f"consistency_{args.label}.json"
+    out_path = args.out or RESULTS / f"consistency_{label}.json"
     partial_path = out_path.parent / f"{out_path.stem}.partial.jsonl"
     config = {
-        "split": "dev",
+        "split": args.split,
+        "profile": args.profile,
         "n_samples": args.n_samples,
         "temperature": args.temperature,
         "selector": args.selector,
@@ -366,8 +419,44 @@ def main(argv: Sequence[str] | None = None) -> int:
         "greedy_source": greedy_source,
         "max_tokens": args.max_tokens,
         "refusal_contract": args.refusal_contract,
+        "placeholder_guard": args.placeholder_guard,
     }
     prior: dict[str, dict[str, Any]] = {}
+    if held_out:
+        # Ledger first, before any model call. A fresh start records the spend; a resume must
+        # continue a spend that is already recorded (a crash is never a free re-run).
+        try:
+            from t2sql.core import test_ledger
+        except ImportError as exc:
+            raise SystemExit(f"held-out runs need t2sql.core.test_ledger: {exc}") from exc
+        model_file = Path(os.environ.get("MODEL", "")).name
+        if not model_file:
+            raise SystemExit("held-out runs need the served model file: set MODEL")
+        ledger_config = {
+            **config,
+            "target": args.split,
+            "runner": "run_consistency_eval",
+            "model": model_file,
+            "llm_base_url": settings.llm_base_url,
+            "ref_now": ref_now.isoformat(),
+            "examples": args.examples,
+        }
+        if partial_path.exists() and args.resume:
+            if not test_ledger.has_spend(ledger_config):
+                raise SystemExit(
+                    "resume refused: no ledger row for this config, so the partial file is not "
+                    "a recorded spend (check eval/TEST_SPENDS.jsonl and the partial file)"
+                )
+        elif not partial_path.exists():
+            try:
+                test_ledger.check_and_record(
+                    ledger_config,
+                    f"consistency {label}",
+                    force=args.force_respend,
+                )
+            except test_ledger.TestSpendError as exc:
+                print(f"held-out split refused by the ledger: {exc}", file=sys.stderr)
+                return 1
     if partial_path.exists():
         header, prior = read_partial(partial_path)
         if not args.resume:
@@ -381,7 +470,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         partial_path.write_text(json.dumps({HEADER_KEY: config}) + "\n", encoding="utf-8")
 
     print(
-        f"items: {len(golden)} dev, {len(prior)} already done, store: {len(store)} examples",
+        f"items: {len(golden)} {args.split}, {len(prior)} already done, "
+        f"store: {len(store)} examples",
         flush=True,
     )
     guard_kwargs = {
@@ -402,7 +492,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 picked, fallback = select_tables_with_reason(item.question, schema, dictionary)
                 tables = set(picked) or None
                 context = render_context(
-                    schema, dictionary, settings.ref_now, tables, catalog=fallback
+                    schema, dictionary, ref_now, tables, catalog=fallback
                 )
                 shown = rre.select_examples_for(
                     args.selector, store, item.question, sorted(tables or ()), args.examples
@@ -410,7 +500,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 messages = build_messages(
                     item.question,
                     context,
-                    settings.ref_now,
+                    ref_now,
                     shown or None,
                     refusal_contract=args.refusal_contract,
                 )
@@ -437,6 +527,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     data = parse_model_json(reply.text, allow_refusal=args.refusal_contract)
                     greedy_sql = data["sql"] if data else None
                     greedy_refused = bool(data) and args.refusal_contract and is_refusal(data)
+                    if data and args.placeholder_guard and not greedy_refused:
+                        greedy_refused = is_placeholder(greedy_sql or "", dialect.sqlglot_name)[0]
                 if greedy_refused:
                     greedy, greedy_status = Answer(None), "refused"
                 else:
@@ -458,6 +550,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                         # Cut off at max_tokens: the JSON is incomplete, so it is a failure.
                         answer, status = Answer(None), "truncated"
                     elif data is not None and args.refusal_contract and is_refusal(data):
+                        answer, status = Answer(None), "refused"
+                    elif (
+                        args.placeholder_guard
+                        and sql
+                        and is_placeholder(sql, dialect.sqlglot_name)[0]
+                    ):
                         answer, status = Answer(None), "refused"
                     else:
                         answer, status = execute_answer(conn, sql, guard_kwargs)
@@ -496,7 +594,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     items = [prior[g.id] for g in golden if g.id in prior]
     summary = {
-        "label": args.label,
+        "label": label,
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
         "git_head": rre.git_head(),
         "config": config,

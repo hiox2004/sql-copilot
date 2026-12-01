@@ -17,6 +17,7 @@ from __future__ import annotations
 import difflib
 import json
 import re
+import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
@@ -28,8 +29,8 @@ from t2sql.validation.guard import guard_sql
 
 MAX_ROWS = 100
 SQL_SIMILARITY_LIMIT = 0.85
-# Used only when a caller does not pass ref_now (scripts/promote_feedback.py does not yet).
-# The saas pin: the same value as the saas profile's ref_now.
+# Fallback for callers that omit ref_now (deprecated, warns). The saas pin, equal to the saas
+# profile's ref_now. Every production caller passes the profile's own date.
 _SAAS_REF_NOW = datetime.fromisoformat(DEFAULT_REF_NOW)
 SOURCE_TAG = "feedback"
 _QUESTION_MARK = "## Question\n"
@@ -50,9 +51,23 @@ def _pinned_sql(ref_now: datetime) -> str:
     return ref_now.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S+00")
 
 
+def _ref_or_saas(ref_now: datetime | None, caller: str) -> datetime:
+    if ref_now is None:
+        warnings.warn(
+            f"{caller} without ref_now uses the saas pin; pass the profile's ref_now",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return _SAAS_REF_NOW
+    return ref_now
+
+
 def system_text(ref_now: datetime | None = None) -> str:
-    """The system prompt with the database's reference date (its profile's ref_now)."""
-    ref = _SAAS_REF_NOW if ref_now is None else ref_now
+    """The system prompt with the database's reference date (its profile's ref_now).
+
+    Deprecated default: omitting ref_now gives the saas pin and emits a DeprecationWarning.
+    """
+    ref = _ref_or_saas(ref_now, "system_text")
     return SYSTEM_PROMPT.format(today=_pinned_text(ref), today_sql=_pinned_sql(ref))
 
 
@@ -76,10 +91,14 @@ def row_question(row: Mapping[str, Any]) -> str | None:
 def to_example_row(
     record: FeedbackRecord, sql: str, ref_now: datetime | None = None
 ) -> dict[str, Any]:
-    """One training row in the examples_b1 shape. The comment is deliberately absent."""
+    """One training row in the examples_b1 shape. The comment is deliberately absent.
+
+    Deprecated default: omitting ref_now gives the saas pin and emits a DeprecationWarning.
+    """
+    ref = _ref_or_saas(ref_now, "to_example_row")
     return {
         "messages": [
-            {"role": "system", "content": system_text(ref_now)},
+            {"role": "system", "content": system_text(ref)},
             {"role": "user", "content": "\n\n" + _QUESTION_MARK + record.question},
             {"role": "assistant", "content": json.dumps({"sql": sql, "assumptions": []})},
         ],

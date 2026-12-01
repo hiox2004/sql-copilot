@@ -80,7 +80,7 @@ def test_checking_is_upgraded_to_confident_after_trust(api):
     assert not at.exception
     assert calls[0].endswith("/ask")
     assert calls[1].endswith("/trust/a1b2c3")
-    assert "Confident" in markdown_text(at)
+    assert "Samples agree" in markdown_text(at)
     assert "Checking..." not in markdown_text(at)
 
 
@@ -89,7 +89,7 @@ def test_trust_failure_shows_check_never_confident(api):
     at = ask_in_page()
     assert not at.exception
     assert "Check this" in markdown_text(at)
-    assert "Confident" not in markdown_text(at)
+    assert "Samples agree" not in markdown_text(at)
     assert any("could not be run" in c.value for c in at.caption)
 
 

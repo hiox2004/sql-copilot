@@ -90,6 +90,13 @@ Teach first, then build, then recap. Keep chat compact; put depth in the study g
 - Serving (entry 041): setup b (`-np 3`, 2816 tokens per slot) meets the latency targets at 200 tokens but runs out of memory at 512 (see `docs/setup.md`).
 - KEY FINDING (entry 041): with 512-token samples (almost none cut off), a3 = 1.0 gives coverage 83.8% and confident-but-wrong 9.6% (entry 039 had 4.4% at 200 tokens). Truncation had acted as a hidden filter. The trust rule must be re-chosen on dev before TRUST_SAMPLES is turned on.
 
+## State 2026-12-02: Phase 3 done (entry 051)
+- Held-out sets spent once each through the ledger; all four trust-rule (R3, cut 257) targets FAIL.
+- Test 78: accuracy 78.2%, confident-but-wrong 5.1% at 57.7% coverage (miss by one answer and on coverage).
+- Hard 57: accuracy 42.1%, confident-but-wrong 7.0% at 21.1% coverage. Northwind zero-shot 50: accuracy 72.0%, confident-but-wrong 10.0%.
+- Agreement holds on normal questions and fails on hard ones (samples agree on wrong answers). Dev thresholds were optimistic.
+- Held-out sets spent; new claims need new held-out data. Never re-run a spent set.
+
 ## Pre-fine-tune state (2026-11-07)
 - Golden = 214 items (136 dev / 78 test), frozen in `eval/FROZEN.json`; `python scripts/freeze_eval.py --check` must print OK. The freeze also hashes the code that shapes a run.
 - Baselines (entry 023, commit bf4faca) come only from `python scripts/run_model_matrix.py`, same eval and settings for every model. Do not rerun unless code hashes change. Test split lightly touched: 17/78 items scored once on 2026-11-06 (entry 032); when spending it, report all 78 and the 61 never-seen.
@@ -98,3 +105,10 @@ Teach first, then build, then recap. Keep chat compact; put depth in the study g
 - Training rule: rows show gold tables plus distractors; serving uses retrieval (known shift, unmeasured). Loss only on the assistant answer.
 - Data pipeline entry points: `python -m training.data_gen.build_dataset --export-pool` then `--assemble --arm <ARM>`, with verbalize, qfilter, repair_pairs, abstain_rows, audit, coverage. Order in `docs/setup.md`.
 - Never type a backslash followed by b in tool calls or file content; `tests/unit/test_no_control_chars.py` guards it (passes today).
+
+## State 2026-12-03: v1 packaged
+- v1 criteria met on the point estimates (entry 051): test accuracy 78.2% (Wilson low 67.8%, so the 70% bar is not certain); p95 7.9 s for the answer, but 27.7 s with the trust check on.
+- Red-team: 93 attacks, all refused by the layer each one names (entries 046, 058); verified by unit and integration tests.
+- Trust targets failed on all four held-out sets (entry 051): confident-but-wrong 5.1% test, 7.0% hard, 10.0% Northwind. The badge now says "Samples agree" with a caution (entry 055).
+- Guard and API hardened (entries 052, 053, 058); empty SQL is a refusal (entry 057); launcher verified (entry 056).
+- Next: research items one at a time, each with a fresh held-out set. Never reuse a spent set (ledger).

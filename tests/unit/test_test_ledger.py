@@ -52,11 +52,40 @@ def test_force_allows_respend_and_marks_row(ledger):
     assert [r["label"] for r in _rows(ledger)] == ["first", "second"]
 
 
-def test_different_config_is_allowed(ledger):
+def test_different_config_of_same_held_out_set_is_refused(ledger):
+    # Entry 050: a held-out set is spent once, whatever the config.
     check_and_record(CONFIG, "first", ledger_path=ledger)
-    row = check_and_record({**CONFIG, "repair": True}, "repair", ledger_path=ledger)
+    with pytest.raises(test_ledger.TestSpendError, match="spent once"):
+        check_and_record({**CONFIG, "repair": True}, "repair", ledger_path=ledger)
+    assert len(_rows(ledger)) == 1
+
+
+def test_different_set_is_allowed(ledger):
+    check_and_record(CONFIG, "first", ledger_path=ledger)
+    hard = {**CONFIG, "target": "hard", "split": "hard"}
+    row = check_and_record(hard, "hard", ledger_path=ledger)
     assert row["forced"] is False
     assert len(_rows(ledger)) == 2
+
+
+def test_dev_runs_are_not_limited_by_the_one_spend_rule(ledger):
+    dev = {**CONFIG, "split": "dev"}
+    check_and_record(dev, "d1", ledger_path=ledger)
+    check_and_record({**dev, "repair": True}, "d2", ledger_path=ledger)
+    assert len(_rows(ledger)) == 2
+
+
+def test_force_respend_of_a_set_is_marked(ledger):
+    check_and_record(CONFIG, "first", ledger_path=ledger)
+    row = check_and_record({**CONFIG, "repair": True}, "second", force=True, ledger_path=ledger)
+    assert row["forced"] is True
+
+
+def test_has_spend_finds_only_the_recorded_config(ledger):
+    assert test_ledger.has_spend(CONFIG, ledger_path=ledger) is False
+    check_and_record(CONFIG, "first", ledger_path=ledger)
+    assert test_ledger.has_spend(CONFIG, ledger_path=ledger) is True
+    assert test_ledger.has_spend({**CONFIG, "repair": True}, ledger_path=ledger) is False
 
 
 def test_freeze_failure_refuses_and_writes_nothing(ledger, monkeypatch):

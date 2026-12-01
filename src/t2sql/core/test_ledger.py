@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+HELD_OUT_TARGETS = ("test", "hard", "northwind")
 LEDGER_PATH = REPO_ROOT / "eval" / "TEST_SPENDS.jsonl"
 FREEZE_SCRIPT = REPO_ROOT / "scripts" / "freeze_eval.py"
 
@@ -54,6 +55,10 @@ def _freeze_problems() -> list[str]:
     return module.check()
 
 
+def _target(config: dict) -> str | None:
+    return config.get("target", config.get("split"))
+
+
 def _read_rows(path: Path) -> list[dict]:
     if not path.exists():
         return []
@@ -62,6 +67,12 @@ def _read_rows(path: Path) -> list[dict]:
         if line.strip():
             rows.append(json.loads(line))
     return rows
+
+
+def has_spend(config: dict, *, ledger_path: Path | None = None) -> bool:
+    """True when this exact config was already recorded (used to resume a spend, not start one)."""
+    digest = config_hash(config)
+    return any(row.get("config_hash") == digest for row in _read_rows(ledger_path or LEDGER_PATH))
 
 
 def check_and_record(
@@ -79,7 +90,14 @@ def check_and_record(
             "eval is not frozen-clean, test split not spent:\n  - " + "\n  - ".join(problems)
         )
     digest = config_hash(config)
-    earlier = [row for row in _read_rows(path) if row.get("config_hash") == digest]
+    rows = _read_rows(path)
+    earlier = [row for row in rows if row.get("config_hash") == digest]
+    target = _target(config)
+    same_set = (
+        [row for row in rows if _target(row.get("config", {})) == target]
+        if target in HELD_OUT_TARGETS
+        else []
+    )
     if earlier and not force:
         last = earlier[-1]
         raise TestSpendError(
@@ -87,12 +105,20 @@ def check_and_record(
             f"label {last.get('label')!r} on {last.get('date')}. "
             "Pass --force-respend to spend it again (the row is marked forced)."
         )
+    if same_set and not force:
+        last = same_set[-1]
+        raise TestSpendError(
+            f"held-out set {target!r} is spent once and was already spent under label "
+            f"{last.get('label')!r} on {last.get('date')} (config {last.get('config_hash')}). "
+            "A different config does not reopen it. Pass --force-respend only if the person "
+            "asked for it; the row is marked forced."
+        )
     row = {
         "date": datetime.now(UTC).isoformat(timespec="seconds"),
         "label": label,
         "config_hash": digest,
         "config": config,
-        "forced": bool(earlier) and force,
+        "forced": bool(earlier or same_set) and force,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as fh:

@@ -135,9 +135,13 @@ def test_test_split_refused_without_flag():
 
 def test_test_split_allowed_with_flag_and_all_refused_with_examples():
     parser = rre.build_parser()
-    ok = parser.parse_args(["--split", "test", "--allow-test", "--examples", "0"])
+    v4 = ["--refusal-contract", "--placeholder-guard"]  # held-out sets run prompt v4 (entry 050)
+    ok = parser.parse_args(["--split", "test", "--allow-test", "--examples", "0", *v4])
     rre.validate_args(parser, ok)
     assert ok.prerepair is False
+    no_v4 = parser.parse_args(["--split", "test", "--allow-test", "--examples", "0"])
+    with pytest.raises(SystemExit):
+        rre.validate_args(parser, no_v4)
     bad = parser.parse_args(["--split", "all", "--examples", "2"])
     with pytest.raises(SystemExit):
         rre.validate_args(parser, bad)

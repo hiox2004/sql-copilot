@@ -91,7 +91,7 @@ def test_approved_up_record_becomes_one_example_row():
 
 
 def test_row_matches_training_row_shape_keys():
-    row = to_example_row(_rec(), "SELECT 1 FROM tickets")
+    row = to_example_row(_rec(), "SELECT 1 FROM tickets", SAAS_REF)
     assert set(row) == {"messages", "meta"}
     assert set(row["messages"][0]) == {"role", "content"}
 
@@ -112,7 +112,7 @@ def test_promoted_row_carries_the_records_own_reference_date():
 
 
 def test_system_text_carries_the_pinned_date_like_examples_b1():
-    text = system_text()
+    text = system_text(SAAS_REF)
     assert "Today is 2026-11-05 12:00 UTC." in text
     assert "TIMESTAMPTZ '2026-11-05 12:00:00+00'" in text
     assert "{today" not in text

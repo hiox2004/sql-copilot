@@ -1,0 +1,269 @@
+{
+  "summary": {
+    "label": "debug_dev2",
+    "date": "2026-12-01T09:36:22+00:00",
+    "git_head": "5ce283b",
+    "config": {
+      "split": "dev",
+      "profile": "saas",
+      "n_samples": 3,
+      "temperature": 0.7,
+      "selector": "hybrid",
+      "examples": 3,
+      "store_sha256_12": "53fa5a7db16b",
+      "greedy_source": "regenerated_temperature_0",
+      "max_tokens": 512,
+      "refusal_contract": true,
+      "placeholder_guard": true
+    },
+    "n": 2,
+    "greedy_source_run": null,
+    "greedy_json_match_disagreements": 0,
+    "sample_stats": {
+      "samples": 6,
+      "by_status": {
+        "ok": 6
+      },
+      "failed": 0,
+      "failure_rate": 0.0,
+      "refused": 0,
+      "items_with_any_failed_sample": 0,
+      "sample_seconds_per_question_mean": 9.74
+    },
+    "analysis": {
+      "n": 2,
+      "greedy_correct": 2,
+      "greedy_accuracy": 1.0,
+      "greedy_accuracy_ci95": [
+        0.3424,
+        1.0
+      ],
+      "auc": null,
+      "coverage": [
+        {
+          "rule": "agreement == 1.0",
+          "threshold": 1.0,
+          "n_kept": 2,
+          "n_total": 2,
+          "coverage": 1.0,
+          "accuracy": 1.0,
+          "accuracy_ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        {
+          "rule": "agreement >= 0.67",
+          "threshold": 0.67,
+          "n_kept": 2,
+          "n_total": 2,
+          "coverage": 1.0,
+          "accuracy": 1.0,
+          "accuracy_ci95": [
+            0.3424,
+            1.0
+          ]
+        },
+        {
+          "rule": "agreement >= 0.5",
+          "threshold": 0.5,
+          "n_kept": 2,
+          "n_total": 2,
+          "coverage": 1.0,
+          "accuracy": 1.0,
+          "accuracy_ci95": [
+            0.3424,
+            1.0
+          ]
+        }
+      ],
+      "majority_vote": {
+        "majority_correct": 2,
+        "majority_accuracy": 1.0,
+        "majority_accuracy_ci95": [
+          0.3424,
+          1.0
+        ],
+        "greedy_only_correct": 0,
+        "majority_only_correct": 0,
+        "mcnemar_exact_p": 1.0
+      }
+    }
+  },
+  "items": [
+    {
+      "id": "commerce_02",
+      "template": "commerce_02",
+      "difficulty": "medium",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY order_count ASC, status",
+      "greedy_row_count": 4,
+      "greedy_rows": [
+        [
+          "refunded",
+          151
+        ],
+        [
+          "canceled",
+          174
+        ],
+        [
+          "pending",
+          174
+        ],
+        [
+          "paid",
+          701
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY order_count ASC, status",
+          "row_count": 4,
+          "rows": [
+            [
+              "refunded",
+              151
+            ],
+            [
+              "canceled",
+              174
+            ],
+            [
+              "pending",
+              174
+            ],
+            [
+              "paid",
+              701
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.88
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY order_count ASC, status",
+          "row_count": 4,
+          "rows": [
+            [
+              "refunded",
+              151
+            ],
+            [
+              "canceled",
+              174
+            ],
+            [
+              "pending",
+              174
+            ],
+            [
+              "paid",
+              701
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.94
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY order_count ASC, status",
+          "row_count": 4,
+          "rows": [
+            [
+              "refunded",
+              151
+            ],
+            [
+              "canceled",
+              174
+            ],
+            [
+              "pending",
+              174
+            ],
+            [
+              "paid",
+              701
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 1.88
+        }
+      ],
+      "seconds": 14.63,
+      "sample_seconds": 5.7
+    },
+    {
+      "id": "commerce_03",
+      "template": "commerce_03",
+      "difficulty": "easy",
+      "greedy_correct": true,
+      "greedy_json_match": null,
+      "greedy_status": "ok",
+      "greedy_sql": "SELECT SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments WHERE status = 'succeeded' AND paid_at AT TIME ZONE 'UTC' >= date_trunc('month', TIMESTAMPTZ '2026-11-05 12:00:00+00') AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'",
+      "greedy_row_count": 1,
+      "greedy_rows": [
+        [
+          "58515.000000000000"
+        ]
+      ],
+      "agreement_hits": 4,
+      "n_answers": 4,
+      "agreement": 1.0,
+      "n_clusters": 1,
+      "majority_correct": true,
+      "majority_index": 0,
+      "samples": [
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments WHERE status = 'succeeded' AND paid_at AT TIME ZONE 'UTC' >= date_trunc('month', TIMESTAMPTZ '2026-11-05 12:00:00+00') AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'",
+          "row_count": 1,
+          "rows": [
+            [
+              "58515.000000000000"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.6
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments WHERE status = 'succeeded' AND paid_at AT TIME ZONE 'UTC' >= date_trunc('month', TIMESTAMPTZ '2026-11-05 12:00:00+00') AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'",
+          "row_count": 1,
+          "rows": [
+            [
+              "58515.000000000000"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.62
+        },
+        {
+          "status": "ok",
+          "sql": "SELECT SUM(amount_cents) / 100.0 AS revenue_dollars FROM payments WHERE status = 'succeeded' AND paid_at AT TIME ZONE 'UTC' >= date_trunc('month', TIMESTAMPTZ '2026-11-05 12:00:00+00') AND paid_at <= TIMESTAMPTZ '2026-11-05 12:00:00+00'",
+          "row_count": 1,
+          "rows": [
+            [
+              "58515.000000000000"
+            ]
+          ],
+          "matches_greedy": true,
+          "seconds": 4.56
+        }
+      ],
+      "seconds": 19.6,
+      "sample_seconds": 13.78
+    }
+  ]
+}
